@@ -1,0 +1,74 @@
+extends Node
+## Integration checks for runtime visuals and HUD — not screenshot/GPU tests.
+const ART := preload("res://scripts/arena_visuals.gd")
+const HUD_ART := preload("res://scripts/gameplay_hud_skin.gd")
+var failures := 0
+var checked := 0
+
+func check(ok: bool, message: String) -> void:
+	checked += 1
+	if ok:
+		print("PASS: ",message)
+	else:
+		failures += 1
+		push_error("FAIL: "+message)
+
+func _ready() -> void:
+	GameConfig.muted = true
+	for i in 4:
+		GameConfig.arena_index = i
+		var arena := load("res://scenes/Arena3D.tscn").instantiate() as Arena3D
+		add_child(arena)
+		var stage := arena.get_node_or_null("ArenaVisuals")
+		var stage_name: String = ["StadiumTerrace","CityTower","GlacierCrystal","DistantVolcano"][i]
+		check(stage != null and stage.has_node(stage_name), "theme %d real 3D scenery: %s" % [i,stage_name])
+		check(stage != null and stage.get_node_or_null("ArmoredWallPanels") is MultiMeshInstance3D, "theme %d batched armor geometry" % i)
+		var floor_mesh := arena.geometry_root.get_node_or_null("TexturedArenaFloor") as MeshInstance3D
+		var mat := floor_mesh.material_override as ShaderMaterial if floor_mesh else null
+		check(mat != null and mat.shader == ART.FLOOR_SHADER and mat.get_shader_parameter("surface_texture") == ART.SURFACES[i], "theme %d loads its own real floor texture" % i)
+		var pit_count := 0
+		for pit in arena.pits:
+			var disc: MeshInstance3D = pit["disc"]
+			if disc.position.y < -4.0 and disc.material_override is ShaderMaterial and pit["node"].has_node("RecessedShaft"):
+				pit_count += 1
+		check(pit_count == 5, "theme %d five recessed plasma pits" % i)
+		check(arena.gate_positions.size()==12 and arena.mystery_boxes.size()==12 and arena.pits.size()==5, "theme %d original gates, spawns and pickups retained" % i)
+		check(arena.geometry_root.find_child("BridgeCyanEdge",true,false)!=null, "theme %d bridge has 3D cyan trim" % i)
+		arena.spawn_trap_circle(Vector3(50,0,50),10)
+		check(arena.pits.size()==6 and arena.pits[5]["disc"].position.y>0, "theme %d tactical trap remains a temporary surface effect" % i)
+		arena.queue_free()
+		await get_tree().process_frame
+	GameConfig.arena_index=0
+	GameConfig.bot_count=1
+	var match_node: Node = load("res://scenes/Match3D.tscn").instantiate()
+	add_child(match_node)
+	await get_tree().process_frame
+	var hud = match_node.hud
+	var player: Kart3D = match_node.player_kart
+	check(hud.has_node("MatchScoreboard") and hud.has_node("CombatRadar") and hud.has_node("LeaderboardPanel"), "native new scoreboard, radar and leaderboard")
+	check(HUD_ART.PUNCH.get_width()>0 and HUD_ART.POWER.get_width()>0 and HUD_ART.REVERSE.get_width()>0, "three original combat PNG icons loaded")
+	check(hud._health_bar is ProgressBar, "live player HP bar exists")
+	player.hp=22
+	hud._process(0.016)
+	check(hud._health_bar.value==22 and hud._health_lbl.text=="HP  22%", "player HP display follows actual damage")
+	hud._controls_layer._on_down(9,hud._punch_center)
+	check(hud.punch_held, "punch touch press")
+	hud._controls_layer._on_up(9)
+	check(not hud.punch_held, "punch touch release")
+	hud._controls_layer._on_down(8,hud._rev_center)
+	check(hud.reverse_held, "reverse touch press")
+	hud._controls_layer._on_up(8)
+	check(not hud.reverse_held, "reverse touch release")
+	hud._controls_layer._on_down(7,hud._joy_center+Vector2(60,0))
+	check(hud.steer_vector.x>0.5, "joystick steering")
+	hud._controls_layer._on_up(7)
+	check(hud.steer_vector==Vector2.ZERO, "joystick release resets")
+	player.input_enabled=true
+	player.held_power=GameConfig.PowerType.IRON_SHIELD
+	hud._controls_layer._on_down(6,hud._power_center)
+	check(player.held_power==GameConfig.PowerType.NONE and player.has_power(GameConfig.PowerType.IRON_SHIELD),"power button activates actual tactical power")
+	check(hud._player_marker != null and is_instance_valid(player._locator_ring), "local player screen marker and world ring retained")
+	match_node.queue_free()
+	await get_tree().process_frame
+	print("GAMEPLAY VISUAL TEST COMPLETE: ",checked," checks, ",failures," failures")
+	get_tree().quit(0 if failures==0 else 1)

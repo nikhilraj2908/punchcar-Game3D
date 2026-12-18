@@ -1,0 +1,9 @@
+res://scenes/Arena3D.tscn::1a3912f78d28c2ff0e512953f2a49313::1797480230::res://.godot/exported/133200997/export-e13aa542974c90aaec7779f41401aff7-Arena3D.scn
+res://scenes/HUD3D.tscn::62f47a3d7a3f4802a83c05066f7a62bb::1797480230::res://.godot/exported/133200997/export-9f2724542dbfaf40a695b43b9fc5561b-HUD3D.scn
+res://scenes/Kart3D.tscn::66af13906f99ff74bb8a4887b64b5af8::1797480230::res://.godot/exported/133200997/export-f5f20b5028794bc7f9ee86d6598923d3-Kart3D.scn
+res://scenes/Loading3D.tscn::cb1fdf7434cd41119963e960e428b5be::1797480230::res://.godot/exported/133200997/export-afaa9a72dbd0d769cbf2dba1a918fabc-Loading3D.scn
+res://scenes/Lobby3D.tscn::5f5a0f7733fbad455984de184f25a61c::1797480230::res://.godot/exported/133200997/export-f329095bdf0ec8e5adce64de5ab8b5da-Lobby3D.scn
+res://scenes/Match3D.tscn::bb3302e4136e337889069045c0f0d8eb::1797480230::res://.godot/exported/133200997/export-a00d328ea4ab5c5ee2dd7a768222c2e4-Match3D.scn
+res://tests/SmokeTest.tscn::f332b80b87db03c211a9a8a74b7d461a::1797480230::res://.godot/exported/133200997/export-b8920d5e0bb40de92e30bf6364d171b6-SmokeTest.scn
+res://tests/UISmokeTest.tscn::9c2110cb22b81fe0b933d3de1a9eaaf1::1797480230::res://.godot/exported/133200997/export-8fff5501fcd4b121cf3bbf495ed646be-UISmokeTest.scn
+res://tests/GameplayVisualTest.tscn::4b89639b1de614ccf7203e445fe671d8::1797488134::res://.godot/exported/133200997/export-5e722e6cab04bbee3277d78d9fd9c3ae-GameplayVisualTest.scn

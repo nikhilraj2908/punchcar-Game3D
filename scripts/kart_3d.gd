@@ -1,0 +1,1131 @@
+extends CharacterBody3D
+class_name Kart3D
+## 3D Cyber Colosseum combat kart with 4 sculpted chassis styles, steering/spinning wheels,
+## 3D coil-spring boxing glove, 9 tactical powers, status visuals, and pit-avoiding AI.
+
+signal eliminated_3d(kart: Kart3D, killer: Kart3D)
+signal hit_landed_3d(attacker: Kart3D, victim: Kart3D, is_mega: bool, is_blocked: bool)
+signal power_activated_3d(kart: Kart3D, power_type: int)
+signal shockwave_3d(pos: Vector3, color: Color, radius: float)
+signal gun_fired_3d(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3)
+signal drone_bomb_requested(shooter: Kart3D)
+
+const GRAVITY := 34.0
+const BODY_MODELS := [
+	preload("res://assets/models/sports_body.glb"), preload("res://assets/models/bulky_body.glb"),
+	preload("res://assets/models/buggy_body.glb"), preload("res://assets/models/tank_body.glb")]
+const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
+const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
+const GLOVE_MODEL := preload("res://assets/models/boxing_glove.glb")
+const SPIKED_GLOVE := preload("res://assets/models/spiked_glove.glb")
+var _locator_ring: MeshInstance3D
+var _locator_pulse: MeshInstance3D
+var _steer_visual := 0.0
+var _smooth_turn := 0.0
+var touch_reverse := false
+var touch_punch := false
+var input_enabled := true
+var _punch_reach := 5.4
+var _dozer_hit_cooldown := 0.0
+
+@export var kart_name := "Player"
+@export var is_player := false
+
+var roster_idx := 0
+var kills := 0
+var streak := 0
+var is_leader := false
+var hp := 100.0
+var max_hp := 100.0
+var is_alive := true
+var is_falling := false
+
+var speed := 0.0
+var boost_timer := 0.0
+var hit_flash := 0.0
+var wobble_timer := 0.0
+
+var held_power: int = GameConfig.PowerType.NONE
+var active_power: int = GameConfig.PowerType.NONE
+var buff_timers: Dictionary = {}
+var power_timer := 0.0
+var tyre_jam_timer := 0.0
+var punch_lock_timer := 0.0
+var spawn_shield_timer := 2.8
+
+var steer_input := Vector2.ZERO
+var throttle_input := 0.0
+var turn_axis := 0.0
+var reverse_held := false
+var punch_held := false
+var knockback_vel := Vector3.ZERO
+var last_attacker: Kart3D = null
+var last_attack_time := -10.0
+
+var body_idx := 0
+var paint_idx := 1
+var wheel_idx := 1
+var glove_idx := 0
+var trail_idx := 0
+
+var _glove_ext := 0.0
+var _glove_state := 0 # 0=idle, 1=extending, 2=retracting, 3=cooldown
+var _glove_timer := 0.0
+var _punch_charge := 0.0
+var _active_punch_scale := 1.0
+var _was_punch_held := false
+var _drone_tick := 0.0
+var _spin_tick := 0.0
+var _gun_cooldown := 0.0
+var _ai_timer := 0.0
+var _ai_target: Kart3D = null
+var _rng := RandomNumberGenerator.new()
+var _time := 0.0
+
+var _body_root: Node3D
+var _steer_fl: Node3D
+var _steer_fr: Node3D
+var _wheel_meshes: Array[Node3D] = []
+var _nitro_flames: Array[MeshInstance3D] = []
+var _glove_pivot: Node3D
+var _glove_mesh: Node3D
+var _spring_coils: Array[MeshInstance3D] = []
+var _spin_gloves: Array[Dictionary] = []
+var _jcb_blade: Node3D
+var _drone_node: Node3D
+var _machine_gun_node: Node3D
+var _gun_barrels: Node3D
+var _spin_ring: Node3D
+var _iron_shield_mesh: MeshInstance3D
+var _punch_block_ring: MeshInstance3D
+var _spawn_halo: MeshInstance3D
+var _hover_ring: MeshInstance3D
+var _jam_ring: MeshInstance3D
+var _lock_marker: MeshInstance3D
+var _streak_aura: Node3D
+var _leader_crown: MeshInstance3D
+var _name_label: Label3D
+var _hp_bar_bg: MeshInstance3D
+var _hp_bar_fill: MeshInstance3D
+
+
+func _ready() -> void:
+	_rng.randomize()
+	collision_layer = 2
+	collision_mask = 3
+
+
+func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p_paint: int, p_wheel: int, p_glove: int, p_trail: int = 0) -> void:
+	kart_name = p_name
+	is_player = p_is_player
+	roster_idx = p_roster
+	body_idx = p_body
+	paint_idx = p_paint
+	wheel_idx = p_wheel
+	glove_idx = p_glove
+	trail_idx = p_trail
+	hp = 100.0
+	max_hp = 100.0
+	spawn_shield_timer = 2.8
+	build_visuals()
+
+
+func build_visuals() -> void:
+	for c in get_children():
+		if not (c is CollisionShape3D):
+			remove_child(c)
+			c.queue_free()
+	_wheel_meshes.clear()
+	_nitro_flames.clear()
+	_spring_coils.clear()
+	_spin_gloves.clear()
+
+	var chassis: Dictionary = GameConfig.CHASSIS[clampi(body_idx, 0, GameConfig.CHASSIS.size() - 1)]
+	var paint: Dictionary = GameConfig.PAINTS[clampi(paint_idx, 0, GameConfig.PAINTS.size() - 1)]
+	var wheel_cfg: Dictionary = GameConfig.WHEELS[clampi(wheel_idx, 0, GameConfig.WHEELS.size() - 1)]
+	var glove_cfg: Dictionary = GameConfig.GLOVES[clampi(glove_idx, 0, GameConfig.GLOVES.size() - 1)]
+	var trail_cfg: Dictionary = GameConfig.TRAILS[clampi(trail_idx, 0, GameConfig.TRAILS.size() - 1)]
+
+	var dark_mat := StandardMaterial3D.new()
+	dark_mat.albedo_color = Color("#0f172a")
+	dark_mat.roughness = 0.72
+
+	var chrome_mat := StandardMaterial3D.new()
+	chrome_mat.albedo_color = Color("#cbd5e1")
+	chrome_mat.metallic = 0.85
+	chrome_mat.roughness = 0.2
+
+	_body_root = Node3D.new()
+	add_child(_body_root)
+
+	# Model is authored with Y-up, -Z forward in glTF/Godot. Root stays at ground.
+	var hull_w: float = float(chassis["hull_width"])
+	var hull_l: float = float(chassis["hull_len"])
+	var body: Node3D = BODY_MODELS[clampi(body_idx, 0, 3)].instantiate()
+	_body_root.add_child(body)
+	_repaint_model(body, {
+		"PaintPrimary": paint["primary"], "PaintSecondary": paint["secondary"],
+		"PaintStripe": paint["stripe"], "PaintGlow": paint["glow"], "Headlight": paint["glow"]
+	})
+	var collider := get_node("CollisionShape3D") as CollisionShape3D
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(hull_w + 0.58, 1.75, hull_l)
+	collider.shape = shape
+	collider.position.y = 1.0
+
+	# Exclusive local-player ring; never recolor bots with this locator.
+	if is_player and not kart_name.is_empty():
+		_locator_ring = _make_torus(3.25, 3.55, 0.16, Color("#00e5ff"))
+		_locator_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_locator_ring)
+		_locator_pulse = _make_torus(3.55, 3.68, 0.18, Color("#ffffff"))
+		_locator_pulse.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_locator_pulse)
+
+	# Quad Chrome Exhausts + Nitro Flames
+	var flame_mat := StandardMaterial3D.new()
+	flame_mat.albedo_color = trail_cfg["color"]
+	flame_mat.emission_enabled = true
+	flame_mat.emission = trail_cfg["color"]
+	flame_mat.emission_energy_multiplier = 2.2
+	for sx in [-0.6, 0.6]:
+		var fl := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.02
+		cm.bottom_radius = 0.24
+		cm.height = 1.1
+		fl.mesh = cm
+		fl.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
+		fl.position = Vector3(sx, 0.62, hull_l * 0.58 + 0.55)
+		fl.material_override = flame_mat
+		_body_root.add_child(fl)
+		_nitro_flames.append(fl)
+
+	# 4 Wheels
+	var wx := hull_w * 0.54
+	_steer_fl = Node3D.new()
+	_steer_fl.position = Vector3(-wx, 0.72, -1.52)
+	_body_root.add_child(_steer_fl)
+	_steer_fr = Node3D.new()
+	_steer_fr.position = Vector3(wx, 0.72, -1.52)
+	_body_root.add_child(_steer_fr)
+
+	var rl := Node3D.new()
+	rl.position = Vector3(-wx, 0.72, 1.52)
+	_body_root.add_child(rl)
+	var rr := Node3D.new()
+	rr.position = Vector3(wx, 0.72, 1.52)
+	_body_root.add_child(rr)
+
+	var rear_sc: float = float(wheel_cfg["rear_scale"])
+	for idx in 4:
+		var wp: Node3D = [_steer_fl, _steer_fr, rl, rr][idx]
+		var w := _create_wheel_mesh(wheel_cfg, rear_sc if idx >= 2 else 1.0)
+		wp.add_child(w)
+		_wheel_meshes.append(w)
+
+	# 3D Multi-Ring Chrome Spring & Boxing Glove on front (-Z is forward)
+	_glove_pivot = Node3D.new()
+	_glove_pivot.position = Vector3(0.0, 1.18, -hull_l * 0.52)
+	_body_root.add_child(_glove_pivot)
+
+	for s in 7:
+		var coil := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.24
+		tm.outer_radius = 0.38
+		coil.mesh = tm
+		coil.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		coil.material_override = chrome_mat
+		_glove_pivot.add_child(coil)
+		_spring_coils.append(coil)
+
+	_glove_mesh = Node3D.new()
+	_glove_pivot.add_child(_glove_mesh)
+	var glove_visual: Node3D = (SPIKED_GLOVE if glove_idx == 2 else GLOVE_MODEL).instantiate()
+	_glove_mesh.add_child(glove_visual)
+	_repaint_model(glove_visual, {"GlovePaint": glove_cfg["color"], "GloveCuff": glove_cfg["cuff"]})
+	# Rest position is outside bumper; seven ring coils stretch and retract.
+	_glove_mesh.position = Vector3(0, 0, -0.97)
+	for i in _spring_coils.size():
+		_spring_coils[i].position.z = -0.12 - float(i) * 0.095
+
+	# 3 Additional Boxing Gloves (Back, Left, Right) shown during 360° Punch
+	var side_mounts := [
+		{"pos": Vector3(0.0, 1.18, hull_l * 0.52), "yaw": PI},
+		{"pos": Vector3(-hull_w * 0.56, 1.18, 0.0), "yaw": PI * 0.5},
+		{"pos": Vector3(hull_w * 0.56, 1.18, 0.0), "yaw": -PI * 0.5},
+	]
+	for sm in side_mounts:
+		var spivot := Node3D.new()
+		spivot.position = sm["pos"]
+		spivot.rotation.y = float(sm["yaw"])
+		spivot.visible = false
+		_body_root.add_child(spivot)
+		var scoils: Array[MeshInstance3D] = []
+		for s in 7:
+			var scoil := MeshInstance3D.new()
+			var stm := TorusMesh.new()
+			stm.inner_radius = 0.24
+			stm.outer_radius = 0.38
+			scoil.mesh = stm
+			scoil.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+			scoil.material_override = chrome_mat
+			spivot.add_child(scoil)
+			scoils.append(scoil)
+		var sglove := Node3D.new()
+		spivot.add_child(sglove)
+		var svis: Node3D = (SPIKED_GLOVE if glove_idx == 2 else GLOVE_MODEL).instantiate()
+		sglove.add_child(svis)
+		_repaint_model(svis, {"GlovePaint": glove_cfg["color"], "GloveCuff": glove_cfg["cuff"]})
+		sglove.position = Vector3(0, 0, -0.97)
+		for i in scoils.size():
+			scoils[i].position.z = -0.12 - float(i) * 0.095
+		_spin_gloves.append({"pivot": spivot, "glove": sglove, "coils": scoils})
+
+	# Power-up Visual Attachments
+	_jcb_blade = Node3D.new()
+	_jcb_blade.visible = false
+	var jcb_mat := StandardMaterial3D.new()
+	jcb_mat.albedo_color = Color("#eab308")
+	jcb_mat.metallic = 0.45
+	_add_box(_jcb_blade, Vector3(0.0, 0.85, -hull_l * 0.68), Vector3(5.4, 1.45, 0.75), jcb_mat)
+	for sx in [-2.2, -1.1, 0.0, 1.1, 2.2]:
+		_add_box(_jcb_blade, Vector3(sx, 0.35, -hull_l * 0.75), Vector3(0.28, 0.55, 0.55), dark_mat)
+	add_child(_jcb_blade)
+
+	_drone_node = Node3D.new()
+	_drone_node.visible = false
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color("#6366f1")
+	dmat.emission_enabled = true
+	dmat.emission = Color("#818cf8")
+	dmat.emission_energy_multiplier = 1.6
+	_add_box(_drone_node, Vector3(3.4, 3.8, 0.0), Vector3(1.25, 0.45, 1.25), dmat)
+	var dglove := MeshInstance3D.new()
+	var dgs := SphereMesh.new()
+	dgs.radius = 0.48
+	dglove.mesh = dgs
+	dglove.position = Vector3(3.4, 3.35, -0.7)
+	var dgmat := StandardMaterial3D.new()
+	dgmat.albedo_color = Color("#fb923c")
+	dglove.material_override = dgmat
+	_drone_node.add_child(dglove)
+	add_child(_drone_node)
+
+	_spin_ring = Node3D.new()
+	_spin_ring.visible = false
+	_spin_ring.add_child(_make_torus(4.8, 5.4, 1.0, Color("#facc15")))
+	add_child(_spin_ring)
+
+	# Sky-blue Immunity Cover over our car
+	_iron_shield_mesh = MeshInstance3D.new()
+	var isph := SphereMesh.new()
+	isph.radius = 3.7
+	isph.height = 5.8
+	_iron_shield_mesh.mesh = isph
+	_iron_shield_mesh.position = Vector3(0.0, 1.35, 0.0)
+	_iron_shield_mesh.scale = Vector3(1.0, 0.78, 1.28)
+	_iron_shield_mesh.visible = false
+	var is_mat := StandardMaterial3D.new()
+	is_mat.albedo_color = Color(0.28, 0.82, 1.0, 0.36)
+	is_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	is_mat.emission_enabled = true
+	is_mat.emission = Color("#7dd3fc")
+	is_mat.emission_energy_multiplier = 1.75
+	_iron_shield_mesh.material_override = is_mat
+	add_child(_iron_shield_mesh)
+
+	_punch_block_ring = _make_torus(3.2, 3.65, 0.55, Color("#f43f5e"))
+	_punch_block_ring.visible = false
+	add_child(_punch_block_ring)
+
+	# Roof-mounted Machine Gun turret
+	_machine_gun_node = Node3D.new()
+	_machine_gun_node.position = Vector3(0.0, 2.25, -0.15)
+	_machine_gun_node.visible = false
+	var gun_metal := StandardMaterial3D.new()
+	gun_metal.albedo_color = Color("#1e293b")
+	gun_metal.metallic = 0.85
+	gun_metal.roughness = 0.25
+	var gun_glow := StandardMaterial3D.new()
+	gun_glow.albedo_color = Color("#10b981")
+	gun_glow.emission_enabled = true
+	gun_glow.emission = Color("#10b981")
+	gun_glow.emission_energy_multiplier = 2.0
+	_add_box(_machine_gun_node, Vector3(0.0, 0.0, 0.0), Vector3(0.95, 0.48, 1.25), gun_metal)
+	_add_box(_machine_gun_node, Vector3(0.58, 0.0, 0.15), Vector3(0.36, 0.42, 0.65), gun_glow)
+	_gun_barrels = Node3D.new()
+	_gun_barrels.position = Vector3(0.0, 0.04, -1.05)
+	for bx in [-0.22, 0.22]:
+		var barrel := MeshInstance3D.new()
+		var bmesh := CylinderMesh.new()
+		bmesh.top_radius = 0.10
+		bmesh.bottom_radius = 0.12
+		bmesh.height = 1.65
+		barrel.mesh = bmesh
+		barrel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		barrel.position = Vector3(bx, 0.0, 0.0)
+		barrel.material_override = gun_metal
+		_gun_barrels.add_child(barrel)
+		var tip := MeshInstance3D.new()
+		var tmesh := CylinderMesh.new()
+		tmesh.top_radius = 0.14
+		tmesh.bottom_radius = 0.14
+		tmesh.height = 0.18
+		tip.mesh = tmesh
+		tip.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		tip.position = Vector3(bx, 0.0, -0.82)
+		tip.material_override = gun_glow
+		_gun_barrels.add_child(tip)
+	_machine_gun_node.add_child(_gun_barrels)
+	add_child(_machine_gun_node)
+
+	# Spawn Halo, Pit Hover Ring, Tyre Jam Ring, Punch Lock Marker, Streak Aura, Leader Crown
+	_spawn_halo = _make_torus(2.9, 3.25, 1.8, Color("#93c5fd"))
+	_spawn_halo.visible = not kart_name.is_empty()
+	add_child(_spawn_halo)
+
+	_hover_ring = _make_torus(2.6, 3.1, 0.35, Color("#34d399"))
+	_hover_ring.visible = false
+	add_child(_hover_ring)
+
+	_jam_ring = _make_torus(2.8, 3.3, 0.75, Color("#38bdf8"))
+	_jam_ring.visible = false
+	add_child(_jam_ring)
+
+	_lock_marker = MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(0.9, 0.9, 0.9)
+	_lock_marker.mesh = lm
+	_lock_marker.position = Vector3(0.0, 4.4, 0.0)
+	_lock_marker.rotation_degrees = Vector3(45.0, 45.0, 0.0)
+	_lock_marker.visible = false
+	var lmat := StandardMaterial3D.new()
+	lmat.albedo_color = Color("#f43f5e")
+	lmat.emission_enabled = true
+	lmat.emission = Color("#f43f5e")
+	lmat.emission_energy_multiplier = 2.0
+	_lock_marker.material_override = lmat
+	add_child(_lock_marker)
+
+	_streak_aura = Node3D.new()
+	_streak_aura.visible = false
+	_streak_aura.add_child(_make_torus(3.1, 3.4, 0.45, Color("#f97316")))
+	_streak_aura.add_child(_make_torus(3.4, 3.7, 0.95, Color("#facc15")))
+	add_child(_streak_aura)
+
+	_leader_crown = MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.75
+	cm.bottom_radius = 0.55
+	cm.height = 0.65
+	cm.radial_segments = 6
+	_leader_crown.mesh = cm
+	_leader_crown.position = Vector3(0.0, 3.2, 0.0)
+	_leader_crown.visible = false
+	var cmat := StandardMaterial3D.new()
+	cmat.albedo_color = Color("#facc15")
+	cmat.emission_enabled = true
+	cmat.emission = Color("#facc15")
+	cmat.emission_energy_multiplier = 1.6
+	_leader_crown.material_override = cmat
+	add_child(_leader_crown)
+
+	# Nameplate
+	_name_label = Label3D.new()
+	_name_label.text = kart_name
+	_name_label.visible = not is_player and not kart_name.is_empty()
+	_name_label.position = Vector3(0.0, 4.1, 0.0)
+	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_name_label.font_size = 44
+	_name_label.outline_size = 8
+	_name_label.modulate = Color("#34d399") if is_player else Color.WHITE
+	add_child(_name_label)
+
+	_build_hp_bar()
+
+
+func _make_torus(inner_r: float, outer_r: float, y_pos: float, col: Color) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = inner_r
+	tor.outer_radius = outer_r
+	m.mesh = tor
+	m.position = Vector3(0.0, y_pos, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 1.7
+	m.material_override = mat
+	return m
+
+
+func _add_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material) -> MeshInstance3D:
+	var m := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = sz
+	m.mesh = b
+	m.position = pos
+	m.material_override = mat
+	parent.add_child(m)
+	return m
+
+
+func _create_wheel_mesh(cfg: Dictionary, sc: float) -> Node3D:
+	var pivot := Node3D.new()
+	pivot.scale = Vector3.ONE * sc
+	var wheel_visual: Node3D = (SLICK_WHEEL if cfg["id"] == "slick" else OFFROAD_WHEEL).instantiate()
+	pivot.add_child(wheel_visual)
+	_repaint_model(wheel_visual, {"Rim": cfg["rim"], "RimGlow": cfg["rim"]}, bool(cfg["neon"]))
+	return pivot
+
+
+func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh:
+			for i in mi.mesh.get_surface_count():
+				var base := mi.mesh.surface_get_material(i) as StandardMaterial3D
+				if base == null:
+					continue
+				var key := base.resource_name
+				if palette.has(key):
+					var mat := base.duplicate() as StandardMaterial3D
+					mat.albedo_color = palette[key]
+					if mat.emission_enabled:
+						mat.emission = palette[key]
+					if key == "RimGlow" and not neon_rim:
+						mat.emission_enabled = false
+						mat.albedo_color = Color("#233344")
+					mi.set_surface_override_material(i, mat)
+	for child in node.get_children():
+		_repaint_model(child, palette, neon_rim)
+
+
+func _physics_process(delta: float) -> void:
+	_time += delta
+	if not is_alive or is_falling or not input_enabled:
+		return
+
+	_dozer_hit_cooldown = maxf(0.0, _dozer_hit_cooldown - delta)
+	spawn_shield_timer = maxf(0.0, spawn_shield_timer - delta)
+	tyre_jam_timer = maxf(0.0, tyre_jam_timer - delta)
+	punch_lock_timer = maxf(0.0, punch_lock_timer - delta)
+	boost_timer = maxf(0.0, boost_timer - delta)
+	hit_flash = maxf(0.0, hit_flash - delta * 3.5)
+	wobble_timer = maxf(0.0, wobble_timer - delta)
+	_tick_powers(delta)
+
+	if is_player:
+		_read_keyboard()
+	else:
+		_update_ai(delta)
+
+	_update_movement(delta)
+	_step_glove(delta)
+	_update_wheels_and_visuals(delta)
+
+
+func _read_keyboard() -> void:
+	var kb_x := Input.get_axis("move_left", "move_right")
+	turn_axis = -kb_x if absf(kb_x) > 0.05 else -steer_input.x
+	var joy_active := absf(kb_x) <= 0.05 and steer_input.length() > 0.15
+	var iso_joy := joy_active and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D
+	reverse_held = Input.is_action_pressed("move_down") or touch_reverse or (not iso_joy and not GameConfig.auto_accelerate and steer_input.y > 0.45)
+	if reverse_held:
+		throttle_input = -1.0
+	elif iso_joy:
+		throttle_input = clampf(steer_input.length(), 0.45, 1.0)
+	elif Input.is_action_pressed("move_up") or GameConfig.auto_accelerate or (joy_active and steer_input.y <= 0.45):
+		throttle_input = 1.0
+	else:
+		throttle_input = 0.0
+	punch_held = Input.is_action_pressed("punch") or touch_punch
+	if Input.is_action_just_pressed("use_power"):
+		use_power_3d()
+
+
+func _build_hp_bar() -> void:
+	var show_bar := not kart_name.is_empty()
+	_hp_bar_bg = MeshInstance3D.new()
+	var bg_mesh := QuadMesh.new()
+	bg_mesh.size = Vector2(2.8, 0.34)
+	_hp_bar_bg.mesh = bg_mesh
+	_hp_bar_bg.position = Vector3(0.0, 3.42, 0.0)
+	_hp_bar_bg.visible = show_bar
+	_hp_bar_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bg_mat := StandardMaterial3D.new()
+	bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	bg_mat.albedo_color = Color(0.04, 0.08, 0.14, 0.88)
+	_hp_bar_bg.material_override = bg_mat
+	add_child(_hp_bar_bg)
+
+	_hp_bar_fill = MeshInstance3D.new()
+	var fill_mesh := QuadMesh.new()
+	fill_mesh.size = Vector2(2.64, 0.20)
+	_hp_bar_fill.mesh = fill_mesh
+	_hp_bar_fill.position = Vector3(0.0, 3.42, 0.0)
+	_hp_bar_fill.visible = show_bar
+	_hp_bar_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fill_mat := StandardMaterial3D.new()
+	fill_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fill_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	fill_mat.render_priority = 1
+	fill_mat.albedo_color = Color("#22c55e")
+	_hp_bar_fill.material_override = fill_mat
+	add_child(_hp_bar_fill)
+	_update_hp_bar()
+
+
+func _update_hp_bar() -> void:
+	if not is_instance_valid(_hp_bar_fill):
+		return
+	var ratio := clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
+	_hp_bar_fill.scale.x = maxf(0.001, ratio)
+	_hp_bar_fill.visible = not kart_name.is_empty() and ratio > 0.0
+	var mat := _hp_bar_fill.material_override as StandardMaterial3D
+	if mat != null:
+		if ratio > 0.55:
+			mat.albedo_color = Color("#22c55e")
+		elif ratio > 0.28:
+			mat.albedo_color = Color("#f59e0b")
+		else:
+			mat.albedo_color = Color("#ef4444")
+
+
+func _update_movement(delta: float) -> void:
+	var spd_upg := float(GameConfig.upg_speed if is_player else 1)
+	var turn_upg := float(GameConfig.upg_turn if is_player else 1)
+	var jam_mult := 0.35 if tyre_jam_timer > 0.0 else 1.0
+	var hover_mult := 1.22 if has_power(GameConfig.PowerType.PIT_HOVER) else 1.0
+	var boost_mult := 1.35 if boost_timer > 0.0 else 1.0
+
+	var max_spd := (20.6 if is_player else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult
+	var max_rev := -10.5 * jam_mult
+	var turn_spd := (3.6 if tyre_jam_timer <= 0.0 else 1.6) * (1.0 + turn_upg * 0.075)
+
+	if is_player:
+		var kb_x := Input.get_axis("move_left", "move_right")
+		if absf(kb_x) <= 0.05 and steer_input.length() > 0.15 and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
+			var target_yaw := atan2(-steer_input.x, -steer_input.y)
+			var diff := wrapf(target_yaw - rotation.y, -PI, PI)
+			var step := clampf(diff, -turn_spd * delta, turn_spd * delta)
+			rotation.y += step
+			_steer_visual = lerpf(_steer_visual, clampf(diff, -1.0, 1.0), minf(delta * 16.0, 1.0))
+		else:
+			_smooth_turn = lerpf(_smooth_turn, turn_axis, minf(delta * 16.0, 1.0))
+			var steer_scale := clampf(absf(speed) / 6.0 + 0.68, 0.68, 1.0)
+			var dir_sign := -1.0 if speed < -1.0 else 1.0
+			rotation.y += _smooth_turn * turn_spd * steer_scale * dir_sign * delta
+			_steer_visual = _smooth_turn
+	else:
+		if steer_input.length() > 0.08:
+			var target_yaw := atan2(-steer_input.x, -steer_input.y)
+			var diff := wrapf(target_yaw - rotation.y, -PI, PI)
+			rotation.y += clampf(diff, -turn_spd * delta, turn_spd * delta)
+			_steer_visual = clampf(diff, -1.0, 1.0)
+			throttle_input = 1.0
+
+	var forward := -transform.basis.z
+	forward.y = 0.0
+	forward = forward.normalized()
+
+	if throttle_input > 0.1:
+		var accel := 58.0 if speed < 0.0 else 46.0
+		speed = move_toward(speed, max_spd, accel * delta)
+	elif throttle_input < -0.1:
+		var decel := 58.0 if speed > 0.0 else 40.0
+		speed = move_toward(speed, max_rev, decel * delta)
+	else:
+		speed = move_toward(speed, 0.0, 36.0 * delta)
+
+	var horiz := forward * speed + knockback_vel
+	if knockback_vel.y > 0.0:
+		velocity.y = maxf(velocity.y, knockback_vel.y)
+		knockback_vel.y = 0.0
+	var kb_damp := 8.0 if is_on_floor() else 4.5
+	knockback_vel = knockback_vel.lerp(Vector3.ZERO, clampf(kb_damp * delta, 0.0, 1.0))
+
+	velocity.x = horiz.x
+	velocity.z = horiz.z
+	velocity.y -= GRAVITY * delta
+	move_and_slide()
+
+	# Check kart-to-kart collisions (Bulldozer rams rivals!)
+	for i in get_slide_collision_count():
+		var col := get_slide_collision(i)
+		var other := col.get_collider()
+		if other is Kart3D and other != self:
+			var victim := other as Kart3D
+			if victim.is_alive and not victim.is_falling:
+				var push := (victim.global_position - global_position)
+				push.y = 0.0
+				if push.length() < 0.01:
+					push = forward
+				push = push.normalized()
+				if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
+					_dozer_hit_cooldown = 0.45
+					victim.apply_hit_3d(self, push * 82.0 + Vector3(0.0, 13.0, 0.0), 22.0, true)
+				else:
+					victim.knockback_vel += push * 14.0
+
+
+func _step_glove(delta: float) -> void:
+	var has_gun := has_power(GameConfig.PowerType.MACHINE_GUN)
+	if has_gun:
+		_step_machine_gun(delta)
+	var is_giant := has_power(GameConfig.PowerType.GIANT_GLOVE)
+	var is_spin := has_power(GameConfig.PowerType.SPIN_360)
+	match _glove_state:
+		0:
+			if punch_lock_timer > 0.0 or has_gun:
+				_was_punch_held = false
+				_punch_charge = 0.0
+				_active_punch_scale = 2.45 if is_giant else 1.0
+				_glove_ext = 0.0
+			elif punch_held:
+				if is_player:
+					_was_punch_held = true
+					_punch_charge = minf(1.0, _punch_charge + delta / 0.85)
+					_glove_ext = -0.35 * _punch_charge
+				else:
+					_glove_state = 1
+					_glove_timer = 0.0
+					_punch_reach = 9.5 if is_giant else (7.8 if is_spin else 5.4)
+					_active_punch_scale = 2.45 if is_giant else (1.35 if is_spin else 1.0)
+					Sound3D.play_punch(is_giant or is_spin, Sound3D.gain_for_car(self, false))
+					_trigger_punch_targets(is_giant, is_spin, 0.0)
+			elif _was_punch_held:
+				var charge := _punch_charge
+				_was_punch_held = false
+				_punch_charge = 0.0
+				_glove_state = 1
+				_glove_timer = 0.0
+				_punch_reach = (9.5 if is_giant else (7.8 if is_spin else 5.4)) * lerpf(1.0, 1.55, charge)
+				_active_punch_scale = (2.45 if is_giant else (1.35 if is_spin else 1.0)) * lerpf(1.0, 2.35, charge)
+				if charge >= 0.45:
+					var front := global_position + (-global_transform.basis.z) * 2.5 + Vector3(0.0, 1.0, 0.0)
+					shockwave_3d.emit(front, Color("#facc15"), lerpf(6.5, 13.0, charge))
+				Sound3D.play_punch(is_giant or is_spin or charge >= 0.45, Sound3D.gain_for_car(self, is_player))
+				_trigger_punch_targets(is_giant, is_spin, charge)
+			else:
+				_glove_ext = 0.0
+				_active_punch_scale = 2.45 if is_giant else (1.35 if is_spin else 1.0)
+		1, 2:
+			_glove_timer += delta
+			_glove_ext = sin(clampf(_glove_timer / 0.22, 0.0, 1.0) * PI) * _punch_reach
+			if _glove_timer >= 0.22:
+				_glove_ext = 0.0
+				_glove_state = 3
+				_glove_timer = 0.0
+		3:
+			_glove_timer += delta
+			if _glove_timer >= 0.02:
+				_glove_state = 0
+				_active_punch_scale = 2.45 if is_giant else (1.35 if is_spin else 1.0)
+
+	var gscale := _active_punch_scale if (_glove_state == 1 or _glove_state == 2) else ((2.45 if is_giant else (1.35 if is_spin else 1.0)) * (1.0 + 0.55 * _punch_charge))
+	var gpos := Vector3(0.0, 0.0, -0.97 - _glove_ext - (gscale - 1.0) * 0.40)
+	if is_instance_valid(_glove_mesh):
+		_glove_mesh.scale = Vector3.ONE * gscale
+		_glove_mesh.position = gpos
+	for i in _spring_coils.size():
+		var coil := _spring_coils[i]
+		var frac := float(i + 1) / float(_spring_coils.size() + 1)
+		coil.position = Vector3(0.0, 0.0, -0.12 - (0.68 + _glove_ext) * frac)
+	for sg in _spin_gloves:
+		var spivot: Node3D = sg["pivot"]
+		if not is_instance_valid(spivot) or not spivot.visible:
+			continue
+		var sglove: Node3D = sg["glove"]
+		if is_instance_valid(sglove):
+			sglove.scale = Vector3.ONE * gscale
+			sglove.position = gpos
+		var scoils: Array = sg["coils"]
+		for i in scoils.size():
+			var scoil: MeshInstance3D = scoils[i]
+			var frac := float(i + 1) / float(scoils.size() + 1)
+			scoil.position = Vector3(0.0, 0.0, -0.12 - (0.68 + _glove_ext) * frac)
+
+
+func _trigger_punch_targets(is_giant: bool, is_spin: bool, charge: float = 0.0) -> void:
+	var reach := (14.0 if is_giant else (14.5 if is_spin else 8.6)) * lerpf(1.0, 1.35, charge)
+	var forward := -global_transform.basis.z
+	if is_spin:
+		shockwave_3d.emit(global_position + Vector3(0, 1, 0), Color("#facc15"), 14.5)
+	var bonus := 1.0 + float(GameConfig.upg_punch if is_player else 0) * 0.12
+	for n in get_parent().get_children():
+		if not (n is Kart3D) or n == self:
+			continue
+		var victim := n as Kart3D
+		if not victim.is_alive or victim.is_falling or victim.spawn_shield_timer > 0.0:
+			continue
+		var diff := victim.global_position - global_position
+		if absf(diff.y) > 4.2:
+			continue
+		diff.y = 0.0
+		var dist := diff.length()
+		if dist > reach + 2.8 or dist < 0.01:
+			continue
+		var dir := diff / dist
+		if not is_spin and forward.dot(dir) < 0.16:
+			continue
+		var force := (95.0 if is_giant else (74.0 if is_spin else 62.0)) * lerpf(1.0, 1.85, charge)
+		var dmg := (18.0 if is_giant else (15.0 if is_spin else 12.5)) * bonus * lerpf(1.0, 1.8, charge)
+		var blocked := victim.has_power(GameConfig.PowerType.IRON_SHIELD) or victim.has_power(GameConfig.PowerType.PUNCH_LOCK)
+		victim.apply_hit_3d(self, dir * force * bonus + Vector3(0, 15.0 if is_giant else 10.5, 0), dmg, is_giant or is_spin or charge >= 0.55)
+		hit_landed_3d.emit(self, victim, is_giant or is_spin, blocked)
+	var arena := get_parent().get_parent().get_node_or_null("Arena3D") as Arena3D
+	if arena != null and global_position.y < 2.2:
+		for crate in arena.breakable_crates:
+			if not crate["active"]:
+				continue
+			var diff: Vector3 = crate["pos"] - global_position
+			diff.y = 0
+			if diff.length() < reach + 2.8 and (is_spin or forward.dot(diff.normalized()) > 0.2):
+				arena.smash_crate(crate, self)
+
+
+func _update_wheels_and_visuals(delta: float) -> void:
+	var steer_vis := clampf(_steer_visual * 0.42, -0.42, 0.42)
+	if is_instance_valid(_steer_fl):
+		_steer_fl.rotation.y = lerpf(_steer_fl.rotation.y, steer_vis, delta * 12.0)
+	if is_instance_valid(_steer_fr):
+		_steer_fr.rotation.y = lerpf(_steer_fr.rotation.y, steer_vis, delta * 12.0)
+
+	var spd := Vector2(velocity.x, velocity.z).length()
+	if is_instance_valid(_locator_pulse):
+		_locator_pulse.visible = true
+		var pulse_scale := 1.0 + 0.10 * (0.5 + 0.5 * sin(_time * 5.0))
+		_locator_pulse.scale = Vector3(pulse_scale, 1.0, pulse_scale)
+	if is_instance_valid(_locator_ring):
+		_locator_ring.visible = true
+	for w in _wheel_meshes:
+		if is_instance_valid(w):
+			w.rotation.x -= speed * delta / 0.72
+
+	# Jittering Nitro Flames
+	for fl in _nitro_flames:
+		if is_instance_valid(fl):
+			var base_s := 1.4 if boost_timer > 0.0 else (0.75 if spd > 8.0 else 0.25)
+			fl.scale = Vector3(1.0, base_s + _rng.randf_range(-0.15, 0.25), 1.0)
+
+	# Body hover lift & wobble
+	if is_instance_valid(_body_root):
+		if has_power(GameConfig.PowerType.PIT_HOVER):
+			_body_root.position.y = 0.65 + sin(_time * 12.0) * 0.14
+		else:
+			_body_root.position.y = lerpf(_body_root.position.y, 0.0, delta * 10.0)
+		var pitch := 0.0
+		var roll := 0.0
+		if is_on_floor():
+			var normal := transform.basis.inverse() * get_floor_normal()
+			pitch = atan2(normal.z, normal.y)
+			roll = -atan2(normal.x, normal.y)
+		var body_roll := roll + sin(_time * 28.0) * 0.18 * wobble_timer
+		_body_root.rotation.x = lerpf(_body_root.rotation.x, pitch, minf(delta * 10.0, 1.0))
+		_body_root.rotation.z = lerpf(_body_root.rotation.z, body_roll, minf(delta * 12.0, 1.0))
+
+	# Power & Status Visuals
+	if is_instance_valid(_drone_node) and _drone_node.visible:
+		_drone_node.rotation.y += delta * 5.2
+	if is_instance_valid(_spin_ring) and _spin_ring.visible:
+		_spin_ring.rotation.y += delta * 8.0
+	if is_instance_valid(_iron_shield_mesh):
+		_iron_shield_mesh.visible = (has_power(GameConfig.PowerType.IRON_SHIELD))
+		_iron_shield_mesh.rotation.y += delta * 2.5
+	if is_instance_valid(_punch_block_ring):
+		_punch_block_ring.visible = (has_power(GameConfig.PowerType.PUNCH_LOCK))
+		_punch_block_ring.rotation.y -= delta * 4.5
+	if is_instance_valid(_machine_gun_node):
+		_machine_gun_node.visible = (has_power(GameConfig.PowerType.MACHINE_GUN))
+	if is_instance_valid(_spawn_halo):
+		_spawn_halo.visible = spawn_shield_timer > 0.0
+		_spawn_halo.rotation.y += delta * 3.0
+	if is_instance_valid(_hover_ring):
+		_hover_ring.visible = (has_power(GameConfig.PowerType.PIT_HOVER))
+	if is_instance_valid(_jam_ring):
+		_jam_ring.visible = tyre_jam_timer > 0.0
+		_jam_ring.rotation.y -= delta * 3.5
+	if is_instance_valid(_lock_marker):
+		_lock_marker.visible = punch_lock_timer > 0.0
+		_lock_marker.rotation.y += delta * 4.0
+	if is_instance_valid(_streak_aura):
+		_streak_aura.visible = streak >= 2
+		_streak_aura.rotation.y += delta * 4.0
+	if is_instance_valid(_leader_crown):
+		_leader_crown.visible = is_leader
+		_leader_crown.rotation.y += delta * 2.0
+
+
+func collect_power_3d(p_type: int) -> void:
+	if not is_alive or is_falling:
+		return
+	held_power = p_type
+	Sound3D.play_pickup(Sound3D.gain_for_car(self, is_player))
+
+
+func use_power_3d() -> void:
+	if not input_enabled or not is_alive or is_falling or held_power == GameConfig.PowerType.NONE:
+		return
+	var p := held_power
+	held_power = GameConfig.PowerType.NONE
+	var dur: float = GameConfig.POWERS.get(p, {}).get("duration", GameConfig.POWER_DURATION)
+	buff_timers[p] = dur
+	active_power = p
+	power_timer = dur
+	if p == GameConfig.PowerType.DRONE_PUNCH:
+		_drone_tick = 0.05
+	elif p == GameConfig.PowerType.SPIN_360:
+		_spin_tick = 0.08
+	elif p == GameConfig.PowerType.MACHINE_GUN:
+		_gun_cooldown = 0.0
+	Sound3D.play_power(p, Sound3D.gain_for_car(self, is_player))
+	power_activated_3d.emit(self, p)
+	_update_buff_meshes()
+
+
+func has_power(p: int) -> bool:
+	return float(buff_timers.get(p, 0.0)) > 0.0
+
+
+func _update_buff_meshes() -> void:
+	var has_spin := has_power(GameConfig.PowerType.SPIN_360)
+	_jcb_blade.visible = has_power(GameConfig.PowerType.BULLDOZER)
+	_drone_node.visible = has_power(GameConfig.PowerType.DRONE_PUNCH)
+	_spin_ring.visible = has_spin
+	for sg in _spin_gloves:
+		var spivot: Node3D = sg["pivot"]
+		if is_instance_valid(spivot):
+			spivot.visible = has_spin
+	if is_instance_valid(_machine_gun_node):
+		_machine_gun_node.visible = has_power(GameConfig.PowerType.MACHINE_GUN)
+	if is_instance_valid(_punch_block_ring):
+		_punch_block_ring.visible = has_power(GameConfig.PowerType.PUNCH_LOCK)
+
+
+func _tick_powers(delta: float) -> void:
+	for p in buff_timers.keys():
+		buff_timers[p] = maxf(0.0, float(buff_timers[p]) - delta)
+		if float(buff_timers[p]) <= 0.0:
+			buff_timers.erase(p)
+	if has_power(GameConfig.PowerType.DRONE_PUNCH):
+		_drone_tick -= delta
+		if _drone_tick <= 0.0:
+			_drone_tick = 1.35
+			drone_bomb_requested.emit(self)
+	if not has_power(active_power):
+		active_power = GameConfig.PowerType.NONE if buff_timers.is_empty() else int(buff_timers.keys().back())
+	power_timer = float(buff_timers.get(active_power, 0.0))
+	_update_buff_meshes()
+
+
+func _step_machine_gun(delta: float) -> void:
+	_gun_cooldown = maxf(0.0, _gun_cooldown - delta)
+	var target_dir := -global_transform.basis.z
+	target_dir.y = 0.0
+	target_dir = target_dir.normalized()
+	var parent := get_parent()
+	if parent != null:
+		var best: Kart3D = null
+		var best_score := INF
+		for n in parent.get_children():
+			if n == self or not (n is Kart3D):
+				continue
+			var other := n as Kart3D
+			if not other.is_alive or other.is_falling or other.spawn_shield_timer > 0.0:
+				continue
+			var diff := other.global_position - global_position
+			var dist := diff.length()
+			if dist > 65.0 or dist < 0.2:
+				continue
+			var align := target_dir.dot(Vector3(diff.x, 0.0, diff.z).normalized())
+			var score := dist - align * 18.0
+			if score < best_score:
+				best_score = score
+				best = other
+		if is_instance_valid(best):
+			var d := (best.global_position + Vector3(0.0, 0.9, 0.0)) - (_machine_gun_node.global_position if is_instance_valid(_machine_gun_node) else global_position)
+			if d.length() > 0.1:
+				target_dir = d.normalized()
+	if is_instance_valid(_machine_gun_node):
+		var local_dir := global_transform.basis.inverse() * target_dir
+		_machine_gun_node.rotation.y = atan2(-local_dir.x, -local_dir.z)
+		if punch_held and is_instance_valid(_gun_barrels):
+			_gun_barrels.rotation.z += delta * 24.0
+	if punch_held and punch_lock_timer <= 0.0 and _gun_cooldown <= 0.0:
+		_gun_cooldown = 0.12
+		var muzzle := (_machine_gun_node.global_position if is_instance_valid(_machine_gun_node) else global_position + Vector3(0.0, 2.2, 0.0)) + target_dir * 1.9
+		Sound3D.play_gun_shot(Sound3D.gain_for_car(self, is_player))
+		gun_fired_3d.emit(self, muzzle, target_dir)
+
+
+func _drone_auto_punch() -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	var best: Kart3D = null
+	var best_d := 22.0
+	for n in parent.get_children():
+		if n == self or not (n is Kart3D):
+			continue
+		var other := n as Kart3D
+		if not other.is_alive or other.is_falling or other.spawn_shield_timer > 0.0 or absf(other.global_position.y - global_position.y) > 4.2:
+			continue
+		var d := global_position.distance_to(other.global_position)
+		if d < best_d:
+			best_d = d
+			best = other
+	if is_instance_valid(best):
+		var dir := (best.global_position - global_position)
+		dir.y = 0.0
+		dir = dir.normalized() if dir.length() > 0.05 else Vector3.FORWARD
+		var blocked := best.has_power(GameConfig.PowerType.IRON_SHIELD)
+		best.apply_hit_3d(self, dir * 46.0 + Vector3(0.0, 8.5, 0.0), 18.0, false)
+		hit_landed_3d.emit(self, best, false, blocked)
+
+
+func apply_hit_3d(attacker: Kart3D, impulse: Vector3, dmg: float, is_mega: bool, is_punch: bool = true) -> void:
+	if not is_alive or is_falling or spawn_shield_timer > 0.0:
+		return
+	var involves_player := is_player or (is_instance_valid(attacker) and attacker.is_player)
+	var hit_gain := Sound3D.GAIN_PLAYER if involves_player else Sound3D.gain_for_car(self, false)
+	# Punch Immunity (Iron Shield) or Punch Block prevents opponents from punching you!
+	if is_punch and (has_power(GameConfig.PowerType.IRON_SHIELD) or has_power(GameConfig.PowerType.PUNCH_LOCK)):
+		Sound3D.play_shield_deflect(hit_gain)
+		hit_flash = 0.25
+		if has_power(GameConfig.PowerType.IRON_SHIELD) and is_instance_valid(attacker) and attacker != self:
+			var reb := (attacker.global_position - global_position)
+			reb.y = 0.0
+			reb = reb.normalized() if reb.length() > 0.05 else Vector3.FORWARD
+			attacker.knockback_vel += reb * 60.0 + Vector3(0.0, 9.5, 0.0)
+			attacker.wobble_timer = 0.8
+			attacker.hit_flash = 0.35
+		return
+
+	knockback_vel += impulse
+	wobble_timer = 0.85 if is_mega else 0.45
+	hit_flash = 0.5
+	if attacker != null and attacker != self:
+		last_attacker = attacker
+		last_attack_time = Time.get_ticks_msec() / 1000.0
+	Sound3D.play_hit(is_mega, hit_gain)
+	if dmg > 0.0:
+		hp = maxf(0.0, hp - dmg)
+		_update_hp_bar()
+		if hp <= 0.0:
+			_trigger_elimination(attacker)
+
+
+func fall_into_pit_3d(pit_pos: Vector3, trap_owner_id: int = -1) -> void:
+	if not is_alive or is_falling:
+		return
+	if has_power(GameConfig.PowerType.PIT_HOVER) or spawn_shield_timer > 0.0 or trap_owner_id == get_instance_id():
+		return
+	is_falling = true
+	set_deferred("collision_layer", 0)
+	set_deferred("collision_mask", 0)
+	Sound3D.play_pit_fall(Sound3D.GAIN_PLAYER if is_player else Sound3D.gain_for_car(self, false))
+	var killer: Kart3D = last_attacker if (is_instance_valid(last_attacker) and (Time.get_ticks_msec() / 1000.0 - last_attack_time) <= 6.0) else null
+	if killer == null and trap_owner_id > 0 and is_instance_id_valid(trap_owner_id):
+		var owner_obj := instance_from_id(trap_owner_id)
+		if owner_obj is Kart3D and owner_obj != self:
+			killer = owner_obj as Kart3D
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(self, "global_position", pit_pos + Vector3(0.0, -8.5, 0.0), 0.45)
+	tw.tween_property(self, "scale", Vector3.ONE * 0.05, 0.45)
+	var k_id := killer.get_instance_id() if is_instance_valid(killer) else 0
+	tw.chain().tween_callback(func():
+		is_alive = false
+		var k: Kart3D = instance_from_id(k_id) as Kart3D if (k_id != 0 and is_instance_id_valid(k_id)) else null
+		eliminated_3d.emit(self, k)
+		queue_free()
+	)
+
+
+func _trigger_elimination(killer: Kart3D) -> void:
+	if is_falling:
+		return
+	is_falling = true
+	var involves_player := is_player or (is_instance_valid(killer) and killer.is_player)
+	var ko_gain := Sound3D.GAIN_PLAYER if involves_player else Sound3D.gain_for_car(self, false)
+	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
+	var tw := create_tween()
+	tw.tween_property(self, "scale", Vector3.ONE * 0.05, 0.25)
+	var k_id := killer.get_instance_id() if is_instance_valid(killer) else 0
+	tw.tween_callback(func():
+		is_alive = false
+		var k: Kart3D = instance_from_id(k_id) as Kart3D if (k_id != 0 and is_instance_id_valid(k_id)) else null
+		eliminated_3d.emit(self, k)
+		queue_free()
+	)
+
+
+func _update_ai(delta: float) -> void:
+	_ai_timer -= delta
+	if _ai_timer <= 0.0 or not is_instance_valid(_ai_target) or not _ai_target.is_alive:
+		_ai_timer = _rng.randf_range(0.8, 1.6)
+		_ai_target = null
+		var best := INF
+		for n in get_parent().get_children():
+			if n == self or not (n is Kart3D):
+				continue
+			var other := n as Kart3D
+			if not other.is_alive or other.is_falling:
+				continue
+			var d := global_position.distance_to(other.global_position)
+			if d < best:
+				best = d
+				_ai_target = other
+
+	var desired := Vector2.ZERO
+	punch_held = false
+	var arena := get_parent().get_parent().get_node_or_null("Arena3D") as Arena3D
+
+	# Seek nearby Mystery Box if not holding a power
+	var sought_box := false
+	if held_power == GameConfig.PowerType.NONE and arena != null:
+		var best_box_d := 46.0
+		for m in arena.mystery_boxes:
+			if not m["active"]:
+				continue
+			var mp: Vector3 = m["pos"]
+			var d := Vector2(mp.x - global_position.x, mp.z - global_position.z).length()
+			if d < best_box_d:
+				best_box_d = d
+				desired = Vector2(mp.x - global_position.x, mp.z - global_position.z).normalized()
+				sought_box = true
+
+	if not sought_box:
+		if is_instance_valid(_ai_target):
+			var diff := _ai_target.global_position - global_position
+			desired = Vector2(diff.x, diff.z).normalized()
+			var dist := Vector2(diff.x, diff.z).length()
+			punch_held = (dist < 48.0 and _rng.randf() < 0.75) if has_power(GameConfig.PowerType.MACHINE_GUN) else (dist < 10.5 and _rng.randf() < 0.25)
+			if held_power != GameConfig.PowerType.NONE and (dist < 24.0 or held_power == GameConfig.PowerType.MACHINE_GUN or held_power == GameConfig.PowerType.IRON_SHIELD):
+				if _rng.randf() < 0.08:
+					use_power_3d()
+		else:
+			desired = Vector2(-global_position.x, -global_position.z).normalized()
+			punch_held = false
+
+	# Pit & Wall Avoidance
+	if arena != null and not has_power(GameConfig.PowerType.PIT_HOVER):
+		for p in arena.pits:
+			var pp: Vector3 = p["pos"]
+			var pr: float = float(p["radius"]) + 9.0
+			var away := Vector2(global_position.x - pp.x, global_position.z - pp.z)
+			var dist := away.length()
+			if dist < pr and dist > 0.05:
+				desired += away.normalized() * ((pr - dist) / pr) * 3.5
+
+	if absf(global_position.x) > Arena3D.HALF_W - 18.0:
+		desired.x += -signf(global_position.x) * 2.5
+	if absf(global_position.z) > Arena3D.HALF_H - 18.0:
+		desired.y += -signf(global_position.z) * 2.5
+
+	steer_input = desired.normalized() if desired.length() > 0.01 else Vector2.ZERO

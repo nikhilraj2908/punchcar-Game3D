@@ -1,0 +1,842 @@
+extends CanvasLayer
+## Landscape Dual-Thumb HUD for Punch Arena 3D with 12-Gate Radar,
+## Top-4 Leaderboard, Countdown/Callouts, Active Buffs, and Match Results overlay.
+
+const SKIN := preload("res://scripts/gameplay_hud_skin.gd")
+
+signal exit_requested
+signal replay_requested
+signal camera_cycle_requested
+
+var player: Kart3D = null
+var arena: Arena3D = null
+
+var steer_vector := Vector2.ZERO
+var reverse_held := false
+var punch_held := false
+
+var _joy_touch_id := -1
+var _joy_center := Vector2(145.0, 565.0)
+var _joy_knob := Vector2(145.0, 565.0)
+var _rev_center := Vector2(280.0, 625.0)
+var _punch_center := Vector2(1135.0, 560.0)
+var _power_center := Vector2(965.0, 600.0)
+
+var _controls_layer: Control
+var _radar: RadarView
+var _timer_lbl: Label
+var _stats_lbl: Label
+var _power_bar: ProgressBar
+var _power_bar_lbl: Label
+var _debuff_lbl: Label
+var _speed_lbl: Label
+var _health_bar: ProgressBar
+var _health_lbl: Label
+var _bridge_lbl: Label
+var _feed_vbox: VBoxContainer
+var _lb_vbox: VBoxContainer
+var _callout_lbl: Label
+var _callout_ttl := 0.0
+var _results_panel: Control
+var _results_text: Label
+var _snd_btn: Button
+var _cam_btn: Button
+var _standings_lbl: Label
+var _player_marker: PlayerMarker
+var _hit_overlay: HitFeedbackOverlay
+var _hit_flash_alpha := 0.0
+var _hit_flash_color := Color("#facc15")
+var _hit_outgoing := true
+var _hit_is_mega := false
+var _test_power_cursor := -1
+
+
+func _ready() -> void:
+	_build_ui()
+	get_viewport().size_changed.connect(_reposition_controls)
+	_reposition_controls()
+
+
+func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
+	player = p_player
+	arena = p_arena
+	steer_vector = Vector2.ZERO
+	reverse_held = false
+	punch_held = false
+	_joy_touch_id = -1
+	_joy_knob = _joy_center
+	if is_instance_valid(_radar):
+		_radar.arena = p_arena
+		_radar.player = p_player
+
+
+func _reposition_controls() -> void:
+	if not is_instance_valid(_controls_layer):
+		return
+	var vp := get_viewport().get_visible_rect().size
+	_joy_center = Vector2(155.0, vp.y - 155.0)
+	if _joy_touch_id == -1:
+		_joy_knob = _joy_center
+	_rev_center = Vector2(325.0, vp.y - 88.0)
+	_punch_center = Vector2(vp.x - 160.0, vp.y - 155.0)
+	_power_center = Vector2(vp.x - 345.0, vp.y - 110.0)
+	_controls_layer.queue_redraw()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kc := (event as InputEventKey).keycode
+		if kc == KEY_C:
+			camera_cycle_requested.emit()
+		elif kc == KEY_M:
+			GameConfig.muted = not GameConfig.muted
+			if is_instance_valid(_snd_btn):
+				_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
+		elif kc == KEY_T:
+			_test_next_power()
+
+
+func _test_next_power() -> void:
+	if is_instance_valid(player) and player.input_enabled and not player.is_falling:
+		_test_power_cursor = (_test_power_cursor + 1) % GameConfig.POWER_ORDER.size()
+		player.held_power = GameConfig.POWER_ORDER[_test_power_cursor]
+		show_callout("TEST: " + GameConfig.get_power_name(player.held_power), GameConfig.get_power_color(player.held_power), 1.0, 20)
+
+
+func _process(delta: float) -> void:
+	if _hit_flash_alpha > 0.0:
+		_hit_flash_alpha = maxf(0.0, _hit_flash_alpha - delta * 3.4)
+		if is_instance_valid(_hit_overlay):
+			_hit_overlay.queue_redraw()
+	if _callout_ttl > 0.0:
+		_callout_ttl -= delta
+		if is_instance_valid(_callout_lbl):
+			_callout_lbl.scale = _callout_lbl.scale.lerp(Vector2.ONE, minf(delta * 14.0, 1.0))
+			if _callout_ttl <= 0.0:
+				_callout_lbl.visible = false
+
+	if is_instance_valid(_radar):
+		_radar.queue_redraw()
+
+	if is_instance_valid(player):
+		if steer_vector.length_squared() > 0.01:
+			player.steer_input = steer_vector
+		else:
+			player.steer_input = Vector2.ZERO
+
+		player.touch_reverse = reverse_held
+		player.touch_punch = punch_held
+		if player._punch_charge > 0.0 and is_instance_valid(_controls_layer):
+			_controls_layer.queue_redraw()
+
+		var spd := int(absf(player.speed) * 3.1)
+		_speed_lbl.text = "%d KM/H" % spd
+		_health_bar.value = clampf(player.hp / maxf(1.0, player.max_hp),0.0,1.0)*100.0
+		_health_lbl.text = "HP  %d%%" % int(_health_bar.value)
+		var hp_fill := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
+		hp_fill.bg_color = Color("#16a5b2") if _health_bar.value>35 else Color("#e3494c")
+		if player.has_power(GameConfig.PowerType.PIT_HOVER):
+			_bridge_lbl.text = "HOVERING (PIT SAFE)"
+			_bridge_lbl.add_theme_color_override("font_color", Color("#34d399"))
+		elif player.global_position.y > 2.2:
+			_bridge_lbl.text = "ON OVERPASS BRIDGE"
+			_bridge_lbl.add_theme_color_override("font_color", Color("#facc15"))
+		else:
+			_bridge_lbl.text = "ARENA FLOOR"
+			_bridge_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
+
+		if player.active_power != GameConfig.PowerType.NONE:
+			_power_bar.visible = true
+			_power_bar.value = (player.power_timer / GameConfig.POWER_DURATION) * 100.0
+			_power_bar_lbl.text = "%s %s (%.1fs)" % [GameConfig.get_power_icon(player.active_power), GameConfig.get_power_name(player.active_power), player.power_timer]
+		else:
+			_power_bar.visible = false
+
+		var status_parts: Array[String] = []
+		if player.tyre_jam_timer > 0.0:
+			status_parts.append("🧊 TIRE JAM %.1fs" % player.tyre_jam_timer)
+		if player.punch_lock_timer > 0.0:
+			status_parts.append("🔒 PUNCH BLOCKED %.1fs" % player.punch_lock_timer)
+		if player.streak >= 2:
+			status_parts.append("🔥 %dx ON FIRE!" % player.streak)
+		if player.buff_timers.size() > 1:
+			for p in player.buff_timers:
+				if p != player.active_power:
+					status_parts.append("%s %.0fs" % [GameConfig.get_power_name(p), player.buff_timers[p]])
+					if status_parts.size() >= 3:
+						break
+		if status_parts.is_empty():
+			_debuff_lbl.visible = false
+		else:
+			_debuff_lbl.visible = true
+			_debuff_lbl.text = "   •   ".join(status_parts)
+
+	if is_instance_valid(_controls_layer):
+		_controls_layer.queue_redraw()
+	if is_instance_valid(_player_marker):
+		_player_marker.queue_redraw()
+	if is_instance_valid(_cam_btn):
+		_cam_btn.text = ["SMASH", "ACTION", "ISO"][GameConfig.camera_style]
+
+
+func update_match_hud(time_val: float, alive: int, kos: int, frenzy: bool = false) -> void:
+	var mins := int(time_val) / 60
+	var secs := int(time_val) % 60
+	_timer_lbl.text = "%02d:%02d" % [mins, secs]
+	_timer_lbl.add_theme_color_override("font_color", Color("#fb923c") if frenzy else Color("#facc15"))
+	_stats_lbl.text = "%s   •   ALIVE %d/%d   •   %d KOs" % [GameConfig.MODES[GameConfig.mode_index]["title"].to_upper(), alive, GameConfig.bot_count + 1, kos]
+
+
+func update_leaderboard(names: Array[String], kills: Array[int], paints: Array[int]) -> void:
+	if not is_instance_valid(_lb_vbox):
+		return
+	for c in _lb_vbox.get_children():
+		c.queue_free()
+	var indices: Array[int] = []
+	for i in names.size():
+		indices.append(i)
+	indices.sort_custom(func(a: int, b: int) -> bool: return kills[a] > kills[b])
+	var shown := mini(4, indices.size())
+	for r in shown:
+		var idx: int = indices[r]
+		var l := Label.new()
+		l.text = "#%d %s  (%d)" % [r + 1, names[idx], kills[idx]]
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		SKIN.label_style(l)
+		l.add_theme_font_size_override("font_size", 15)
+		var col: Color = Color("#00e5ff") if idx == 0 else GameConfig.PAINTS[paints[idx] % GameConfig.PAINTS.size()]["glow"]
+		l.add_theme_color_override("font_color", col)
+		_lb_vbox.add_child(l)
+
+
+func show_countdown(txt: String) -> void:
+	show_callout(txt, Color("#facc15") if txt != "FIGHT!" else Color("#34d399"), 0.85, 56)
+
+
+func show_callout(txt: String, col: Color = Color("#facc15"), dur: float = 1.6, font_sz: int = 30) -> void:
+	if not is_instance_valid(_callout_lbl):
+		return
+	_callout_lbl.text = txt
+	_callout_lbl.add_theme_color_override("font_color", col)
+	_callout_lbl.add_theme_font_size_override("font_size", font_sz)
+	_callout_lbl.pivot_offset = _callout_lbl.size * 0.5
+	_callout_lbl.scale = Vector2(1.32, 1.32)
+	_callout_lbl.visible = true
+	_callout_ttl = dur
+
+
+func trigger_hit_feedback(is_outgoing: bool, is_mega: bool = false, is_blocked: bool = false) -> void:
+	_hit_outgoing = is_outgoing
+	_hit_is_mega = is_mega
+	_hit_flash_alpha = 1.0
+	if is_blocked:
+		_hit_flash_color = Color("#38bdf8")
+		show_callout("🛡️ BLOCKED!", Color("#38bdf8"), 0.85, 28)
+	elif is_outgoing:
+		_hit_flash_color = Color("#facc15") if is_mega else Color("#38bdf8")
+		show_callout("⚡ SUPER HIT!" if is_mega else "💥 HIT!", _hit_flash_color, 0.72, 38 if is_mega else 31)
+	else:
+		_hit_flash_color = Color("#ef4444")
+		if is_mega:
+			show_callout("⚠️ BIG HIT!", Color("#ef4444"), 0.75, 30)
+	if is_instance_valid(_hit_overlay):
+		_hit_overlay.queue_redraw()
+
+
+func add_feed(msg: String) -> void:
+	var l := Label.new()
+	l.text = msg
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	SKIN.label_style(l, false)
+	l.add_theme_font_size_override("font_size", 14)
+	l.add_theme_color_override("font_color", Color("#f8fafc"))
+	_feed_vbox.add_child(l)
+	if _feed_vbox.get_child_count() > 3:
+		_feed_vbox.get_child(0).queue_free()
+	var ttl := Timer.new()
+	ttl.one_shot = true
+	ttl.wait_time = 4.0
+	add_child(ttl)
+	ttl.timeout.connect(func():
+		if is_instance_valid(l):
+			l.queue_free()
+		ttl.queue_free()
+	)
+	ttl.start()
+
+
+func show_results(won: bool, rank: int, total: int, kos: int, names: Array[String], kills: Array[int]) -> void:
+	_results_panel.visible = true
+	_results_text.text = "%s\nRank #%d / %d  •  KOs: %d" % ["VICTORY!" if won else "MATCH COMPLETE", rank, total, kos]
+	var indices: Array[int] = []
+	for i in names.size():
+		indices.append(i)
+	indices.sort_custom(func(a: int, b: int) -> bool: return kills[a] > kills[b] if kills[a] != kills[b] else a < b)
+	var lines: Array[String] = ["KO LEADERBOARD"]
+	for i in mini(6, indices.size()):
+		var idx := indices[i]
+		lines.append("%02d    %-18s   %d KOs" % [i + 1, names[idx], kills[idx]])
+	_standings_lbl.text = "\n".join(lines)
+
+
+
+func _build_ui() -> void:
+	_radar = RadarView.new()
+	_radar.name = "CombatRadar"
+	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar.position = Vector2(18, 18)
+	_radar.size = Vector2(146, 146)
+	add_child(_radar)
+
+	var top_panel := Panel.new()
+	top_panel.anchor_left = 0.5
+	top_panel.anchor_right = 0.5
+	top_panel.offset_left = -220
+	top_panel.offset_right = 220
+	top_panel.offset_top = 14
+	top_panel.offset_bottom = 92
+	top_panel.name = "MatchScoreboard"
+	top_panel.add_theme_stylebox_override("panel", SKIN.panel(true))
+	top_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(top_panel)
+
+	_timer_lbl = Label.new()
+	_timer_lbl.text = "03:00"
+	_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_timer_lbl.position = Vector2(0, 0)
+	_timer_lbl.size = Vector2(440, 44)
+	SKIN.label_style(_timer_lbl)
+	_timer_lbl.add_theme_font_size_override("font_size", 36)
+	_timer_lbl.add_theme_color_override("font_color", Color("#facc15"))
+	top_panel.add_child(_timer_lbl)
+
+	_stats_lbl = Label.new()
+	_stats_lbl.text = "ALIVE: 12   |   KOs: 0"
+	_stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_stats_lbl.position = Vector2(0, 46)
+	_stats_lbl.size = Vector2(440, 26)
+	SKIN.label_style(_stats_lbl)
+	_stats_lbl.add_theme_font_size_override("font_size", 15)
+	_stats_lbl.add_theme_color_override("font_color", SKIN.WHITE)
+	top_panel.add_child(_stats_lbl)
+	SKIN.caption(top_panel, "///", Rect2(14,8,68,34), SKIN.AMBER, 25)
+	SKIN.caption(top_panel, "///", Rect2(358,8,68,34), SKIN.CYAN, 25)
+
+	_power_bar = ProgressBar.new()
+	_power_bar.anchor_left = 0.5
+	_power_bar.anchor_right = 0.5
+	_power_bar.offset_left = -165
+	_power_bar.offset_right = 165
+	_power_bar.offset_top = 100
+	_power_bar.offset_bottom = 127
+	_power_bar.max_value = 100.0
+	_power_bar.show_percentage = false
+	_power_bar.add_theme_stylebox_override("background", SKIN.panel())
+	var fill := StyleBoxFlat.new()
+	fill.bg_color = Color("#126372")
+	fill.set_corner_radius_all(6)
+	fill.border_color = SKIN.CYAN
+	fill.set_border_width_all(1)
+	_power_bar.add_theme_stylebox_override("fill", fill)
+	_power_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_power_bar.visible = false
+	add_child(_power_bar)
+
+	_power_bar_lbl = Label.new()
+	_power_bar_lbl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_power_bar_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_power_bar_lbl)
+	_power_bar_lbl.add_theme_font_size_override("font_size", 14)
+	_power_bar.add_child(_power_bar_lbl)
+
+	_debuff_lbl = Label.new()
+	_debuff_lbl.anchor_left = 0.5
+	_debuff_lbl.anchor_right = 0.5
+	_debuff_lbl.offset_left = -220
+	_debuff_lbl.offset_right = 220
+	_debuff_lbl.offset_top = 134
+	_debuff_lbl.offset_bottom = 158
+	_debuff_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_debuff_lbl)
+	_debuff_lbl.add_theme_font_size_override("font_size", 14)
+	_debuff_lbl.add_theme_color_override("font_color", Color("#b6dcf2"))
+	_debuff_lbl.visible = false
+	add_child(_debuff_lbl)
+
+	# Top right buttons + leaderboard + kill feed
+	var cam_btn := Button.new()
+	_cam_btn = cam_btn
+	cam_btn.text = "SMASH"
+	cam_btn.anchor_left = 1.0
+	cam_btn.anchor_right = 1.0
+	cam_btn.offset_left = -270
+	cam_btn.offset_right = -194
+	cam_btn.offset_top = 16
+	cam_btn.offset_bottom = 54
+	cam_btn.pressed.connect(func(): camera_cycle_requested.emit())
+	add_child(cam_btn)
+
+	_snd_btn = Button.new()
+	_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
+	_snd_btn.anchor_left = 1.0
+	_snd_btn.anchor_right = 1.0
+	_snd_btn.offset_left = -186
+	_snd_btn.offset_right = -110
+	_snd_btn.offset_top = 16
+	_snd_btn.offset_bottom = 54
+	_snd_btn.pressed.connect(func():
+		GameConfig.muted = not GameConfig.muted
+		_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
+	)
+	add_child(_snd_btn)
+
+	var exit_btn := Button.new()
+	exit_btn.text = "EXIT"
+	exit_btn.anchor_left = 1.0
+	exit_btn.anchor_right = 1.0
+	exit_btn.offset_left = -102
+	exit_btn.offset_right = -18
+	exit_btn.offset_top = 16
+	exit_btn.offset_bottom = 54
+	exit_btn.pressed.connect(func(): exit_requested.emit())
+	add_child(exit_btn)
+
+	var standing_panel := Panel.new()
+	standing_panel.name = "LeaderboardPanel"
+	standing_panel.anchor_left = 1.0
+	standing_panel.anchor_right = 1.0
+	standing_panel.offset_left = -270
+	standing_panel.offset_right = -18
+	standing_panel.offset_top = 62
+	standing_panel.offset_bottom = 194
+	standing_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	standing_panel.add_theme_stylebox_override("panel", SKIN.panel())
+	add_child(standing_panel)
+	SKIN.caption(standing_panel, "///   LEADERBOARD", Rect2(0, 3, 252, 26), SKIN.AMBER, 15)
+	_lb_vbox = VBoxContainer.new()
+	_lb_vbox.anchor_left = 1.0
+	_lb_vbox.anchor_right = 1.0
+	_lb_vbox.offset_left = -258
+	_lb_vbox.offset_right = -30
+	_lb_vbox.offset_top = 94
+	_lb_vbox.offset_bottom = 184
+	_lb_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_lb_vbox)
+
+	_feed_vbox = VBoxContainer.new()
+	_feed_vbox.anchor_left = 1.0
+	_feed_vbox.anchor_right = 1.0
+	_feed_vbox.offset_left = -310
+	_feed_vbox.offset_right = -18
+	_feed_vbox.offset_top = 202
+	_feed_vbox.offset_bottom = 298
+	_feed_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_feed_vbox)
+
+	# Center Callout / Countdown
+	_callout_lbl = Label.new()
+	_callout_lbl.anchor_left = 0.5
+	_callout_lbl.anchor_right = 0.5
+	_callout_lbl.anchor_top = 0.32
+	_callout_lbl.anchor_bottom = 0.32
+	_callout_lbl.offset_left = -320
+	_callout_lbl.offset_right = 320
+	_callout_lbl.offset_top = -40
+	_callout_lbl.offset_bottom = 40
+	_callout_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_callout_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	SKIN.label_style(_callout_lbl)
+	_callout_lbl.visible = false
+	_callout_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_callout_lbl)
+
+	# Bottom center speedometer
+	var sp_panel := Panel.new()
+	sp_panel.anchor_left = 0.5
+	sp_panel.anchor_right = 0.5
+	sp_panel.anchor_top = 1.0
+	sp_panel.anchor_bottom = 1.0
+	sp_panel.offset_left = -125
+	sp_panel.offset_right = 125
+	sp_panel.offset_top = -114
+	sp_panel.offset_bottom = -14
+	sp_panel.add_theme_stylebox_override("panel", _hud_panel())
+	sp_panel.name = "Speedometer"
+	sp_panel.modulate = Color(1.0, 1.0, 1.0, 0.94)
+	sp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(sp_panel)
+
+	_speed_lbl = Label.new()
+	_speed_lbl.text = "0 KM/H"
+	_speed_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_speed_lbl.position = Vector2(0, 3)
+	_speed_lbl.size = Vector2(250, 36)
+	SKIN.label_style(_speed_lbl)
+	_speed_lbl.add_theme_font_size_override("font_size", 29)
+	sp_panel.add_child(_speed_lbl)
+
+	_bridge_lbl = Label.new()
+	_bridge_lbl.text = "ARENA FLOOR"
+	_bridge_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bridge_lbl.position = Vector2(0, 40)
+	_bridge_lbl.size = Vector2(250, 18)
+	SKIN.label_style(_bridge_lbl)
+	_bridge_lbl.add_theme_font_size_override("font_size", 13)
+	_bridge_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
+	sp_panel.add_child(_bridge_lbl)
+
+	_health_bar = ProgressBar.new()
+	_health_bar.name = "PlayerHealth"
+	_health_bar.position = Vector2(12,66)
+	_health_bar.size = Vector2(226,24)
+	_health_bar.max_value = 100
+	_health_bar.value = 100
+	_health_bar.show_percentage = false
+	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_health_bar.add_theme_stylebox_override("background",SKIN.panel())
+	var health_fill := StyleBoxFlat.new()
+	health_fill.bg_color = Color("#16a5b2")
+	health_fill.set_corner_radius_all(5)
+	_health_bar.add_theme_stylebox_override("fill",health_fill)
+	sp_panel.add_child(_health_bar)
+	_health_lbl = SKIN.caption(_health_bar,"HP  100%",Rect2(0,0,226,24),SKIN.WHITE,14)
+
+	# Semi-transparent Touch Controls Overlay
+	_controls_layer = TouchOverlay.new()
+	_controls_layer.hud = self
+	_controls_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_controls_layer.name = "CombatTouchControls"
+	_controls_layer.modulate = Color(1.0, 1.0, 1.0, 0.92)
+	_controls_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_controls_layer)
+
+	_player_marker = PlayerMarker.new()
+	_player_marker.hud = self
+	_player_marker.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_player_marker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_player_marker)
+
+	_hit_overlay = HitFeedbackOverlay.new()
+	_hit_overlay.hud = self
+	_hit_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_hit_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_hit_overlay)
+
+	for b in [cam_btn, _snd_btn, exit_btn]:
+		_style_button(b)
+
+	# Results Overlay
+	_results_panel = ColorRect.new()
+	_results_panel.color = Color(0.03, 0.05, 0.09, 0.88)
+	_results_panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_results_panel.visible = false
+	add_child(_results_panel)
+	var result_card := Panel.new()
+	result_card.anchor_left = 0.5
+	result_card.anchor_right = 0.5
+	result_card.anchor_top = 0.5
+	result_card.anchor_bottom = 0.5
+	result_card.offset_left = -300
+	result_card.offset_right = 300
+	result_card.offset_top = -275
+	result_card.offset_bottom = 205
+	result_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	result_card.add_theme_stylebox_override("panel", SKIN.panel(true))
+	_results_panel.add_child(result_card)
+
+	_results_text = Label.new()
+	_results_text.anchor_left = 0.5
+	_results_text.anchor_right = 0.5
+	_results_text.anchor_top = 0.5
+	_results_text.anchor_bottom = 0.5
+	_results_text.offset_left = -280
+	_results_text.offset_right = 280
+	_results_text.offset_top = -252
+	_results_text.offset_bottom = -158
+	_results_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_results_text)
+	_results_text.add_theme_font_size_override("font_size", 32)
+	_results_text.add_theme_color_override("font_color", SKIN.CYAN)
+	_results_panel.add_child(_results_text)
+	_standings_lbl = Label.new()
+	_standings_lbl.anchor_left = 0.5
+	_standings_lbl.anchor_right = 0.5
+	_standings_lbl.anchor_top = 0.5
+	_standings_lbl.anchor_bottom = 0.5
+	_standings_lbl.offset_left = -220
+	_standings_lbl.offset_right = 220
+	_standings_lbl.offset_top = -135
+	_standings_lbl.offset_bottom = 90
+	_standings_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_standings_lbl, false)
+	_standings_lbl.add_theme_font_size_override("font_size", 19)
+	_standings_lbl.add_theme_color_override("font_color", Color("#b8dfef"))
+	_results_panel.add_child(_standings_lbl)
+
+	var again_btn := Button.new()
+	again_btn.text = "PLAY AGAIN"
+	again_btn.anchor_left = 0.5
+	again_btn.anchor_right = 0.5
+	again_btn.anchor_top = 0.5
+	again_btn.anchor_bottom = 0.5
+	again_btn.offset_left = -210
+	again_btn.offset_right = -10
+	again_btn.offset_top = 115
+	again_btn.offset_bottom = 173
+	again_btn.pressed.connect(func():
+		_results_panel.visible = false
+		replay_requested.emit()
+	)
+	_results_panel.add_child(again_btn)
+
+	var back_btn := Button.new()
+	back_btn.text = "BACK TO GARAGE"
+	back_btn.anchor_left = 0.5
+	back_btn.anchor_right = 0.5
+	back_btn.anchor_top = 0.5
+	back_btn.anchor_bottom = 0.5
+	back_btn.offset_left = 10
+	back_btn.offset_right = 210
+	back_btn.offset_top = 115
+	back_btn.offset_bottom = 173
+	back_btn.pressed.connect(func(): exit_requested.emit())
+	_results_panel.add_child(back_btn)
+	SKIN.button(again_btn, true)
+	_style_button(back_btn)
+
+
+func _hud_panel() -> StyleBoxFlat:
+	return SKIN.panel()
+
+
+func _style_button(btn: Button) -> void:
+	SKIN.button(btn)
+
+
+class PlayerMarker extends Control:
+	const ART := preload("res://scripts/gameplay_hud_skin.gd")
+	var hud
+
+	func _draw() -> void:
+		if not is_instance_valid(hud.player) or hud.player.is_falling or not hud.player.is_alive:
+			return
+		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
+			return
+		var camera := get_viewport().get_camera_3d()
+		if camera == null:
+			return
+		var pos: Vector3 = hud.player.global_position + Vector3(0, 3.5, 0)
+		var screen := camera.unproject_position(pos)
+		if camera.is_position_behind(pos):
+			screen = size - screen
+		var safe := Vector2(clampf(screen.x, 65, size.x - 65), clampf(screen.y, 160, size.y - 155))
+		# fixed screen-space marker remains legible regardless of camera zoom or rotation
+		var rect := Rect2(safe - Vector2(29, 25), Vector2(58, 24))
+		draw_rect(rect.grow(4), Color(0.01,0.06,0.10,0.94))
+		draw_rect(rect.grow(3), Color("#8cffff"), false, 1.5)
+		draw_rect(rect, Color("#00e5ff"))
+		ART.centered(self, "YOU", safe + Vector2(0, -7), 18, Color("#001723"))
+		var arrow := PackedVector2Array([safe + Vector2(-8, 0), safe + Vector2(8, 0), safe + Vector2(0, 12)])
+		draw_colored_polygon(arrow, Color("#00e5ff"))
+		if safe.distance_to(screen) > 10.0:
+			var direction := (screen - safe).normalized()
+			draw_line(safe + direction * 16, safe + direction * 35, Color("#00e5ff"), 4.0)
+		if hud.player.has_power(GameConfig.PowerType.SPIN_360) and not camera.is_position_behind(hud.player.global_position):
+			var car_pos: Vector3 = hud.player.global_position + Vector3(0.0, 1.15, 0.0)
+			var car_sc := camera.unproject_position(car_pos)
+			var ext_d: float = 4.6 + hud.player._glove_ext * 0.65
+			var basis: Basis = hud.player.global_transform.basis
+			var dirs: Array[Vector3] = [-basis.z, basis.z, -basis.x, basis.x]
+			for d_w in dirs:
+				var tip_w: Vector3 = car_pos + d_w * ext_d
+				if camera.is_position_behind(tip_w):
+					continue
+				var tip_sc := camera.unproject_position(tip_w)
+				var s_dir := (tip_sc - car_sc).normalized() if tip_sc.distance_to(car_sc) > 2.0 else Vector2.UP
+				var perp := Vector2(-s_dir.y, s_dir.x)
+				draw_line(car_sc + s_dir * 18.0, tip_sc, Color(0.98, 0.80, 0.08, 0.82), 3.5, true)
+				draw_circle(tip_sc, 11.0, Color(0.98, 0.80, 0.08, 0.90))
+				draw_arc(tip_sc, 11.0, 0.0, TAU, 24, Color("#fffbeb"), 2.0, true)
+				var chev := PackedVector2Array([tip_sc + s_dir * 15.0, tip_sc + perp * 6.0, tip_sc - perp * 6.0])
+				draw_colored_polygon(chev, Color("#ef4444"))
+
+
+class TouchOverlay extends Control:
+	const ART := preload("res://scripts/gameplay_hud_skin.gd")
+	var hud
+	var _punch_id := -1
+	var _rev_id := -1
+
+	func _input(event: InputEvent) -> void:
+		if event is InputEventScreenTouch and not event.pressed:
+			_on_up(event.index)
+			return
+		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
+			return
+		if event is InputEventScreenTouch:
+			var ev := event as InputEventScreenTouch
+			if ev.pressed:
+				if ev.position.y >= 180.0:
+					_on_down(ev.index, ev.position)
+			else:
+				_on_up(ev.index)
+		elif event is InputEventScreenDrag:
+			var ev := event as InputEventScreenDrag
+			if ev.index == hud._joy_touch_id:
+				_update_joy(ev.position)
+
+	func _on_down(idx: int, pos: Vector2) -> void:
+		if pos.distance_to(hud._punch_center) <= 125.0 and _punch_id == -1:
+			_punch_id = idx
+			hud.punch_held = true
+		elif pos.distance_to(hud._power_center) <= 65.0:
+			if is_instance_valid(hud.player) and hud.player.input_enabled:
+				hud.player.use_power_3d()
+		elif pos.distance_to(hud._rev_center) <= 50.0 and _rev_id == -1:
+			_rev_id = idx
+			hud.reverse_held = true
+		elif pos.x < size.x * 0.48 and hud._joy_touch_id == -1:
+			hud._joy_touch_id = idx
+			_update_joy(pos)
+
+	func _on_up(idx: int) -> void:
+		if idx == hud._joy_touch_id:
+			hud._joy_touch_id = -1
+			hud._joy_knob = hud._joy_center
+			hud.steer_vector = Vector2.ZERO
+		elif idx == _punch_id:
+			_punch_id = -1
+			hud.punch_held = false
+		elif idx == _rev_id:
+			_rev_id = -1
+			hud.reverse_held = false
+
+	func _update_joy(pos: Vector2) -> void:
+		var d: Vector2 = pos - hud._joy_center
+		if d.length() > 100.0:
+			d = d.normalized() * 100.0
+		hud._joy_knob = hud._joy_center + d
+		hud.steer_vector = d / 100.0
+
+	func _draw() -> void:
+		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
+			return
+		var joy: Vector2 = hud._joy_center
+		ART.action_rim(self, joy, 105, ART.CYAN)
+		for i in 4:
+			var direction := Vector2.RIGHT.rotated(i*PI/2)
+			draw_line(joy+direction*83,joy+direction*98,ART.CYAN,3,true)
+		draw_circle(joy, 54, Color("#071521"))
+		draw_arc(joy,54,0,TAU,48,Color("#27687b"),1.3,true)
+		draw_line(joy,hud._joy_knob,Color(0.24,0.9,1,0.34),6,true)
+		ART.action_rim(self,hud._joy_knob,37,ART.CYAN,hud._joy_touch_id!=-1)
+		ART.centered(self,"STEER",joy+Vector2(0,130),18)
+
+		var rev: Vector2 = hud._rev_center
+		ART.action_rim(self,rev,43,ART.AMBER,hud.reverse_held)
+		ART.icon(self,ART.REVERSE,rev-Vector2(0,6),46)
+		ART.centered(self,"REV",rev+Vector2(0,29),13)
+
+		var punch: Vector2 = hud._punch_center
+		var has_gun: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.MACHINE_GUN)
+		var has_spin: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.SPIN_360)
+		var charge: float = hud.player._punch_charge if is_instance_valid(hud.player) else 0.0
+		var tone := Color("#34d399") if has_gun else (Color("#facc15") if has_spin else (Color("#ff6b55") if hud.punch_held else Color("#ff4858")))
+		ART.action_rim(self,punch,108,tone,hud.punch_held)
+		draw_circle(punch,96,Color(0.03,0.22,0.16,0.75) if has_gun else (Color(0.32,0.22,0.03,0.82) if has_spin else Color(0.28,0.035,0.055,0.8)))
+		if has_spin and not has_gun:
+			for i in 4:
+				var d4 := Vector2.RIGHT.rotated(float(i) * PI * 0.5)
+				var p4 := Vector2(-d4.y, d4.x)
+				var tip4 := punch + d4 * 124.0
+				var base4 := punch + d4 * 109.0
+				draw_colored_polygon(PackedVector2Array([tip4, base4 + p4 * 10.0, base4 - p4 * 10.0]), Color("#facc15"))
+		if charge > 0.02 and not has_gun:
+			draw_arc(punch, 102.0, -PI * 0.5, -PI * 0.5 + TAU * charge, 48, Color("#facc15"), 5.0, true)
+		ART.icon(self,ART.MACHINE_GUN if has_gun else ART.PUNCH,punch-Vector2(0,18),144 if not hud.punch_held else 132)
+		var p_label := "FIRE GUN" if has_gun else ("CHARGING..." if charge > 0.15 else ("360° PUNCH" if has_spin else "PUNCH"))
+		var p_sub := "HOLD TO FIRE" if has_gun else ("RELEASE TO HIT" if charge > 0.15 else ("4-WAY HIT!" if has_spin else "SPACE"))
+		ART.centered(self,p_label,punch+Vector2(0,65),21 if (charge > 0.15 or has_gun or has_spin) else 25, Color("#6ee7b7") if has_gun else (Color("#facc15") if (charge > 0.55 or has_spin) else ART.WHITE))
+		ART.centered(self,p_sub,punch+Vector2(0,85),12,Color("#a7f3d0") if has_gun else (Color("#fef08a") if has_spin else Color("#ffbec4")))
+
+		var held: int = hud.player.held_power if is_instance_valid(hud.player) else 0
+		var p_col := GameConfig.get_power_color(held) if held != 0 else Color("#427080")
+		var pc: Vector2 = hud._power_center
+		ART.action_rim(self,pc,57,p_col,held!=0)
+		ART.icon(self,ART.POWER,pc-Vector2(0,12),53,Color.WHITE if held!=0 else Color(0.65,0.78,0.82,0.55))
+		ART.centered(self,"POWER" if held!=0 else "POWER [E]",pc+Vector2(0,36),13)
+		if held!=0:
+			ART.centered(self,GameConfig.get_power_name(held),pc+Vector2(0,-73),15,p_col)
+
+
+class RadarView extends Control:
+	var arena: Arena3D
+	var player: Kart3D
+
+	func _draw() -> void:
+		var c := size * 0.5
+		var r := size.x * 0.48
+		draw_circle(c, r, Color(0.04, 0.08, 0.14, 0.88))
+		draw_arc(c, r, 0, TAU, 64, Color("#61f4ff"), 2.2, true)
+		draw_arc(c, r-5, 0, TAU, 64, Color("#28536b"), 1.3, true)
+		for i in 4:
+			var d := Vector2.RIGHT.rotated(i*PI/2)
+			draw_line(c+d*(r-13),c+d*(r-3),Color("#61f4ff"),2,true)
+		draw_arc(c,r*0.50,0,TAU,48,Color(0.2,0.55,0.7,0.34),1,true)
+		draw_line(c-Vector2(r*0.69,0),c+Vector2(r*0.69,0),Color(0.2,0.55,0.7,0.3),1,true)
+		draw_line(c-Vector2(0,r*0.69),c+Vector2(0,r*0.69),Color(0.2,0.55,0.7,0.3),1,true)
+		if arena == null:
+			return
+		var sx := r * 0.69 / Arena3D.HALF_W
+		var sz := r * 0.69 / Arena3D.HALF_H
+		# 12 Blast Gates
+		for gp in arena.gate_positions:
+			draw_circle(c + Vector2(gp.x * sx, gp.z * sz), 2.5, Color("#fb923c"))
+		# Pits & Trap Circles
+		for p in arena.pits:
+			var pp: Vector3 = p["pos"]
+			var pcol := Color("#c084fc") if p.get("is_trap", false) else Color("#f43f5e")
+			draw_circle(c + Vector2(pp.x * sx, pp.z * sz), 5.0, pcol)
+		# Active Mystery Boxes
+		for m in arena.mystery_boxes:
+			if m["active"]:
+				var mp: Vector3 = m["pos"]
+				draw_circle(c + Vector2(mp.x * sx, mp.z * sz), 3.0, Color("#22d3ee"))
+		# Karts
+		var karts_node := arena.get_parent().get_node_or_null("Karts")
+		if karts_node != null:
+			for k in karts_node.get_children():
+				if k is Kart3D and k.is_alive:
+					var kp: Vector3 = k.global_position
+					var col := Color("#00e5ff") if k.is_player else Color("#fb923c")
+					draw_circle(c + Vector2(kp.x * sx, kp.z * sz), 5.5 if k.is_player else 3.0, col)
+					if k.is_player:
+						draw_arc(c + Vector2(kp.x * sx, kp.z * sz), 7.5, 0, TAU, 24, Color.WHITE, 1.4)
+
+
+class HitFeedbackOverlay extends Control:
+	var hud
+
+	func _draw() -> void:
+		var a: float = hud._hit_flash_alpha
+		if a <= 0.01:
+			return
+		var col: Color = hud._hit_flash_color
+		var edge_w := 28.0 if hud._hit_is_mega else 18.0
+		var edge_col := Color(col.r, col.g, col.b, 0.34 * a)
+		draw_rect(Rect2(0.0, 0.0, size.x, edge_w), edge_col)
+		draw_rect(Rect2(0.0, size.y - edge_w, size.x, edge_w), edge_col)
+		draw_rect(Rect2(0.0, edge_w, edge_w, size.y - edge_w * 2.0), edge_col)
+		draw_rect(Rect2(size.x - edge_w, edge_w, edge_w, size.y - edge_w * 2.0), edge_col)
+		if hud._hit_outgoing:
+			var center := size * 0.5
+			var ray_col := Color(col.r, col.g, col.b, 0.45 * a)
+			var rays := 14 if hud._hit_is_mega else 8
+			for i in rays:
+				var ang := TAU * float(i) / float(rays) + 0.15
+				var dir := Vector2(cos(ang), sin(ang))
+				var r0 := size.length() * (0.34 if hud._hit_is_mega else 0.40)
+				var r1 := size.length() * 0.56
+				draw_line(center + dir * r0, center + dir * r1, ray_col, 4.0 if hud._hit_is_mega else 2.5, true)
+		else:
+			draw_rect(Rect2(Vector2.ZERO, size), Color(col.r, col.g, col.b, 0.18 * a))

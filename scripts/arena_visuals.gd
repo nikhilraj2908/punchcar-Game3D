@@ -1,0 +1,344 @@
+extends Node3D
+## Real-time visual-only stage dressing. No colliders are created here.
+const FLOOR_SHADER := preload("res://assets/gameplay/arena/arena_floor.gdshader")
+const CORE_SHADER := preload("res://assets/gameplay/arena/plasma_core.gdshader")
+const SURFACES := [
+	preload("res://assets/gameplay/arena/floor_cyber.png"),
+	preload("res://assets/gameplay/arena/floor_rooftop.png"),
+	preload("res://assets/gameplay/arena/floor_glacier.png"),
+	preload("res://assets/gameplay/arena/floor_volcano.png"),
+	preload("res://assets/gameplay/arena/floor_skydeck.svg"),
+]
+const W := 175.0
+const H := 120.0
+var accent := Color("#25e9ff")
+var amber := Color("#ff9e34")
+var metal: StandardMaterial3D
+var armor: StandardMaterial3D
+var neon: StandardMaterial3D
+var warning: StandardMaterial3D
+var rng := RandomNumberGenerator.new()
+
+static func floor_material(index: int) -> ShaderMaterial:
+	var idx := clampi(index, 0, SURFACES.size()-1)
+	var m := ShaderMaterial.new()
+	m.shader = FLOOR_SHADER
+	m.set_shader_parameter("surface_texture", SURFACES[idx])
+	m.set_shader_parameter("tile_size", [32.0, 36.0, 50.0, 45.0, 24.0][idx])
+	m.set_shader_parameter("surface_metallic", [0.42, 0.13, 0.08, 0.05, 0.0][idx])
+	m.set_shader_parameter("surface_roughness", [0.55, 0.82, 0.32, 0.91, 0.82][idx])
+	return m
+
+static func material(c: Color, metallic: float = 0.0, roughness: float = 0.6, emission: float = 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.metallic = metallic
+	m.roughness = roughness
+	if emission > 0.0:
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = emission
+	return m
+
+static func box(parent: Node3D, label: String, loc: Vector3, dims: Vector3, mat: Material, yaw: float = 0.0) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	n.name = label
+	var mesh := BoxMesh.new()
+	mesh.size = dims
+	n.mesh = mesh
+	n.material_override = mat
+	n.position = loc
+	n.rotation.y = yaw
+	parent.add_child(n)
+	return n
+
+static func cylinder(parent: Node3D, label: String, loc: Vector3, bottom: float, top: float, height: float, sides: int, mat: Material) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	n.name = label
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = bottom
+	mesh.top_radius = top
+	mesh.height = height
+	mesh.radial_segments = sides
+	n.mesh = mesh
+	n.material_override = mat
+	n.position = loc
+	parent.add_child(n)
+	return n
+
+static func ring(parent: Node3D, label: String, radius: float, width: float, y: float, mat: Material) -> MeshInstance3D:
+	var n := MeshInstance3D.new()
+	n.name = label
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = radius - width * 0.5
+	mesh.outer_radius = radius + width * 0.5
+	mesh.rings = 48
+	mesh.ring_segments = 10
+	n.mesh = mesh
+	n.position.y = y
+	n.material_override = mat
+	parent.add_child(n)
+	return n
+
+static func batch(parent: Node3D, label: String, dims: Vector3, mat: Material, transforms: Array[Transform3D]) -> void:
+	if transforms.is_empty():
+		return
+	var n := MultiMeshInstance3D.new()
+	n.name = label
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	var mesh := BoxMesh.new()
+	mesh.size = dims
+	mesh.material = mat
+	multi.mesh = mesh
+	multi.instance_count = transforms.size()
+	for i in transforms.size():
+		multi.set_instance_transform(i, transforms[i])
+	n.multimesh = multi
+	parent.add_child(n)
+
+func build(index: int) -> void:
+	name = "ArenaVisuals"
+	rng.seed = 91273 + index
+	accent = GameConfig.ARENAS[index]["accent"]
+	metal = material(Color("#16212c"), 0.55, 0.5)
+	armor = material(Color("#384957"), 0.65, 0.4)
+	neon = material(accent, 0.25, 0.3, 1.8)
+	warning = material(amber, 0.15, 0.4, 1.3)
+	if index == 4:
+		metal = material(Color("#e6f5ff"))
+		armor = material(Color("#177dc6"))
+		neon = material(accent)
+		warning = material(Color("#ff9118"))
+	_build_perimeter()
+	match index:
+		0: _stadium()
+		1: _rooftop()
+		2: _glacier()
+		3: _volcano()
+		4:
+			_sky_deck()
+			return
+	_floodlights()
+
+func _build_perimeter() -> void:
+	var panels: Array[Transform3D] = []
+	var rails: Array[Transform3D] = []
+	var hazard: Array[Transform3D] = []
+	var posts: Array[Transform3D] = []
+	for side in 4:
+		var along_x := side < 2
+		var sign_dir := -1.0 if side % 2 == 0 else 1.0
+		var extent := W if along_x else H
+		var yaw := 0.0 if along_x else PI * 0.5
+		var basis := Basis(Vector3.UP, yaw)
+		var count := int(extent * 2.0 / 12.0)
+		for i in count:
+			var u := -extent + (i + 0.5) * extent * 2.0 / count
+			var p := Vector3(u, 4.3, sign_dir * (H + 0.7)) if along_x else Vector3(sign_dir * (W + 0.7), 4.3, u)
+			panels.append(Transform3D(basis, p))
+			posts.append(Transform3D(basis, p + Vector3(0, 0.3, 0) + basis.x * 5.6))
+			rails.append(Transform3D(basis, Vector3(p.x, 7.2, p.z)))
+			hazard.append(Transform3D(basis, Vector3(p.x, 1.1, p.z)))
+	batch(self, "ArmoredWallPanels", Vector3(10.8, 5.0, 1.8), armor, panels)
+	batch(self, "ArmoredWallRibs", Vector3(1.0, 8.6, 2.1), metal, posts)
+	batch(self, "PerimeterNeon", Vector3(9.8, 0.5, 1.95), neon, rails)
+	batch(self, "HazardLightSegments", Vector3(4.3, 0.44, 2.0), warning, hazard)
+	# Four apron strips leave the recessed pits unobstructed.
+	for s in [-1.0, 1.0]:
+		box(self, "OuterApron", Vector3(0, -1.5, s * 300), Vector3(900, 2, 350), metal)
+		box(self, "OuterApron", Vector3(s * 310, -1.5, 0), Vector3(260, 2, 250), metal)
+
+func _stadium() -> void:
+	var seat_mat := material(Color("#25374d"), 0.25, 0.64)
+	var seats: Array[Transform3D] = []
+	var lamps: Array[Transform3D] = []
+	for side in 4:
+		var along_x := side < 2
+		var s := -1.0 if side % 2 == 0 else 1.0
+		var extent := W if along_x else H
+		var half := H if along_x else W
+		var yaw := 0.0 if along_x else PI / 2.0
+		for tier in 6:
+			var depth := half + 13.0 + tier * 7.0
+			var y := 3.0 + tier * 4.1
+			var pos := Vector3(0,y,s*depth) if along_x else Vector3(s*depth,y,0)
+			box(self, "StadiumTerrace", pos, Vector3(extent * 2.0, 4.0, 7.5), metal, yaw)
+			box(self, "TerraceLight", pos + Vector3(0,2.2,0), Vector3(extent*2.0,0.35,0.5), neon, yaw)
+			for j in int(extent / 3.5):
+				var u := -extent + 4.0 + j*7.0
+				var p := Vector3(u,y+3,s*depth) if along_x else Vector3(s*depth,y+3,u)
+				seats.append(Transform3D(Basis(Vector3.UP,yaw), p))
+				if j % 3 == 0:
+					lamps.append(Transform3D(Basis(),p+Vector3(0,1.3,0)))
+	batch(self, "StadiumSeatBlocks", Vector3(4.5, 2.0, 3.4), seat_mat, seats)
+	batch(self, "CrowdLights", Vector3(0.7, 0.7, 0.7), warning, lamps)
+	# Large, physical electronic display beyond the far wall.
+	box(self, "JumbotronHousing", Vector3(0, 35, -164), Vector3(68, 28, 5), armor)
+	box(self, "JumbotronDisplay", Vector3(0, 35, -160.8), Vector3(63, 23, 0.8), metal)
+	for i in 3:
+		var bar := box(self, "JumbotronSlash", Vector3(-13+13*i,35,-160.15), Vector3(8,16,0.55), neon)
+		bar.rotation.z = -0.36
+
+func _rooftop() -> void:
+	var windows: Array[Transform3D] = []
+	var pink_windows: Array[Transform3D] = []
+	for side in 4:
+		var along_x := side < 2
+		var s := -1.0 if side % 2 == 0 else 1.0
+		for i in 10:
+			var u := (i - 4.5)*43.0
+			var d := (H if along_x else W) + rng.randf_range(55,120)
+			var h := rng.randf_range(32,97)
+			var p := Vector3(u,h*0.15,s*d) if along_x else Vector3(s*d,h*0.15,u)
+			var yaw := 0.0 if along_x else PI/2
+			box(self, "CityTower", p, Vector3(31,h,32), metal,yaw)
+			box(self, "RoofCrown", p+Vector3(0,h*0.5,0),Vector3(34,3,35),armor,yaw)
+			var b := Basis(Vector3.UP,yaw)
+			for row in int(h/8):
+				for col in 4:
+					if rng.randf() < 0.22: continue
+					var face := Vector3(0,0,-s*16.2) if along_x else Vector3(-s*16.2,0,0)
+					var wp := p + face + b.x * (-10.5+7*col) + Vector3(0,-h*0.5+5+row*8,0)
+					var t := Transform3D(b,wp)
+					if (row+col)%5==0: pink_windows.append(t)
+					else: windows.append(t)
+	batch(self, "TowerWindowLights", Vector3(4.0,3.0,0.4), material(Color("#70d9ff"),0,0.5,1.0), windows)
+	batch(self, "TowerMagentaLights", Vector3(4.0,3.0,0.4), neon, pink_windows)
+
+func _glacier() -> void:
+	var ice := material(Color("#61b2cf"),0.1,0.3)
+	var pale := material(Color("#c7ecfa"),0.0,0.35)
+	for side in 4:
+		var along_x := side < 2
+		var s := -1.0 if side%2==0 else 1.0
+		for i in 14:
+			var u := (i-6.5)*31.0
+			var depth := (H if along_x else W)+rng.randf_range(38,100)
+			var height := rng.randf_range(23,71)
+			var p := Vector3(u,height*0.32,s*depth) if along_x else Vector3(s*depth,height*0.32,u)
+			var shard := cylinder(self,"GlacierCrystal",p,rng.randf_range(12,22),rng.randf_range(0.5,5),height,5,ice if i%3!=0 else pale)
+			shard.rotation.z = rng.randf_range(-0.19,0.19)
+			shard.rotation.y = rng.randf_range(0,TAU)
+			cylinder(self,"IceShelf",Vector3(p.x,0,p.z),27,20,9,6,pale)
+
+func _volcano() -> void:
+	var basalt := material(Color("#29252a"),0.1,0.94)
+	var crust := material(Color("#5c322d"),0.06,0.9)
+	var lava := material(Color("#ff4f10"),0.0,0.8,1.6)
+	for i in 16:
+		var angle := TAU*i/16.0
+		var p := Vector3(cos(angle)*265,0,sin(angle)*220)
+		var ht := rng.randf_range(21,70)
+		cylinder(self,"BasaltCrag",p+Vector3(0,ht*0.25,0),rng.randf_range(18,31),rng.randf_range(2,12),ht,5,basalt if i%2==0 else crust)
+		box(self,"LavaFissure",p+Vector3(0,-0.3,0),Vector3(5,0.3,55),lava,angle)
+	cylinder(self,"DistantVolcano", Vector3(-100,37,-300), 85, 22, 110, 12, basalt)
+	cylinder(self,"CalderaGlow", Vector3(-100,92,-300), 22, 22, 1.0, 24, lava)
+
+func _floodlights() -> void:
+	var lamp := material(Color("#d1f7ff"),0,0.25,2.7)
+	for x in [-1.0,1.0]:
+		for z in [-1.0,1.0]:
+			var p := Vector3(x*(W+17),0,z*(H+17))
+			box(self,"LightTowerBase",p+Vector3(0,2,0),Vector3(10,4,10),armor)
+			box(self,"FloodlightTower",p+Vector3(0,23,0),Vector3(3.2,44,3.2),metal)
+			var head := box(self,"FloodlightBank",p+Vector3(0,46,0),Vector3(15,7,2.8),armor)
+			head.look_at(Vector3(0,8,0))
+			for row in 2:
+				for col in 5:
+					box(head,"Lamp",Vector3(-5.5+col*2.75,-1.55+row*3.1,-1.55),Vector3(2.35,2.55,0.55),lamp)
+
+static func dress_pit(area: Node3D, disc: MeshInstance3D, radius: float) -> void:
+	var dark := material(Color("#111923"),0.65,0.5)
+	var hot := material(Color("#ffae43"),0.2,0.42,1.6)
+	var core := ShaderMaterial.new()
+	core.shader = CORE_SHADER
+	disc.name = "RecessedPlasmaCore"
+	disc.position.y = -4.5
+	disc.material_override = core
+	var wall := cylinder(area,"RecessedShaft",Vector3(0,-2.2,0),radius-0.57,radius-0.57,4.4,48,dark)
+	(wall.mesh as CylinderMesh).cap_top = false
+	(wall.mesh as CylinderMesh).cap_bottom = false
+	dark.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ring(area,"RimArmor",radius+1.0,1.1,0.13,dark)
+	ring(area,"InnerRimLight",radius-0.3,0.33,-0.15,hot)
+	var ribs: Array[Transform3D] = []
+	for i in 24:
+		var a := TAU*i/24.0
+		ribs.append(Transform3D(Basis(Vector3.UP,a),Vector3(sin(a)*(radius-0.63),-2.05,cos(a)*(radius-0.63))))
+	batch(area,"ShaftWarningLights",Vector3(0.38,3.8,0.22),hot,ribs)
+
+static func dress_bridge(root: Node3D) -> void:
+	var edge := material(Color("#20deff"),0.25,0.38,1.6)
+	var shell := material(Color("#334653"),0.65,0.48)
+	var warm := material(Color("#ff9d36"),0.15,0.4,1.4)
+	for x in [-1.0,1.0]:
+		box(root,"BridgeSideArmor",Vector3(x*11.35,6.75,0),Vector3(0.4,1.0,76),shell)
+		box(root,"BridgeCyanEdge",Vector3(x*11.4,7.02,0),Vector3(0.46,0.28,76),edge)
+		for j in 10:
+			box(root,"BridgeAmberMarker",Vector3(x*11.45,6.48,-34+7.55*j),Vector3(0.45,0.28,2.8),warm)
+		for z in [-31.0,31.0]:
+			box(root,"BridgePierFoot",Vector3(x*10.2,0.22,z),Vector3(3.3,0.44,3.3),shell)
+
+func _oval(parent: Node3D, pos: Vector3, radii: Vector3, mat: Material) -> void:
+	var mesh := SphereMesh.new()
+	mesh.radial_segments = 20
+	mesh.rings = 10
+	var item := MeshInstance3D.new()
+	item.mesh = mesh
+	item.material_override = mat
+	item.position = pos
+	item.scale = radii * 2.0
+	item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(item)
+
+func _sky_deck() -> void:
+	var white := material(Color("#f7fcff"))
+	var orange := material(Color("#ff7509"))
+	var glass := material(Color("#1f99cc"), 0.25, 0.28)
+	var bands: Array[Transform3D] = []
+	# Each tower starts below the deck. Keep the skyline outside the chase camera.
+	for i in 52:
+		var a := TAU * i / 52.0
+		var pos := Vector3(cos(a)*310, 0, sin(a)*260)
+		if i % 2 == 1:
+			pos *= 1.55
+		var h := rng.randf_range(12, 103)
+		var w := rng.randf_range(23, 46)
+		box(self,"GlassTower",pos+Vector3.UP*(h-140)*0.5,Vector3(w,h+140,w),glass if i%3 else armor)
+		for j in range(0, int(h)+80, 10):
+			bands.append(Transform3D(Basis.from_scale(Vector3(w+1, 1.3, w+1)),pos+Vector3.UP*(h-j)))
+		box(self,"RoofPlant",pos+Vector3.UP*(h+2),Vector3(w*0.55,4,w*0.55),metal)
+	batch(self,"SkylineBands",Vector3.ONE,white,bands)
+	for k in 14:
+		var a := TAU*k/14.0
+		var p := Vector3(cos(a)*610,rng.randf_range(92,215),sin(a)*610)
+		for j in range(-2,3):
+			var r := 41.0-absf(j)*11.0
+			_oval(self,p+Vector3(-sin(a)*34*j,r*0.45,cos(a)*34*j),Vector3(48,r,45),white)
+	for side in [-1.0,1.0]:
+		var crane := Node3D.new()
+		add_child(crane)
+		crane.position = Vector3(107*side,0,-195*side)
+		crane.rotation.y = PI if side < 0 else 0.0
+		for x in [-3,3]:
+			box(crane,"Mast",Vector3(x,0,0),Vector3(1.4,164,3),orange)
+		for j in 14:
+			box(crane,"Brace",Vector3(0,j*6,0),Vector3(8.5,1,2),orange).rotation.z = PI/4 if j%2 else -PI/4
+		box(crane,"Jib",Vector3(-23,69,0),Vector3(94,4,5),orange)
+		box(crane,"Ballast",Vector3(18,63,0),Vector3(10,8,6),metal)
+		box(crane,"Cab",Vector3(-6,64,0),Vector3(7,6,6),armor)
+		box(crane,"Cable",Vector3(-55,54,0),Vector3(0.5,26,0.5),metal)
+		box(crane,"Cargo",Vector3(-55,38,0),Vector3(12,6,6),orange)
+	var ship := Node3D.new()
+	ship.name = "SkyDeckBlimp"
+	add_child(ship)
+	ship.position = Vector3(-50,85,-215)
+	_oval(ship,Vector3.ZERO,Vector3(38,14,14),orange)
+	_oval(ship,Vector3(0,-4,0),Vector3(36,11,14),white)
+	box(ship,"Gondola",Vector3(0,-17,0),Vector3(17,5,7),armor)
+	box(ship,"Tail",Vector3(-32,1,0),Vector3(10,32,2),orange).rotation.z = 0.25
+	box(ship,"Fin",Vector3(-32,0,0),Vector3(12,2,32),orange)
+	var drift := ship.create_tween().set_loops()
+	drift.tween_property(ship,"position:x",65.0,35.0).set_trans(Tween.TRANS_SINE)
+	drift.tween_property(ship,"position:x",-50.0,35.0).set_trans(Tween.TRANS_SINE)

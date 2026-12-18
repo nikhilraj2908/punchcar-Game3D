@@ -1,0 +1,239 @@
+extends Node
+## Procedural 3D game sound synthesizer using AudioStreamWAV (tones, arpeggios, and noise bursts).
+
+var _players: Array[AudioStreamPlayer] = []
+var _next_idx := 0
+var listener_pos := Vector3.ZERO
+var listener_valid := false
+const SAMPLE_RATE := 22050
+const GAIN_PLAYER := 0.80
+const GAIN_ARENA := 0.20
+const GAIN_OTHER_MIN := 0.06
+const GAIN_OTHER_MAX := 0.50
+
+
+func set_listener(pos: Vector3, valid: bool = true) -> void:
+	listener_pos = pos
+	listener_valid = valid
+
+
+func gain_for_car(source: Node3D = null, is_player: bool = false) -> float:
+	if is_player:
+		return GAIN_PLAYER
+	if source != null and is_instance_valid(source) and listener_valid:
+		var d := listener_pos.distance_to(source.global_position)
+		if d >= 135.0:
+			return 0.0
+		var t := 1.0 - clampf((d - 14.0) / 81.0, 0.0, 1.0)
+		return lerpf(GAIN_OTHER_MIN, GAIN_OTHER_MAX, t)
+	return GAIN_ARENA
+
+
+func gain_for_arena(pos: Vector3 = Vector3.ZERO, has_pos: bool = false) -> float:
+	if has_pos and listener_valid:
+		var d := listener_pos.distance_to(pos)
+		if d >= 135.0:
+			return 0.0
+		var t := 1.0 - clampf((d - 20.0) / 90.0, 0.0, 1.0)
+		return GAIN_ARENA * lerpf(0.25, 1.0, t)
+	return GAIN_ARENA
+
+
+func _ready() -> void:
+	# Headless automated tests have no audio output; avoid unused playback resources.
+	if DisplayServer.get_name() == "headless":
+		return
+	for i in 12:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_players.append(p)
+
+
+func play_countdown(is_fight: bool = false, gain: float = GAIN_ARENA) -> void:
+	if gain <= 0.005:
+		return
+	if is_fight:
+		_play_arpeggio([523.25, 659.25, 783.99, 1046.5], 0.055, 0.14, 0.25 * gain)
+	else:
+		_play_tone(440.0, 420.0, 0.12, 0.22 * gain)
+
+
+func play_punch(is_mega: bool = false, gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_tone(190.0 if is_mega else 310.0, 68.0 if is_mega else 95.0, 0.18 if is_mega else 0.13, 0.28 * gain)
+
+
+func play_hit(is_mega: bool = false, gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_tone(145.0 if is_mega else 210.0, 42.0, 0.24 if is_mega else 0.18, 0.36 * gain)
+	_play_noise(0.14 if is_mega else 0.09, 0.26 * gain)
+
+
+func play_shield_deflect(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_arpeggio([760.0, 1140.0], 0.03, 0.12, 0.24 * gain)
+
+
+func play_bounce(gain: float = GAIN_ARENA) -> void:
+	if gain <= 0.005:
+		return
+	_play_tone(180.0, 420.0, 0.16, 0.26 * gain)
+
+
+func play_crate_smash(gain: float = GAIN_ARENA) -> void:
+	if gain <= 0.005:
+		return
+	_play_noise(0.14, 0.28 * gain)
+	_play_tone(240.0, 90.0, 0.12, 0.22 * gain)
+
+
+func play_boost_pad(gain: float = GAIN_ARENA) -> void:
+	if gain <= 0.005:
+		return
+	_play_tone(320.0, 860.0, 0.20, 0.24 * gain)
+
+
+func play_pickup(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_arpeggio([523.25, 659.25, 783.99], 0.05, 0.10, 0.24 * gain)
+
+
+func play_power(power_type: int, gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	match power_type:
+		GameConfig.PowerType.TRAP_CIRCLE:
+			_play_tone(300.0, 120.0, 0.26, 0.26 * gain)
+		GameConfig.PowerType.TYRE_JAM:
+			_play_tone(640.0, 210.0, 0.24, 0.25 * gain)
+		GameConfig.PowerType.PIT_HOVER:
+			_play_tone(260.0, 620.0, 0.26, 0.24 * gain)
+		GameConfig.PowerType.PUNCH_LOCK:
+			_play_arpeggio([420.0, 280.0], 0.07, 0.12, 0.26 * gain)
+		GameConfig.PowerType.GIANT_GLOVE:
+			_play_tone(140.0, 320.0, 0.26, 0.30 * gain)
+		GameConfig.PowerType.SPIN_360:
+			_play_arpeggio([440.0, 587.33, 740.0], 0.04, 0.10, 0.24 * gain)
+		GameConfig.PowerType.IRON_SHIELD:
+			_play_arpeggio([520.0, 780.0], 0.05, 0.14, 0.26 * gain)
+		GameConfig.PowerType.BULLDOZER:
+			_play_tone(110.0, 165.0, 0.28, 0.30 * gain)
+		GameConfig.PowerType.DRONE_PUNCH:
+			_play_arpeggio([660.0, 880.0, 660.0], 0.045, 0.08, 0.22 * gain)
+		GameConfig.PowerType.MACHINE_GUN:
+			_play_arpeggio([360.0, 480.0, 640.0], 0.035, 0.07, 0.24 * gain)
+		_:
+			play_pickup(gain)
+
+
+func play_gun_shot(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_noise(0.055, 0.20 * gain)
+	_play_tone(520.0, 140.0, 0.06, 0.18 * gain)
+
+
+func play_explosion(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_noise(0.24, 0.34 * gain)
+	_play_tone(125.0, 36.0, 0.32, 0.34 * gain)
+
+
+func play_pit_fall(gain: float = GAIN_ARENA) -> void:
+	if gain <= 0.005:
+		return
+	_play_tone(480.0, 75.0, 0.42, 0.30 * gain)
+
+
+func play_ko(streak: int = 1, gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_tone(190.0, 42.0, 0.36, 0.36 * gain)
+	if streak >= 2:
+		_play_arpeggio([523.25, 659.25, 783.99], 0.06, 0.14, 0.24 * gain)
+
+
+func play_victory(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_arpeggio([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.08, 0.18, 0.28 * gain)
+
+
+func _play_arpeggio(freqs: Array, step_gap: float, note_dur: float, vol: float) -> void:
+	if GameConfig.muted or _players.is_empty():
+		return
+	var total_dur := step_gap * float(maxi(0, freqs.size() - 1)) + note_dur
+	var count := int(SAMPLE_RATE * total_dur)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var accum := PackedFloat32Array()
+	accum.resize(count)
+
+	for n in freqs.size():
+		var start_i := int(n * step_gap * SAMPLE_RATE)
+		var note_len := int(note_dur * SAMPLE_RATE)
+		var f := float(freqs[n])
+		var phase := 0.0
+		for j in note_len:
+			var idx := start_i + j
+			if idx >= count:
+				break
+			var t := float(j) / float(note_len)
+			phase += TAU * f / float(SAMPLE_RATE)
+			var env := (1.0 - t) * vol
+			accum[idx] += sin(phase) * env
+
+	for i in count:
+		var sample := clampi(int(accum[i] * 32767.0), -32768, 32767)
+		data[i * 2] = sample & 0xFF
+		data[i * 2 + 1] = (sample >> 8) & 0xFF
+	_dispatch_wav(data)
+
+
+func _play_noise(dur: float, vol: float) -> void:
+	if GameConfig.muted or _players.is_empty():
+		return
+	var count := int(SAMPLE_RATE * dur)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	for i in count:
+		var t := float(i) / float(count)
+		var env := (1.0 - t) * (1.0 - t) * vol
+		var sample := clampi(int(randf_range(-1.0, 1.0) * env * 32767.0), -32768, 32767)
+		data[i * 2] = sample & 0xFF
+		data[i * 2 + 1] = (sample >> 8) & 0xFF
+	_dispatch_wav(data)
+
+
+func _play_tone(freq_start: float, freq_end: float, dur: float, vol: float) -> void:
+	if GameConfig.muted or _players.is_empty():
+		return
+	var count := int(SAMPLE_RATE * dur)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var phase := 0.0
+	for i in count:
+		var t := float(i) / float(count)
+		var f := lerpf(freq_start, freq_end, t)
+		phase += TAU * f / float(SAMPLE_RATE)
+		var env := (1.0 - t) * vol
+		var sample := clampi(int(sin(phase) * env * 32767.0), -32768, 32767)
+		data[i * 2] = sample & 0xFF
+		data[i * 2 + 1] = (sample >> 8) & 0xFF
+	_dispatch_wav(data)
+
+
+func _dispatch_wav(data: PackedByteArray) -> void:
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SAMPLE_RATE
+	wav.data = data
+	var p := _players[_next_idx]
+	_next_idx = (_next_idx + 1) % _players.size()
+	p.stream = wav
+	p.play()

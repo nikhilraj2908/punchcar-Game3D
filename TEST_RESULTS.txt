@@ -1,0 +1,58 @@
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+PASS: fleet preset 0 paint override
+PASS: fleet preset 0 wheels / glove assembled
+PASS: player locator exists
+PASS: fleet preset 1 paint override
+PASS: fleet preset 1 wheels / glove assembled
+PASS: player locator exists
+PASS: fleet preset 2 paint override
+PASS: fleet preset 2 wheels / glove assembled
+PASS: player locator exists
+PASS: fleet preset 3 paint override
+PASS: fleet preset 3 wheels / glove assembled
+PASS: player locator exists
+PASS: fleet preset 4 paint override
+PASS: fleet preset 4 wheels / glove assembled
+PASS: player locator exists
+PASS: fleet preset 5 paint override
+PASS: fleet preset 5 wheels / glove assembled
+PASS: player locator exists
+PASS: 12 gates
+PASS: 5 plasma pits
+PASS: 12 power boxes
+PASS: player + bot spawn
+PASS: player spawns at south-center gate
+PASS: bot never gets local-player ring
+PASS: countdown enables arena
+PASS: front punch knockback / ring-out rules
+PASS: rear target not hit by directional punch
+PASS: 360-degree punch hits rear target
+PASS: shield rebounds attacker
+PASS: power activated: TRAP CIRCLE
+PASS: power activated: TYRE JAM
+PASS: power activated: PIT HOVER
+PASS: power activated: PUNCH LOCK
+PASS: power activated: GIANT GLOVE
+PASS: power activated: 360° SHOCK
+PASS: power activated: SHIELD
+PASS: power activated: BULLDOZER
+PASS: power activated: DRONE
+PASS: trap spawns temporary pit
+PASS: independent stacked power timers
+PASS: nearby debuffs
+PASS: hover protects from pit
+PASS: own trap immune
+PASS: ringout KO credited
+PASS: respawn after ringout
+PASS: results freezes game
+PASS: replay resets roster and trap
+SMOKE TEST COMPLETE: 0 failures
+
+--- Lobby run ---
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+
+
+--- 12-car match run (1600 frames) ---
+Godot Engine v4.8.stable.official.6b1d9928d - https://godotengine.org
+

@@ -1,0 +1,12 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/arena_3d.gd" id="1_arena"]
+
+[node name="Arena3D" type="Node3D"]
+script = ExtResource("1_arena")
+
+[node name="Geometry" type="Node3D" parent="."]
+
+[node name="Pits" type="Node3D" parent="."]
+
+[node name="Crates" type="Node3D" parent="."]

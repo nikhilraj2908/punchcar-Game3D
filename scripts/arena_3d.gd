@@ -1,0 +1,1086 @@
+extends Node3D
+class_name Arena3D
+## 3D Cyber Colosseum Arena: sky dome, stadium bleachers, floodlights, cyber floor,
+## 12 blast gates, diagonal overpass bridge, 5 plasma pits, trap vortices,
+## L-barriers, bouncy tire stacks, breakable boost crates, speed pads, and 12 mystery boxes.
+
+signal pit_entered(kart: Node3D, pit_pos: Vector3, owner_id: int)
+signal mystery_collected(kart: Node3D, power_type: int)
+signal mystery_blocked(kart: Node3D)
+signal boost_pad_hit(kart: Node3D)
+signal tire_bounced(kart: Node3D, away_dir: Vector3)
+signal crate_smashed(kart: Node3D, crate_pos: Vector3)
+signal tire_jam_triggered(kart: Node3D, trap_pos: Vector3)
+
+const VISUALS := preload("res://scripts/arena_visuals.gd")
+const GIFT_TEXTURES := {
+	GameConfig.PowerType.TRAP_CIRCLE: preload("res://assets/gameplay/gifts/gift_trap_circle.png"),
+	GameConfig.PowerType.TYRE_JAM: preload("res://assets/gameplay/gifts/gift_tyre_jam.png"),
+	GameConfig.PowerType.MACHINE_GUN: preload("res://assets/gameplay/gifts/gift_machine_gun.png"),
+	GameConfig.PowerType.PUNCH_LOCK: preload("res://assets/gameplay/gifts/gift_punch_lock.png"),
+	GameConfig.PowerType.GIANT_GLOVE: preload("res://assets/gameplay/gifts/gift_giant_glove.png"),
+	GameConfig.PowerType.SPIN_360: preload("res://assets/gameplay/gifts/gift_spin_360.png"),
+	GameConfig.PowerType.IRON_SHIELD: preload("res://assets/gameplay/gifts/gift_iron_shield.png"),
+	GameConfig.PowerType.BULLDOZER: preload("res://assets/gameplay/gifts/gift_bulldozer.png"),
+	GameConfig.PowerType.DRONE_PUNCH: preload("res://assets/gameplay/gifts/gift_drone_punch.png"),
+}
+
+const HALF_W := 175.0
+const HALF_H := 120.0
+const WALL_H := 9.0
+const BRIDGE_Y := 7.4
+const BRIDGE_ANGLE := PI / 5.0
+const BRIDGE_HALF_W := 11.5
+const BRIDGE_DECK_HALF_L := 38.0
+const BRIDGE_RAMP_LEN := 24.0
+
+var pits: Array[Dictionary] = []
+var tire_jam_hazards: Array[Dictionary] = []
+var mystery_boxes: Array[Dictionary] = []
+var breakable_crates: Array[Dictionary] = []
+var gate_positions: Array[Vector3] = []
+var gate_yaws: Array[float] = []
+var gate_shutters: Array[Dictionary] = []
+var frenzy_mode: bool = false
+var match_active := false
+
+var _rng := RandomNumberGenerator.new()
+var _time := 0.0
+var _cloud_group: Node3D
+var _survival_ring: MeshInstance3D
+
+@onready var geometry_root: Node3D = $Geometry
+@onready var pits_root: Node3D = $Pits
+@onready var crates_root: Node3D = $Crates
+
+
+func _ready() -> void:
+	_rng.randomize()
+	_build_environment()
+	_build_stadium_and_clouds()
+	_build_floor_and_walls()
+	_build_diagonal_bridge()
+	_build_12_gates()
+	_build_l_barriers()
+	_build_tire_stacks()
+	_build_boost_pads()
+	_build_initial_pits()
+	_build_breakable_crates()
+	_build_mystery_boxes()
+	_build_survival_ring()
+
+
+func _process(delta: float) -> void:
+	_time += delta
+	if is_instance_valid(_cloud_group):
+		_cloud_group.rotation.y += delta * 0.012
+
+	# Animate gate shutters closing
+	for g in gate_shutters:
+		var open_amt: float = g["open"]
+		if open_amt > 0.0:
+			open_amt = maxf(0.0, open_amt - delta * 0.45)
+			g["open"] = open_amt
+			var shutter: MeshInstance3D = g["shutter"]
+			if is_instance_valid(shutter):
+				shutter.position.y = lerpf(2.8, 7.8, open_amt)
+
+	# Animate & respawn Mystery Boxes
+	for m in mystery_boxes:
+		var node: Node3D = m["node"]
+		if m["active"]:
+			if is_instance_valid(node):
+				node.visible = true
+				var visual: Node3D = m["visual"]
+				visual.position.y = sin(_time * 3.4 + float(m["phase"])) * 0.38
+				var spr: Sprite3D = m["sprite"]
+				var pulse := 1.0 + 0.05 * sin(_time * 4.2 + float(m["phase"]))
+				spr.scale = Vector3.ONE * pulse
+				var ring: MeshInstance3D = m["ring"]
+				ring.rotation.y += delta * 2.1
+		else:
+			if is_instance_valid(node):
+				node.visible = false
+			m["respawn"] = float(m["respawn"]) - delta
+			if float(m["respawn"]) <= 0.0:
+				m["active"] = true
+				m["power"] = GameConfig.POWER_ORDER[_rng.randi_range(0, GameConfig.POWER_ORDER.size() - 1)]
+				_style_mystery(m)
+
+	# Respawn Breakable Crates
+	for c in breakable_crates:
+		if not c["active"]:
+			c["respawn"] = float(c["respawn"]) - delta
+			if float(c["respawn"]) <= 0.0:
+				c["active"] = true
+				var node: Node3D = c["node"]
+				if is_instance_valid(node):
+					node.visible = true
+					var col: CollisionShape3D = c["col"]
+					if is_instance_valid(col):
+						col.set_deferred("disabled", false)
+
+	# Animate Pits & Trap Circles
+	for i in range(pits.size() - 1, -1, -1):
+		var p: Dictionary = pits[i]
+		var ttl: float = p["ttl"]
+		if ttl > 0.0:
+			ttl -= delta
+			p["ttl"] = ttl
+			var node: Node3D = p["node"]
+			if ttl <= 0.0:
+				if is_instance_valid(node):
+					node.queue_free()
+				pits.remove_at(i)
+				continue
+			elif ttl < 0.7 and is_instance_valid(node):
+				var s := maxf(0.05, ttl / 0.7)
+				node.scale = Vector3(s, 1.0, s)
+		var disc: MeshInstance3D = p.get("disc")
+		if is_instance_valid(disc):
+			disc.rotation.y += delta * (2.6 if p["is_trap"] else 0.9)
+		var ring: MeshInstance3D = p.get("ring")
+		if is_instance_valid(ring):
+			ring.rotation.y -= delta * 1.4
+
+	# Animate & expire thrown Tire Jam elements
+	for i in range(tire_jam_hazards.size() - 1, -1, -1):
+		var h: Dictionary = tire_jam_hazards[i]
+		var node: Node3D = h["node"]
+		h["ttl"] = float(h["ttl"]) - delta
+		if not is_instance_valid(node) or float(h["ttl"]) <= 0.0:
+			if is_instance_valid(node):
+				node.queue_free()
+			tire_jam_hazards.remove_at(i)
+			continue
+		var fly_t: float = float(h["fly_t"])
+		if fly_t < 1.0:
+			fly_t = minf(1.0, fly_t + delta / 0.36)
+			h["fly_t"] = fly_t
+			var start_p: Vector3 = h["start"]
+			var end_p: Vector3 = h["pos"]
+			var arc_p := start_p.lerp(end_p, fly_t)
+			arc_p.y += sin(fly_t * PI) * 4.5
+			node.position = arc_p
+		else:
+			node.position = h["pos"]
+		node.rotation.y += delta * 4.2
+		if float(h["ttl"]) < 0.6:
+			node.scale = Vector3.ONE * maxf(0.05, float(h["ttl"]) / 0.6)
+
+
+func set_survival_ring(radius: float, active: bool) -> void:
+	if not is_instance_valid(_survival_ring):
+		return
+	_survival_ring.visible = active
+	if active:
+		var s := radius / 100.0
+		_survival_ring.scale = Vector3(s, 1.0, s)
+
+
+func open_gate(gate_idx: int) -> void:
+	if gate_idx >= 0 and gate_idx < gate_shutters.size():
+		gate_shutters[gate_idx]["open"] = 1.0
+
+
+func _build_environment() -> void:
+	var env := WorldEnvironment.new()
+	var e := Environment.new()
+	e.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	var smat := ProceduralSkyMaterial.new()
+	var theme: Dictionary = GameConfig.ARENAS[clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size() - 1)]
+	smat.sky_top_color = theme["sky_top"]
+	smat.sky_horizon_color = theme["sky_hor"]
+	smat.ground_bottom_color = Color("#1e293b")
+	smat.ground_horizon_color = theme["sky_hor"]
+	sky.sky_material = smat
+	e.sky = sky
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_color = Color("#c9d9ef")
+	e.ambient_light_energy = 0.72
+	e.fog_enabled = true
+	e.fog_light_color = theme["sky_hor"]
+	e.fog_density = 0.00065
+	e.glow_enabled = true
+	e.glow_intensity = 0.7
+	e.tonemap_mode = Environment.TONE_MAPPER_ACES
+	e.tonemap_exposure = 1.1
+	if theme["id"] == "skydeck":
+		smat.sky_curve = 0.22
+		smat.ground_bottom_color = Color("#86c9eb")
+		e.ambient_light_energy = 0.92
+		e.fog_density = 0.00042
+		e.glow_enabled = false
+	env.environment = e
+	add_child(env)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-54.0, -34.0, 0.0)
+	sun.light_color = Color("#fffbeb")
+	sun.light_energy = 1.55
+	sun.shadow_enabled = true
+	add_child(sun)
+	if theme["id"] == "skydeck":
+		sun.light_color = Color("#fff6e5")
+		sun.light_energy = 1.85
+		return
+
+	var cyan_fill := OmniLight3D.new()
+	cyan_fill.position = Vector3(-80.0, 28.0, -60.0)
+	cyan_fill.light_color = Color("#22d3ee")
+	cyan_fill.light_energy = 3.2
+	cyan_fill.omni_range = 160.0
+	add_child(cyan_fill)
+
+	var orange_fill := OmniLight3D.new()
+	orange_fill.position = Vector3(80.0, 28.0, 60.0)
+	orange_fill.light_color = Color("#fb923c")
+	orange_fill.light_energy = 3.0
+	orange_fill.omni_range = 160.0
+	add_child(orange_fill)
+
+
+func _build_stadium_and_clouds() -> void:
+	var stage := VISUALS.new()
+	add_child(stage)
+	stage.build(clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size()-1))
+
+
+func _build_floor_and_walls() -> void:
+	var floor_body := StaticBody3D.new()
+	floor_body.collision_layer = 1
+	floor_body.collision_mask = 2
+	geometry_root.add_child(floor_body)
+
+	var floor_col := CollisionShape3D.new()
+	var floor_shape := BoxShape3D.new()
+	floor_shape.size = Vector3(HALF_W * 2.0 + 10.0, 2.0, HALF_H * 2.0 + 10.0)
+	floor_col.shape = floor_shape
+	floor_col.position = Vector3(0.0, -1.0, 0.0)
+	floor_body.add_child(floor_col)
+
+	var floor_mesh := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = Vector3(HALF_W * 2.0 + 6.0, 0.4, HALF_H * 2.0 + 6.0)
+	floor_mesh.mesh = box
+	floor_mesh.position = Vector3(0.0, -0.2, 0.0)
+	floor_mesh.name = "TexturedArenaFloor"
+	floor_mesh.material_override = VISUALS.floor_material(GameConfig.arena_index)
+	geometry_root.add_child(floor_mesh)
+
+	# Outer raceway loop lines
+	var loop_mat := StandardMaterial3D.new()
+	loop_mat.albedo_color = GameConfig.ARENAS[clampi(GameConfig.arena_index,0,GameConfig.ARENAS.size()-1)]["accent"]
+	loop_mat.emission_enabled = true
+	loop_mat.emission = loop_mat.albedo_color
+	loop_mat.emission_energy_multiplier = 0.7
+	_add_strip(Vector3(0.0, 0.03, -97.0), Vector3(304.0, 0.05, 1.4), loop_mat)
+	_add_strip(Vector3(0.0, 0.03, 97.0), Vector3(304.0, 0.05, 1.4), loop_mat)
+	_add_strip(Vector3(-152.0, 0.03, 0.0), Vector3(1.4, 0.05, 194.0), loop_mat)
+	_add_strip(Vector3(152.0, 0.03, 0.0), Vector3(1.4, 0.05, 194.0), loop_mat)
+
+	# Center Colosseum Ring Halo
+	var halo := MeshInstance3D.new()
+	var h_torus := TorusMesh.new()
+	h_torus.inner_radius = 27.0
+	h_torus.outer_radius = 28.4
+	halo.mesh = h_torus
+	halo.position = Vector3(0.0, 0.05, 0.0)
+	var h_mat := StandardMaterial3D.new()
+	h_mat.albedo_color = Color("#f97316")
+	h_mat.emission_enabled = true
+	h_mat.emission = Color("#f97316")
+	h_mat.emission_energy_multiplier = 0.9
+	halo.material_override = h_mat
+	geometry_root.add_child(halo)
+
+	# Corner Apex Curbs
+	var red_mat := StandardMaterial3D.new()
+	red_mat.albedo_color = Color("#ef4444")
+	var white_mat := StandardMaterial3D.new()
+	white_mat.albedo_color = Color("#f8fafc")
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var cx: float = float(sx) * (HALF_W - 14.0)
+			var cz: float = float(sz) * (HALF_H - 14.0)
+			for k in 5:
+				var curb := MeshInstance3D.new()
+				var cb := BoxMesh.new()
+				cb.size = Vector3(4.2, 0.25, 2.2)
+				curb.mesh = cb
+				curb.position = Vector3(cx - sx * k * 4.5, 0.12, cz)
+				curb.material_override = red_mat if (k % 2 == 0) else white_mat
+				geometry_root.add_child(curb)
+
+	# 4 Armored Perimeter Walls
+	_add_wall(Vector3(0.0, WALL_H * 0.5, -HALF_H - 1.5), Vector3(HALF_W * 2.0 + 6.0, WALL_H, 3.0), Color("#38bdf8"))
+	_add_wall(Vector3(0.0, WALL_H * 0.5, HALF_H + 1.5), Vector3(HALF_W * 2.0 + 6.0, WALL_H, 3.0), Color("#38bdf8"))
+	_add_wall(Vector3(-HALF_W - 1.5, WALL_H * 0.5, 0.0), Vector3(3.0, WALL_H, HALF_H * 2.0 + 6.0), Color("#fb923c"))
+	_add_wall(Vector3(HALF_W + 1.5, WALL_H * 0.5, 0.0), Vector3(3.0, WALL_H, HALF_H * 2.0 + 6.0), Color("#fb923c"))
+
+
+func _add_strip(pos: Vector3, sz: Vector3, mat: Material) -> void:
+	var m := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = sz
+	m.mesh = b
+	m.position = pos
+	m.material_override = mat
+	geometry_root.add_child(m)
+
+
+func _add_wall(pos: Vector3, sz: Vector3, neon_col: Color) -> void:
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 2
+	body.position = pos
+	geometry_root.add_child(body)
+
+	var col := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = sz
+	col.shape = sh
+	body.add_child(col)
+
+	var mesh := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = sz
+	mesh.mesh = b
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#1e293b")
+	mat.metallic = 0.5
+	mat.roughness = 0.45
+	mesh.material_override = mat
+	body.add_child(mesh)
+
+	# Top neon trim
+	var trim := MeshInstance3D.new()
+	var tb := BoxMesh.new()
+	tb.size = Vector3(sz.x + 0.3, 0.8, sz.z + 0.3)
+	trim.mesh = tb
+	trim.position = Vector3(0.0, sz.y * 0.44, 0.0)
+	var tmat := StandardMaterial3D.new()
+	tmat.albedo_color = neon_col
+	tmat.emission_enabled = true
+	tmat.emission = neon_col
+	tmat.emission_energy_multiplier = 1.6
+	trim.material_override = tmat
+	body.add_child(trim)
+
+	# Bottom hazard yellow strip
+	var haz := MeshInstance3D.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(sz.x + 0.25, 0.9, sz.z + 0.25)
+	haz.mesh = hb
+	haz.position = Vector3(0.0, -sz.y * 0.42, 0.0)
+	var hmat := StandardMaterial3D.new()
+	hmat.albedo_color = Color("#facc15")
+	haz.material_override = hmat
+	body.add_child(haz)
+
+
+func _build_diagonal_bridge() -> void:
+	var bridge_root := Node3D.new()
+	bridge_root.rotation.y = BRIDGE_ANGLE
+	geometry_root.add_child(bridge_root)
+
+	var bridge_body := StaticBody3D.new()
+	bridge_body.collision_layer = 1
+	bridge_body.collision_mask = 2
+	bridge_root.add_child(bridge_body)
+
+	var deck_mat := StandardMaterial3D.new()
+	deck_mat.albedo_color = Color("#8f9fac")
+	deck_mat.albedo_texture = VISUALS.SURFACES[0]
+	deck_mat.uv1_scale = Vector3(3.0, 12.0, 1.0)
+	deck_mat.metallic = 0.35
+	deck_mat.roughness = 0.5
+
+	# Flat center deck (76 long x 23 wide)
+	var deck_len := BRIDGE_DECK_HALF_L * 2.0
+	var deck_w := BRIDGE_HALF_W * 2.0
+	_add_ramp_segment(bridge_body, Vector3(0.0, BRIDGE_Y - 0.5, 0.0), Vector3.ZERO, Vector3(deck_w, 1.0, deck_len), deck_mat)
+
+	# Ramps on -Z and +Z ends
+	var angle := atan2(BRIDGE_Y, BRIDGE_RAMP_LEN)
+	var hyp := sqrt(BRIDGE_RAMP_LEN * BRIDGE_RAMP_LEN + BRIDGE_Y * BRIDGE_Y)
+	_add_ramp_segment(bridge_body, Vector3(0.0, BRIDGE_Y * 0.5 - 0.45, -BRIDGE_DECK_HALF_L - BRIDGE_RAMP_LEN * 0.5), Vector3(-angle, 0.0, 0.0), Vector3(deck_w, 1.0, hyp), deck_mat)
+	_add_ramp_segment(bridge_body, Vector3(0.0, BRIDGE_Y * 0.5 - 0.45, BRIDGE_DECK_HALF_L + BRIDGE_RAMP_LEN * 0.5), Vector3(angle, 0.0, 0.0), Vector3(deck_w, 1.0, hyp), deck_mat)
+
+	# Railing-less orange/green edge strips
+	var edge_mat := StandardMaterial3D.new()
+	edge_mat.albedo_color = Color("#f97316")
+	edge_mat.emission_enabled = true
+	edge_mat.emission = Color("#f97316")
+	edge_mat.emission_energy_multiplier = 1.2
+	for sx in [-1.0, 1.0]:
+		var edge := MeshInstance3D.new()
+		var eb := BoxMesh.new()
+		eb.size = Vector3(0.65, 0.12, deck_len)
+		edge.mesh = eb
+		edge.position = Vector3(sx * (BRIDGE_HALF_W - 0.4), BRIDGE_Y + 0.04, 0.0)
+		edge.material_override = edge_mat
+		bridge_root.add_child(edge)
+
+	# 4 Cylindrical support piers
+	var pier_mat := StandardMaterial3D.new()
+	pier_mat.albedo_color = Color("#334155")
+	pier_mat.metallic = 0.5
+	for px in [-10.2, 10.2]:
+		for pz in [-31.0, 31.0]:
+			var pier := MeshInstance3D.new()
+			var pc := CylinderMesh.new()
+			pc.top_radius = 1.2
+			pc.bottom_radius = 1.5
+			pc.height = BRIDGE_Y - 0.5
+			pier.mesh = pc
+			pier.position = Vector3(px, (BRIDGE_Y - 0.5) * 0.5, pz)
+			pier.material_override = pier_mat
+			bridge_root.add_child(pier)
+	VISUALS.dress_bridge(bridge_root)
+
+
+func _add_ramp_segment(parent: StaticBody3D, pos: Vector3, rot: Vector3, sz: Vector3, mat: Material) -> void:
+	var col := CollisionShape3D.new()
+	var sh := BoxShape3D.new()
+	sh.size = sz
+	col.shape = sh
+	col.position = pos
+	col.rotation = rot
+	parent.add_child(col)
+
+	var m := MeshInstance3D.new()
+	var b := BoxMesh.new()
+	b.size = sz
+	m.mesh = b
+	m.position = pos
+	m.rotation = rot
+	m.material_override = mat
+	parent.add_child(m)
+
+
+func _build_12_gates() -> void:
+	gate_positions.clear()
+	gate_yaws.clear()
+	gate_shutters.clear()
+
+	var specs := []
+	for x in [-96.0, 0.0, 96.0]:
+		specs.append({"pos": Vector3(x, 0.0, -HALF_H + 8.0), "yaw": PI}) # North wall, facing +Z
+	for z in [-62.0, 0.0, 62.0]:
+		specs.append({"pos": Vector3(HALF_W - 8.0, 0.0, z), "yaw": PI * 0.5}) # East wall, facing -X
+	for x in [96.0, 0.0, -96.0]:
+		specs.append({"pos": Vector3(x, 0.0, HALF_H - 8.0), "yaw": 0.0}) # South wall, facing -Z
+	for z in [62.0, 0.0, -62.0]:
+		specs.append({"pos": Vector3(-HALF_W + 8.0, 0.0, z), "yaw": -PI * 0.5}) # West wall, facing +X
+
+	var pad_mat := StandardMaterial3D.new()
+	pad_mat.albedo_color = Color("#22d3ee")
+	pad_mat.emission_enabled = true
+	pad_mat.emission = Color("#22d3ee")
+	pad_mat.emission_energy_multiplier = 1.4
+
+	var pillar_mat := StandardMaterial3D.new()
+	pillar_mat.albedo_color = Color("#475569")
+	pillar_mat.metallic = 0.6
+
+	var shutter_mat := StandardMaterial3D.new()
+	shutter_mat.albedo_color = Color("#243b4a")
+	shutter_mat.metallic = 0.65
+	shutter_mat.roughness = 0.4
+
+	for i in specs.size():
+		var sp: Dictionary = specs[i]
+		var g_pos: Vector3 = sp["pos"]
+		var g_yaw: float = sp["yaw"]
+		gate_positions.append(Vector3(g_pos.x, 0.9, g_pos.z))
+		gate_yaws.append(g_yaw)
+
+		var g_node := Node3D.new()
+		g_node.position = g_pos
+		g_node.rotation.y = g_yaw
+		geometry_root.add_child(g_node)
+
+		# Cyan floor pad
+		var pad := MeshInstance3D.new()
+		var pb := BoxMesh.new()
+		pb.size = Vector3(8.5, 0.16, 6.5)
+		pad.mesh = pb
+		pad.position = Vector3(0.0, 0.08, 0.0)
+		pad.material_override = VISUALS.material(Color("#142a38"),0.45,0.5)
+		g_node.add_child(pad)
+		for x in [-3.8,3.8]:
+			VISUALS.box(g_node,"SpawnPadLight",Vector3(x,0.19,0),Vector3(0.38,0.09,6),pad_mat)
+		VISUALS.box(g_node,"GateHeader",Vector3(0,7.1,6),Vector3(10.3,1.8,1.5),pillar_mat)
+		VISUALS.box(g_node,"HeaderNeon",Vector3(0,7.95,5.15),Vector3(9.6,0.28,0.2),pad_mat)
+
+		# Gate pillars at wall edge (z = +6 in gate-local space)
+		for sx in [-4.5, 4.5]:
+			var pil := MeshInstance3D.new()
+			var pm := BoxMesh.new()
+			pm.size = Vector3(1.2, 7.6, 1.4)
+			pil.mesh = pm
+			pil.position = Vector3(sx, 3.8, 6.0)
+			pil.material_override = pillar_mat
+			g_node.add_child(pil)
+
+		# Sliding Shutter
+		var shutter := MeshInstance3D.new()
+		var sm := BoxMesh.new()
+		sm.size = Vector3(7.8, 5.4, 0.45)
+		shutter.mesh = sm
+		shutter.position = Vector3(0.0, 2.8, 6.0)
+		shutter.material_override = shutter_mat
+		g_node.add_child(shutter)
+		var amber := VISUALS.material(Color("#ffab36"),0.25,0.45,1.1)
+		for stripe in 5:
+			VISUALS.box(shutter,"ShutterArmorSlat",Vector3(0,-2.1+stripe*1.03,-0.28),Vector3(7.5,0.72,0.18),pillar_mat)
+		for stripe in 3:
+			var sl := VISUALS.box(shutter,"HazardSlash",Vector3(-2.5+stripe*2.1,0.25,-0.44),Vector3(0.82,3.35,0.17),amber)
+			sl.rotation.z = -0.44
+
+		var gate_label := Label3D.new()
+		gate_label.text = "GATE  %02d" % (i + 1)
+		gate_label.font_size = 64
+		gate_label.pixel_size = 0.042
+		gate_label.outline_size = 10
+		gate_label.modulate = Color("#50e8ff")
+		gate_label.position = Vector3(0.0, 7.5, 5.62)
+		gate_label.rotation.y = PI
+		g_node.add_child(gate_label)
+		gate_shutters.append({"shutter": shutter, "open": 0.0})
+
+
+func _build_l_barriers() -> void:
+	var bar_mat := StandardMaterial3D.new()
+	bar_mat.albedo_color = Color("#475569")
+	bar_mat.roughness = 0.65
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color("#fb923c")
+	trim_mat.emission_enabled = true
+	trim_mat.emission = Color("#fb923c")
+	trim_mat.emission_energy_multiplier = 1.1
+
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var bx: float = float(sx) * 38.0
+			var bz: float = float(sz) * 34.0
+			var body := StaticBody3D.new()
+			body.collision_layer = 1
+			body.collision_mask = 2
+			body.position = Vector3(bx, 0.0, bz)
+			geometry_root.add_child(body)
+
+			# Two L-arms
+			_add_ramp_segment(body, Vector3(sx * 4.5, 1.6, 0.0), Vector3.ZERO, Vector3(12.0, 3.2, 2.8), bar_mat)
+			_add_ramp_segment(body, Vector3(0.0, 1.6, sz * 4.5), Vector3.ZERO, Vector3(2.8, 3.2, 12.0), bar_mat)
+			_add_strip(Vector3(bx + sx * 4.5, 3.28, bz), Vector3(12.1, 0.18, 2.9), trim_mat)
+			_add_strip(Vector3(bx, 3.28, bz + sz * 4.5), Vector3(2.9, 0.18, 12.1), trim_mat)
+
+
+func _build_tire_stacks() -> void:
+	var black_mat := StandardMaterial3D.new()
+	black_mat.albedo_color = Color("#111827")
+	black_mat.roughness = 0.85
+	var red_mat := StandardMaterial3D.new()
+	red_mat.albedo_color = Color("#ef4444")
+	red_mat.roughness = 0.6
+
+	var stacks := [
+		{"pos": Vector3(-140.0, 0.0, -86.0), "r": 4.0},
+		{"pos": Vector3(140.0, 0.0, -86.0), "r": 4.0},
+		{"pos": Vector3(-140.0, 0.0, 86.0), "r": 4.0},
+		{"pos": Vector3(140.0, 0.0, 86.0), "r": 4.0},
+		{"pos": Vector3(-52.0, 0.0, -92.0), "r": 3.4},
+		{"pos": Vector3(52.0, 0.0, 92.0), "r": 3.4},
+	]
+	for st in stacks:
+		var pos: Vector3 = st["pos"]
+		var rad: float = st["r"]
+		var area := Area3D.new()
+		area.position = pos
+		area.collision_layer = 0
+		area.collision_mask = 2
+		geometry_root.add_child(area)
+
+		var cs := CollisionShape3D.new()
+		var sh := CylinderShape3D.new()
+		sh.radius = rad + 1.2
+		sh.height = 4.0
+		cs.shape = sh
+		cs.position = Vector3(0.0, 1.5, 0.0)
+		area.add_child(cs)
+
+		for t in 3:
+			var tire := MeshInstance3D.new()
+			var tm := TorusMesh.new()
+			tm.inner_radius = rad * 0.45
+			tm.outer_radius = rad
+			tire.mesh = tm
+			tire.position = Vector3(0.0, 0.65 + t * 1.15, 0.0)
+			tire.material_override = red_mat if (t == 1) else black_mat
+			area.add_child(tire)
+
+		area.body_entered.connect(func(body: Node3D):
+			if body.get("is_alive"):
+				var away := body.global_position - pos
+				away.y = 0.0
+				if away.length() < 0.05:
+					away = Vector3(1.0, 0.0, 0.0)
+				tire_bounced.emit(body, away.normalized())
+		)
+
+
+func _build_boost_pads() -> void:
+	var pad_mat := StandardMaterial3D.new()
+	pad_mat.albedo_color = Color("#10b981")
+	pad_mat.emission_enabled = true
+	pad_mat.emission = Color("#34d399")
+	pad_mat.emission_energy_multiplier = 1.6
+
+	var pad_coords := [
+		Vector3(-118.0, 0.04, 0.0),
+		Vector3(118.0, 0.04, 0.0),
+		Vector3(0.0, 0.04, -82.0),
+		Vector3(0.0, 0.04, 82.0),
+		Vector3(-68.0, 0.04, 0.0),
+		Vector3(68.0, 0.04, 0.0),
+	]
+	for pos in pad_coords:
+		var area := Area3D.new()
+		area.position = pos
+		area.collision_layer = 0
+		area.collision_mask = 2
+		geometry_root.add_child(area)
+
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(8.2, 2.2, 12.0)
+		cs.shape = sh
+		cs.position = Vector3(0.0, 1.0, 0.0)
+		area.add_child(cs)
+
+		var m := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(8.2, 0.1, 12.0)
+		m.mesh = bm
+		m.material_override = VISUALS.material(Color("#14362f"),0.35,0.5)
+		area.add_child(m)
+		for lane in [-1.0,1.0]:
+			VISUALS.box(area,"BoostRail",Vector3(lane*3.6,0.12,0),Vector3(0.42,0.12,11.6),pad_mat)
+		for row in 3:
+			for sign_dir in [-1.0,1.0]:
+				VISUALS.box(area,"BoostChevron",Vector3(sign_dir*1.35,0.14,-3.8+row*3.3),Vector3(3.1,0.12,0.58),pad_mat,sign_dir*0.52)
+
+		area.body_entered.connect(func(body: Node3D):
+			if body.get("is_alive"):
+				boost_pad_hit.emit(body)
+		)
+
+
+func _build_initial_pits() -> void:
+	# Center Molten Plasma Pit (r=18) + 4 Quadrant Pits (r=13)
+	_create_pit(Vector3(0.0, 0.0, 0.0), 18.0, Color("#f97316"), -1.0, -1, false)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_create_pit(Vector3(sx * 92.0, 0.0, sz * 60.0), 13.0, Color("#f97316"), -1.0, -1, false)
+
+
+func spawn_trap_circle(pos: Vector3, duration: float, owner_id: int = -1) -> void:
+	var p := Vector3(clampf(pos.x, -HALF_W + 16.0, HALF_W - 16.0), 0.0, clampf(pos.z, -HALF_H + 16.0, HALF_H - 16.0))
+	_create_pit(p, 9.6, Color("#a855f7"), duration, owner_id, true)
+
+
+func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: float, owner_id: int) -> void:
+	var base_dir := Vector3(forward_dir.x, 0.0, forward_dir.z)
+	if base_dir.length() < 0.05:
+		base_dir = Vector3.FORWARD
+	base_dir = base_dir.normalized()
+	var puck_mat := StandardMaterial3D.new()
+	puck_mat.albedo_color = Color("#0f172a")
+	puck_mat.metallic = 0.6
+	var ice_mat := StandardMaterial3D.new()
+	ice_mat.albedo_color = Color("#38bdf8")
+	ice_mat.emission_enabled = true
+	ice_mat.emission = Color("#38bdf8")
+	ice_mat.emission_energy_multiplier = 2.0
+	for idx in 6:
+		var angle := (TAU * float(idx) / 6.0) + _rng.randf_range(-0.22, 0.22)
+		var dist := _rng.randf_range(8.5, 16.0)
+		var offset := Vector3(sin(angle) * dist, 0.0, cos(angle) * dist) + base_dir * 4.0
+		var target := Vector3(
+			clampf(origin.x + offset.x, -HALF_W + 8.0, HALF_W - 8.0),
+			0.18,
+			clampf(origin.z + offset.z, -HALF_H + 8.0, HALF_H - 8.0)
+		)
+		var root := Node3D.new()
+		root.position = origin + Vector3(0.0, 1.8, 0.0)
+		pits_root.add_child(root)
+
+		var puck := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.15
+		cm.bottom_radius = 1.35
+		cm.height = 0.36
+		puck.mesh = cm
+		puck.material_override = puck_mat
+		root.add_child(puck)
+
+		var aura := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 1.65
+		tm.outer_radius = 1.92
+		aura.mesh = tm
+		aura.material_override = ice_mat
+		root.add_child(aura)
+
+		for sp in 4:
+			var spike := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.32, 0.55, 2.7)
+			spike.mesh = bm
+			spike.position.y = 0.22
+			spike.rotation.y = float(sp) * PI * 0.25
+			spike.material_override = ice_mat
+			root.add_child(spike)
+
+		tire_jam_hazards.append({
+			"node": root,
+			"start": root.position,
+			"pos": target,
+			"fly_t": 0.0,
+			"ttl": duration,
+			"owner_id": owner_id,
+		})
+
+
+func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: int, is_trap: bool) -> void:
+	var area := Area3D.new()
+	area.position = pos
+	area.collision_layer = 0
+	area.collision_mask = 2
+	pits_root.add_child(area)
+
+	var cs := CollisionShape3D.new()
+	var sh := CylinderShape3D.new()
+	sh.radius = radius - 0.9
+	sh.height = 2.4
+	cs.shape = sh
+	cs.position = Vector3(0.0, 0.6, 0.0)
+	area.add_child(cs)
+
+	var disc := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius - 0.4
+	cyl.bottom_radius = radius - 0.4
+	cyl.height = 0.16
+	disc.mesh = cyl
+	disc.position = Vector3(0.0, 0.08, 0.0)
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color("#080917") if not is_trap else Color("#020106")
+	dmat.emission_enabled = not is_trap
+	if not is_trap:
+		dmat.emission = col.darkened(0.85)
+		dmat.emission_energy_multiplier = 0.25
+	disc.material_override = dmat
+	area.add_child(disc)
+	if not is_trap:
+		VISUALS.dress_pit(area, disc, radius)
+	else:
+		var inner_ring := MeshInstance3D.new()
+		var it := TorusMesh.new()
+		it.inner_radius = radius * 0.42
+		it.outer_radius = radius * 0.58
+		inner_ring.mesh = it
+		inner_ring.position = Vector3(0.0, 0.19, 0.0)
+		var imat := StandardMaterial3D.new()
+		imat.albedo_color = Color("#6b21a8")
+		imat.emission_enabled = true
+		imat.emission = Color("#9333ea")
+		imat.emission_energy_multiplier = 2.0
+		inner_ring.material_override = imat
+		area.add_child(inner_ring)
+
+	var ring := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = radius - 0.8
+	torus.outer_radius = radius + 0.9
+	ring.mesh = torus
+	ring.position = Vector3(0.0, 0.22, 0.0)
+	var rmat := StandardMaterial3D.new()
+	rmat.albedo_color = col
+	rmat.emission_enabled = true
+	rmat.emission = col
+	rmat.emission_energy_multiplier = 2.2
+	ring.material_override = rmat
+	area.add_child(ring)
+
+	# Clearly visible alternating hot hazard bands with a dark center.
+	for k in 24:
+		var a := TAU * float(k) / 24.0
+		var segment := MeshInstance3D.new()
+		var part := BoxMesh.new()
+		part.size = Vector3(0.75, 0.15, radius * 0.14)
+		segment.mesh = part
+		segment.position = Vector3(sin(a) * (radius - 1.35), 0.26, cos(a) * (radius - 1.35))
+		segment.rotation.y = a + PI / 2.0
+		segment.material_override = rmat
+		area.add_child(segment)
+	pits.append({"node": area, "pos": pos, "radius": radius, "ttl": ttl, "ring": ring, "disc": disc, "owner_id": owner_id, "is_trap": is_trap})
+
+
+func _build_breakable_crates() -> void:
+	breakable_crates.clear()
+	var crate_coords := [
+		Vector3(-60.0, 1.9, -24.0), Vector3(60.0, 1.9, 24.0),
+		Vector3(-60.0, 1.9, 24.0), Vector3(60.0, 1.9, -24.0),
+		Vector3(-124.0, 1.9, -45.0), Vector3(124.0, 1.9, 45.0),
+		Vector3(-124.0, 1.9, 45.0), Vector3(124.0, 1.9, -45.0),
+		Vector3(0.0, 1.9, -56.0), Vector3(0.0, 1.9, 56.0),
+	]
+	var c_mat := StandardMaterial3D.new()
+	c_mat.albedo_color = Color("#b45309")
+	c_mat.roughness = 0.65
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color("#fb923c")
+	trim_mat.emission_enabled = true
+	trim_mat.emission = Color("#fb923c")
+	trim_mat.emission_energy_multiplier = 0.9
+
+	for pos in crate_coords:
+		var body := StaticBody3D.new()
+		body.collision_layer = 1
+		body.collision_mask = 2
+		body.position = pos
+		crates_root.add_child(body)
+
+		var cs := CollisionShape3D.new()
+		var sh := BoxShape3D.new()
+		sh.size = Vector3(3.8, 3.8, 3.8)
+		cs.shape = sh
+		body.add_child(cs)
+
+		var m := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(3.8, 3.8, 3.8)
+		m.mesh = bm
+		m.material_override = c_mat
+		body.add_child(m)
+
+		var strap := MeshInstance3D.new()
+		var sb := BoxMesh.new()
+		sb.size = Vector3(3.92, 0.55, 3.92)
+		strap.mesh = sb
+		strap.material_override = trim_mat
+		body.add_child(strap)
+
+		var area := Area3D.new()
+		area.collision_layer = 0
+		area.collision_mask = 2
+		body.add_child(area)
+		var acs := CollisionShape3D.new()
+		var ash := BoxShape3D.new()
+		ash.size = Vector3(4.8, 4.2, 4.8)
+		acs.shape = ash
+		area.add_child(acs)
+
+		var entry := {"node": body, "col": cs, "pos": pos, "active": true, "respawn": 0.0}
+		breakable_crates.append(entry)
+
+		area.body_entered.connect(func(kart: Node3D):
+			if not entry["active"] or not kart.get("is_alive"):
+				return
+			var spd := absf(float(kart.get("speed"))) if kart.get("speed") != null else 0.0
+			var dozer: bool = kart is Kart3D and kart.has_power(GameConfig.PowerType.BULLDOZER)
+			if match_active and (spd > 13.0 or dozer):
+				smash_crate(entry, kart)
+		)
+
+
+func smash_crate(entry: Dictionary, kart: Node3D) -> void:
+	if not entry["active"]:
+		return
+	entry["active"] = false
+	entry["respawn"] = 12.0
+	var node: Node3D = entry["node"]
+	if is_instance_valid(node):
+		node.visible = false
+	var col: CollisionShape3D = entry["col"]
+	if is_instance_valid(col):
+		col.set_deferred("disabled", true)
+	crate_smashed.emit(kart, entry["pos"])
+
+
+func _build_mystery_boxes() -> void:
+	mystery_boxes.clear()
+	var spawns: Array[Vector3] = [
+		Vector3(-92.0, 2.3, 0.0), Vector3(92.0, 2.3, 0.0),
+		Vector3(0.0, 2.3, -84.0), Vector3(0.0, 2.3, 84.0),
+		Vector3(-135.0, 2.3, -45.0), Vector3(135.0, 2.3, 45.0),
+		Vector3(-135.0, 2.3, 45.0), Vector3(135.0, 2.3, -45.0),
+		Vector3(-48.0, 2.3, -72.0), Vector3(48.0, 2.3, 72.0),
+	]
+	# 2 Mystery Boxes on the diagonal bridge
+	for local_pt: Vector2 in [Vector2(-11.0, -8.0), Vector2(11.0, 8.0)]:
+		var rx: float = local_pt.x * cos(BRIDGE_ANGLE) + local_pt.y * sin(BRIDGE_ANGLE)
+		var rz: float = -local_pt.x * sin(BRIDGE_ANGLE) + local_pt.y * cos(BRIDGE_ANGLE)
+		spawns.append(Vector3(rx, BRIDGE_Y + 2.3, rz))
+
+	var m_mat := StandardMaterial3D.new()
+	m_mat.albedo_color = Color("#06b6d4")
+	m_mat.emission_enabled = true
+	m_mat.emission = Color("#7c3aed")
+	m_mat.emission_energy_multiplier = 1.6
+
+	for pos in spawns:
+		var area := Area3D.new()
+		area.position = pos
+		area.collision_layer = 0
+		area.collision_mask = 2
+		crates_root.add_child(area)
+
+		var cs := CollisionShape3D.new()
+		var sh := SphereShape3D.new()
+		sh.radius = 4.2
+		cs.shape = sh
+		area.add_child(cs)
+
+		var visual := Node3D.new()
+		area.add_child(visual)
+		var spr := Sprite3D.new()
+		spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		spr.pixel_size = 0.0085
+		spr.shaded = false
+		spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+		spr.position = Vector3(0.0, 0.35, 0.0)
+		visual.add_child(spr)
+
+		var colmat := m_mat.duplicate() as StandardMaterial3D
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 1.95
+		tm.outer_radius = 2.30
+		ring.mesh = tm
+		ring.position = Vector3(0.0, -2.12, 0.0)
+		ring.material_override = colmat
+		area.add_child(ring)
+
+		var q := Label3D.new()
+		q.font_size = 72
+		q.pixel_size = 0.025
+		q.outline_size = 12
+		q.modulate = Color.WHITE
+		q.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		q.position = Vector3(0.0, 2.75, 0.0)
+		visual.add_child(q)
+		var entry := {
+			"node": area, "visual": visual, "sprite": spr, "ring": ring, "material": colmat, "label": q,
+			"pos": pos, "base_y": pos.y,
+			"power": GameConfig.POWER_ORDER[_rng.randi_range(0, GameConfig.POWER_ORDER.size() - 1)],
+			"phase": _rng.randf_range(0.0, TAU), "active": true, "respawn": 0.0,
+		}
+		mystery_boxes.append(entry)
+		_style_mystery(entry)
+
+
+func _style_mystery(entry: Dictionary) -> void:
+	var p_type := int(entry["power"])
+	var col := GameConfig.get_power_color(p_type)
+	var spr: Sprite3D = entry["sprite"]
+	spr.texture = GIFT_TEXTURES.get(p_type, GIFT_TEXTURES[GameConfig.PowerType.TRAP_CIRCLE])
+	var mat: StandardMaterial3D = entry["material"]
+	mat.albedo_color = col.darkened(0.15)
+	mat.emission = col
+	mat.emission_energy_multiplier = 1.15
+	var label: Label3D = entry["label"]
+	label.text = GameConfig.get_power_name(p_type)
+
+
+func reset_round() -> void:
+	match_active = false
+	for i in range(pits.size() - 1, -1, -1):
+		if pits[i]["is_trap"]:
+			pits[i]["node"].queue_free()
+			pits.remove_at(i)
+	for h in tire_jam_hazards:
+		if is_instance_valid(h["node"]):
+			h["node"].queue_free()
+	tire_jam_hazards.clear()
+	for c in breakable_crates:
+		c["active"] = true
+		c["respawn"] = 0.0
+		c["node"].visible = true
+		c["col"].set_deferred("disabled", false)
+	for m in mystery_boxes:
+		m["active"] = true
+		m["respawn"] = 0.0
+		m["node"].visible = true
+		m["power"] = GameConfig.POWER_ORDER[_rng.randi_range(0, GameConfig.POWER_ORDER.size() - 1)]
+		_style_mystery(m)
+
+
+func _physics_process(_delta: float) -> void:
+	if not match_active:
+		return
+	var karts := get_parent().get_node_or_null("Karts")
+	if karts == null:
+		return
+	for node in karts.get_children():
+		if not (node is Kart3D):
+			continue
+		var k := node as Kart3D
+		if not k.is_alive or k.is_falling:
+			continue
+		for p in pits:
+			var pp: Vector3 = p["pos"]
+			var distance := Vector2(k.global_position.x - pp.x, k.global_position.z - pp.z).length()
+			if distance < float(p["radius"]) - 0.9 and k.global_position.y < 1.8:
+				pit_entered.emit(k, pp, int(p["owner_id"]))
+				if k.is_falling:
+					break
+		for hi in range(tire_jam_hazards.size() - 1, -1, -1):
+			var h: Dictionary = tire_jam_hazards[hi]
+			if int(h["owner_id"]) == k.get_instance_id():
+				continue
+			var hp: Vector3 = h["pos"]
+			var hd := Vector2(k.global_position.x - hp.x, k.global_position.z - hp.z).length()
+			if hd < 4.2 and k.global_position.y < 2.4:
+				if is_instance_valid(h["node"]):
+					h["node"].queue_free()
+				tire_jam_hazards.remove_at(hi)
+				tire_jam_triggered.emit(k, hp)
+		if k.is_falling:
+			continue
+		for m in mystery_boxes:
+			if not m["active"]:
+				continue
+			var mp: Vector3 = m["pos"]
+			var flat_dist := Vector2(k.global_position.x - mp.x, k.global_position.z - mp.z).length()
+			if flat_dist < 5.0 and absf(k.global_position.y - mp.y) < 3.6:
+				if k.held_power != GameConfig.PowerType.NONE:
+					if k.is_player:
+						mystery_blocked.emit(k)
+					break
+				m["active"] = false
+				m["respawn"] = 3.75 if frenzy_mode else 7.5
+				m["node"].visible = false
+				mystery_collected.emit(k, int(m["power"]))
+				break
+
+
+func _build_survival_ring() -> void:
+	_survival_ring = MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 99.0
+	tm.outer_radius = 101.0
+	_survival_ring.mesh = tm
+	_survival_ring.position = Vector3(0.0, 0.25, 0.0)
+	_survival_ring.visible = false
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("#ef4444")
+	mat.emission_enabled = true
+	mat.emission = Color("#ef4444")
+	mat.emission_energy_multiplier = 2.0
+	_survival_ring.material_override = mat
+	geometry_root.add_child(_survival_ring)

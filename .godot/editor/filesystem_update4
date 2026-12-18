@@ -1,0 +1,11 @@
+res://scripts/lobby_3d.gd
+res://scripts/arena_3d.gd
+res://scripts/hud_3d.gd
+res://scripts/kart_3d.gd
+res://tests/smoke_test.gd
+res://tests/ui_smoke_test.gd
+res://scripts/game_config.gd
+res://scripts/match_3d.gd
+res://scripts/gameplay_hud_skin.gd
+res://scripts/sound_3d.gd
+res://scripts/arena_visuals.gd
