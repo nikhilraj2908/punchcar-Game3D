@@ -49,6 +49,9 @@ var streak := 0
 var is_leader := false
 var hp := 100.0
 var max_hp := 100.0
+var power_dur_bonus := 0.0
+var boost_speed_bonus := 0.0
+var boost_dur_mult := 1.0
 var is_alive := true
 var is_falling := false
 
@@ -127,7 +130,7 @@ func _ready() -> void:
 	collision_mask = 3
 
 
-func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p_paint: int, p_wheel: int, p_glove: int, p_trail: int = 0, p_peer_id: int = 0, p_spd: int = -1, p_pnc: int = -1, p_trn: int = -1) -> void:
+func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p_paint: int, p_wheel: int, p_glove: int, p_trail: int = 0, p_peer_id: int = 0, p_spd: int = -1, p_pnc: int = -1, p_trn: int = -1, p_max_hp: float = -1.0, p_power_bonus: float = -1.0, p_boost_spd: float = -1.0, p_boost_dur: float = -1.0) -> void:
 	kart_name = p_name
 	is_player = p_is_player
 	roster_idx = p_roster
@@ -143,8 +146,11 @@ func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p
 	wheel_idx = p_wheel
 	glove_idx = p_glove
 	trail_idx = p_trail
-	hp = 100.0
-	max_hp = 100.0
+	max_hp = GameConfig.get_player_max_hp() if (p_max_hp < 0.0 and p_is_player) else (100.0 if p_max_hp < 0.0 else p_max_hp)
+	hp = max_hp
+	power_dur_bonus = GameConfig.get_player_power_duration(0.0) if (p_power_bonus < 0.0 and p_is_player) else (0.0 if p_power_bonus < 0.0 else p_power_bonus)
+	boost_speed_bonus = GameConfig.get_boost_speed_bonus() if (p_boost_spd < 0.0 and p_is_player) else (0.0 if p_boost_spd < 0.0 else p_boost_spd)
+	boost_dur_mult = GameConfig.get_boost_duration_mult() if (p_boost_dur < 0.0 and p_is_player) else (1.0 if p_boost_dur < 0.0 else p_boost_dur)
 	spawn_shield_timer = 2.8
 	build_visuals()
 
@@ -1369,7 +1375,7 @@ func _update_movement(delta: float) -> void:
 	var turn_upg := float(upg_turn)
 	var jam_mult := 0.35 if tyre_jam_timer > 0.0 else 1.0
 	var hover_mult := 1.22 if has_power(GameConfig.PowerType.PIT_HOVER) else 1.0
-	var boost_mult := 1.35 if boost_timer > 0.0 else 1.0
+	var boost_mult := (1.35 + boost_speed_bonus) if boost_timer > 0.0 else 1.0
 
 	var is_human := is_player or is_human_remote
 	var max_spd := (20.6 if is_human else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult
@@ -1647,7 +1653,7 @@ func use_power_3d() -> void:
 		return
 	var p := held_power
 	held_power = GameConfig.PowerType.NONE
-	var dur: float = GameConfig.POWERS.get(p, {}).get("duration", GameConfig.POWER_DURATION)
+	var dur: float = float(GameConfig.POWERS.get(p, {}).get("duration", GameConfig.POWER_DURATION)) + power_dur_bonus
 	buff_timers[p] = dur
 	active_power = p
 	power_timer = dur

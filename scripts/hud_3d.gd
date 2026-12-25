@@ -40,6 +40,7 @@ var _callout_lbl: Label
 var _callout_ttl := 0.0
 var _results_panel: Control
 var _results_text: Label
+var _rewards_lbl: Label
 var _again_btn: Button
 var _snd_btn: Button
 var _cam_btn: Button
@@ -92,6 +93,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			camera_cycle_requested.emit()
 		elif kc == KEY_M:
 			GameConfig.muted = not GameConfig.muted
+			GameConfig.save_progress()
 			if is_instance_valid(_snd_btn):
 				_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
 		elif kc == KEY_T:
@@ -279,13 +281,29 @@ func add_feed(msg: String) -> void:
 	ttl.start()
 
 
-func show_results(won: bool, rank: int, total: int, kos: int, names: Array[String], kills: Array[int]) -> void:
+func show_results(won: bool, rank: int, total: int, kos: int, names: Array[String], kills: Array[int], rewards: Dictionary = {}) -> void:
 	_results_panel.visible = true
 	if is_instance_valid(_again_btn):
 		var is_client := LanManager.is_online() and not LanManager.is_host()
 		_again_btn.disabled = is_client
 		_again_btn.text = "WAIT FOR HOST" if is_client else "PLAY AGAIN"
 	_results_text.text = "%s\nRank #%d / %d  •  KOs: %d" % ["VICTORY!" if won else "MATCH COMPLETE", rank, total, kos]
+	if is_instance_valid(_rewards_lbl):
+		var c_gain := int(rewards.get("coins_gained", 0))
+		var b_coins := int(rewards.get("bonus_coins", 0))
+		var x_gain := int(rewards.get("xp_gained", 0))
+		var lv_gain := int(rewards.get("levels_gained", 0))
+		var total_c := c_gain + b_coins
+		var reward_str := "+%d COINS  •  +%d XP" % [total_c, x_gain]
+		if lv_gain > 0:
+			var unlocks: Array = rewards.get("unlocks", [])
+			var unlock_str := "  (%s)" % ", ".join(unlocks) if not unlocks.is_empty() else ""
+			reward_str += "\nLEVEL UP! LV %d -> LV %d (+%d Bonus Coins)%s" % [int(rewards.get("old_level", GameConfig.player_level - lv_gain)), int(rewards.get("new_level", GameConfig.player_level)), b_coins, unlock_str]
+			_rewards_lbl.add_theme_color_override("font_color", Color("#facc15"))
+		else:
+			reward_str += "\nLV %d  •  %d / %d XP" % [GameConfig.player_level, GameConfig.player_xp, GameConfig.player_xp_max]
+			_rewards_lbl.add_theme_color_override("font_color", Color("#34d399"))
+		_rewards_lbl.text = reward_str
 	var indices: Array[int] = []
 	for i in names.size():
 		indices.append(i)
@@ -404,6 +422,7 @@ func _build_ui() -> void:
 	_snd_btn.offset_bottom = 54
 	_snd_btn.pressed.connect(func():
 		GameConfig.muted = not GameConfig.muted
+		GameConfig.save_progress()
 		_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
 	)
 	add_child(_snd_btn)
@@ -569,13 +588,29 @@ func _build_ui() -> void:
 	_results_text.anchor_bottom = 0.5
 	_results_text.offset_left = -280
 	_results_text.offset_right = 280
-	_results_text.offset_top = -252
-	_results_text.offset_bottom = -158
+	_results_text.offset_top = -260
+	_results_text.offset_bottom = -184
 	_results_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	SKIN.label_style(_results_text)
-	_results_text.add_theme_font_size_override("font_size", 32)
+	_results_text.add_theme_font_size_override("font_size", 30)
 	_results_text.add_theme_color_override("font_color", SKIN.CYAN)
 	_results_panel.add_child(_results_text)
+
+	_rewards_lbl = Label.new()
+	_rewards_lbl.anchor_left = 0.5
+	_rewards_lbl.anchor_right = 0.5
+	_rewards_lbl.anchor_top = 0.5
+	_rewards_lbl.anchor_bottom = 0.5
+	_rewards_lbl.offset_left = -280
+	_rewards_lbl.offset_right = 280
+	_rewards_lbl.offset_top = -180
+	_rewards_lbl.offset_bottom = -126
+	_rewards_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_rewards_lbl, false)
+	_rewards_lbl.add_theme_font_size_override("font_size", 16)
+	_rewards_lbl.add_theme_color_override("font_color", Color("#34d399"))
+	_results_panel.add_child(_rewards_lbl)
+
 	_standings_lbl = Label.new()
 	_standings_lbl.anchor_left = 0.5
 	_standings_lbl.anchor_right = 0.5
@@ -583,8 +618,8 @@ func _build_ui() -> void:
 	_standings_lbl.anchor_bottom = 0.5
 	_standings_lbl.offset_left = -220
 	_standings_lbl.offset_right = 220
-	_standings_lbl.offset_top = -135
-	_standings_lbl.offset_bottom = 90
+	_standings_lbl.offset_top = -120
+	_standings_lbl.offset_bottom = 100
 	_standings_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	SKIN.label_style(_standings_lbl, false)
 	_standings_lbl.add_theme_font_size_override("font_size", 19)

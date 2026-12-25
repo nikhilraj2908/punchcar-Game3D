@@ -18,9 +18,11 @@ enum PowerType {
 	MACHINE_GUN,
 }
 
+const SAVE_PATH := "user://save.cfg"
 const POWER_DURATION := 5.0
 const UPGRADE_POOL := 6
 const UPGRADE_MAX := 5
+const UPGRADE_TOTAL_CAP := 15
 
 const MODES := [
 	{"id": GameMode.BLITZ_3MIN, "title": "3-Min Blitz", "desc": "180s • Unlimited revives • Most KOs wins", "duration": 180.0, "target_kills": 999},
@@ -86,6 +88,8 @@ const PAINTS := [
 	},
 	{"name": "Brute Gold", "primary": Color("#ffb51a"), "secondary": Color("#734105"), "stripe": Color("#fff2ae"), "visor": Color("#ffc331"), "glow": Color("#ffc331")},
 	{"name": "Iron Titan", "primary": Color("#717f98"), "secondary": Color("#27334c"), "stripe": Color("#efa322"), "visor": Color("#fbbf24"), "glow": Color("#fbbf24")},
+	{"name": "Chrome Phantom", "primary": Color("#1f2937"), "secondary": Color("#cbd5e1"), "stripe": Color("#38bdf8"), "visor": Color("#7dd3fc"), "glow": Color("#38bdf8")},
+	{"name": "Gold Horizon", "primary": Color("#991b1b"), "secondary": Color("#fbbf24"), "stripe": Color("#fef08a"), "visor": Color("#fde047"), "glow": Color("#fb923c")},
 ]
 
 const FLEET := [
@@ -168,6 +172,63 @@ const ARENAS := [
 
 var loading_target: String = "res://scenes/Lobby3D.tscn"
 
+const PAINT_UNLOCK_RULES := {
+	3: {"cost": 90, "req_level": 13},
+	5: {"cost": 110, "req_level": 14},
+	8: {"cost": 180, "req_level": 15},
+	9: {"cost": 240, "req_level": 17},
+}
+
+const GLOVE_UNLOCK_RULES := {
+	1: {"cost": 140, "req_level": 13},
+	2: {"cost": 190, "req_level": 14},
+}
+
+const PERK_DEFS := {
+	"armor": {
+		"title": "Reinforced Bumper",
+		"summary": "Raises Max HP each match",
+		"tier_labels": ["100 HP", "115 HP", "130 HP", "150 HP"],
+		"costs": [140, 240, 360],
+		"req_levels": [12, 14, 16],
+		"color": Color("#22c55e"),
+	},
+	"power": {
+		"title": "Overclock Core",
+		"summary": "Extends tactical power duration",
+		"tier_labels": ["5.0s", "6.0s", "7.0s"],
+		"costs": [160, 280],
+		"req_levels": [12, 14],
+		"color": Color("#38bdf8"),
+	},
+	"nitro": {
+		"title": "Turbo Nitro",
+		"summary": "Stronger speed boost & pad duration",
+		"tier_labels": ["Base", "+15% Boost", "+30% Boost"],
+		"costs": [150, 270],
+		"req_levels": [12, 15],
+		"color": Color("#fb923c"),
+	},
+	"tuning": {
+		"title": "Extra Tuning Slot",
+		"summary": "+1 permanent Garage Tuning Point",
+		"tier_labels": ["+0 Pts", "+1 Pt", "+2 Pts", "+3 Pts"],
+		"costs": [120, 200, 300],
+		"req_levels": [12, 13, 14],
+		"color": Color("#facc15"),
+	},
+	"bounty": {
+		"title": "Trophy Bounty",
+		"summary": "Boosts post-match Coins & XP earned",
+		"tier_labels": ["1.0x", "1.25x", "1.50x"],
+		"costs": [180, 320],
+		"req_levels": [12, 15],
+		"color": Color("#c084fc"),
+	},
+}
+
+const PERK_ORDER := ["armor", "power", "nitro", "tuning", "bounty"]
+
 var mode_index: int = 0
 var arena_index: int = 0
 var fleet_index: int = 0
@@ -182,6 +243,10 @@ var player_xp: int = 1240
 var player_xp_max: int = 2000
 var coins: int = 230
 var daily_claimed: bool = false
+var last_daily_date: String = ""
+var total_matches: int = 0
+var total_wins: int = 0
+var total_kos: int = 0
 
 var body_index: int = 1
 var paint_index: int = 1
@@ -192,6 +257,47 @@ var trail_index: int = 0
 var upg_speed: int = 2
 var upg_punch: int = 2
 var upg_turn: int = 2
+
+var perk_armor: int = 0
+var perk_power: int = 0
+var perk_nitro: int = 0
+var shop_tuning_bonus: int = 0
+var perk_bounty: int = 0
+var purchased_paints: Array[int] = []
+var purchased_gloves: Array[int] = []
+
+
+func _ready() -> void:
+	load_progress()
+
+
+func _is_automated_test() -> bool:
+	for arg in OS.get_cmdline_args():
+		if "tests/" in arg or "SmokeTest" in arg or "VisualTest" in arg:
+			return true
+	return false
+
+
+func get_rank_title(lvl: int = -1) -> String:
+	var lv := player_level if lvl < 0 else lvl
+	if lv >= 20:
+		return "APEX CHAMPION"
+	if lv >= 15:
+		return "TURBO WARLORD"
+	if lv >= 10:
+		return "CYBER KNIGHT"
+	if lv >= 5:
+		return "ARENA STRIKER"
+	return "ROOKIE BRAWLER"
+
+
+func get_level_tuning_bonus() -> int:
+	return maxi(0, player_level - 12)
+
+
+func get_upgrade_pool() -> int:
+	var base := mini(6, 2 + int(floor(float(player_level) / 3.0))) if player_level < 12 else (6 + get_level_tuning_bonus())
+	return clampi(base + shop_tuning_bonus, 3, UPGRADE_TOTAL_CAP)
 
 
 func get_power_color(p_type: int) -> Color:
@@ -217,7 +323,7 @@ func get_used_upgrade_points() -> int:
 
 
 func get_remaining_upgrade_points() -> int:
-	return maxi(0, UPGRADE_POOL - get_used_upgrade_points())
+	return maxi(0, get_upgrade_pool() - get_used_upgrade_points())
 
 
 func adjust_upgrade(stat: String, delta: int) -> bool:
@@ -243,14 +349,370 @@ func adjust_upgrade(stat: String, delta: int) -> bool:
 			upg_punch = nxt
 		"turn":
 			upg_turn = nxt
+	save_progress()
 	return true
+
+
+func is_paint_unlocked(idx: int) -> bool:
+	if not PAINT_UNLOCK_RULES.has(idx):
+		return true
+	var req := int(PAINT_UNLOCK_RULES[idx]["req_level"])
+	return player_level >= req or purchased_paints.has(idx)
+
+
+func is_glove_unlocked(idx: int) -> bool:
+	if not GLOVE_UNLOCK_RULES.has(idx):
+		return true
+	var req := int(GLOVE_UNLOCK_RULES[idx]["req_level"])
+	return player_level >= req or purchased_gloves.has(idx)
+
+
+func get_paint_unlock_info(idx: int) -> Dictionary:
+	return PAINT_UNLOCK_RULES.get(idx, {})
+
+
+func get_glove_unlock_info(idx: int) -> Dictionary:
+	return GLOVE_UNLOCK_RULES.get(idx, {})
+
+
+func buy_paint(idx: int) -> String:
+	if idx < 0 or idx >= PAINTS.size():
+		return "Invalid paint."
+	if is_paint_unlocked(idx):
+		paint_index = idx
+		save_progress()
+		return ""
+	var rule: Dictionary = PAINT_UNLOCK_RULES.get(idx, {})
+	var cost := int(rule.get("cost", 0))
+	if coins < cost:
+		return "Need %d Coins (you have %d)." % [cost, coins]
+	coins -= cost
+	if not purchased_paints.has(idx):
+		purchased_paints.append(idx)
+	paint_index = idx
+	save_progress()
+	return ""
+
+
+func buy_glove(idx: int) -> String:
+	if idx < 0 or idx >= GLOVES.size():
+		return "Invalid glove."
+	if is_glove_unlocked(idx):
+		glove_index = idx
+		save_progress()
+		return ""
+	var rule: Dictionary = GLOVE_UNLOCK_RULES.get(idx, {})
+	var cost := int(rule.get("cost", 0))
+	if coins < cost:
+		return "Need %d Coins (you have %d)." % [cost, coins]
+	coins -= cost
+	if not purchased_gloves.has(idx):
+		purchased_gloves.append(idx)
+	glove_index = idx
+	save_progress()
+	return ""
+
+
+func get_perk_tier(perk_id: String) -> int:
+	match perk_id:
+		"armor":
+			return perk_armor
+		"power":
+			return perk_power
+		"nitro":
+			return perk_nitro
+		"tuning":
+			return shop_tuning_bonus
+		"bounty":
+			return perk_bounty
+	return 0
+
+
+func buy_perk(perk_id: String) -> String:
+	if not PERK_DEFS.has(perk_id):
+		return "Unknown upgrade."
+	var def: Dictionary = PERK_DEFS[perk_id]
+	var costs: Array = def["costs"]
+	var reqs: Array = def["req_levels"]
+	var cur := get_perk_tier(perk_id)
+	if cur >= costs.size():
+		return "Already at max tier!"
+	var req_lvl := int(reqs[cur])
+	if player_level < req_lvl:
+		return "Requires Level %d." % req_lvl
+	var cost := int(costs[cur])
+	if coins < cost:
+		return "Need %d Coins (you have %d)." % [cost, coins]
+	coins -= cost
+	match perk_id:
+		"armor":
+			perk_armor += 1
+		"power":
+			perk_power += 1
+		"nitro":
+			perk_nitro += 1
+		"tuning":
+			shop_tuning_bonus += 1
+		"bounty":
+			perk_bounty += 1
+	save_progress()
+	return ""
+
+
+func get_player_max_hp() -> float:
+	var table := [100.0, 115.0, 130.0, 150.0]
+	return float(table[clampi(perk_armor, 0, table.size() - 1)])
+
+
+func get_player_power_duration(base_dur: float = POWER_DURATION) -> float:
+	var table := [0.0, 1.0, 2.0]
+	return base_dur + float(table[clampi(perk_power, 0, table.size() - 1)])
+
+
+func get_boost_duration_mult() -> float:
+	var table := [1.0, 1.25, 1.5]
+	return float(table[clampi(perk_nitro, 0, table.size() - 1)])
+
+
+func get_boost_speed_bonus() -> float:
+	var table := [0.0, 0.08, 0.16]
+	return float(table[clampi(perk_nitro, 0, table.size() - 1)])
+
+
+func get_reward_mult() -> float:
+	var table := [1.0, 1.25, 1.5]
+	return float(table[clampi(perk_bounty, 0, table.size() - 1)])
 
 
 func select_fleet(idx: int) -> void:
 	fleet_index = clampi(idx, 0, FLEET.size() - 1)
 	var preset: Dictionary = FLEET[fleet_index]
 	body_index = preset["body"]
-	paint_index = preset["paint"]
+	if is_paint_unlocked(int(preset["paint"])):
+		paint_index = preset["paint"]
 	wheel_index = preset["wheel"]
-	glove_index = preset["glove"]
+	if is_glove_unlocked(int(preset["glove"])):
+		glove_index = preset["glove"]
 	trail_index = preset["trail"]
+	save_progress()
+
+
+func claim_daily_reward() -> int:
+	var today := Time.get_date_string_from_system()
+	if daily_claimed and last_daily_date == today:
+		return 0
+	daily_claimed = true
+	last_daily_date = today
+	coins += 100
+	save_progress()
+	return 100
+
+
+func award_match_rewards(rank: int, total: int, kos: int) -> Dictionary:
+	var old_level := player_level
+	var old_pool := get_upgrade_pool()
+	var rank_coins := 40 if rank == 1 else (30 if rank == 2 else (25 if rank == 3 else 20))
+	var rank_xp := 220 if rank == 1 else (160 if rank == 2 else (130 if rank == 3 else 100))
+	var mult := get_reward_mult()
+	var earned_coins := int(round(float(rank_coins + kos * 15) * mult))
+	var earned_xp := int(round(float(rank_xp + kos * 45) * mult))
+	coins += earned_coins
+	player_xp += earned_xp
+	total_matches += 1
+	total_kos += kos
+	if rank == 1:
+		total_wins += 1
+
+	var levels_gained := 0
+	var levelup_bonus_coins := 0
+	var unlocks: Array[String] = []
+	while player_xp >= player_xp_max:
+		player_xp -= player_xp_max
+		player_level += 1
+		player_xp_max += 250
+		levels_gained += 1
+		levelup_bonus_coins += 50
+		coins += 50
+		for pi in PAINT_UNLOCK_RULES.keys():
+			if int(PAINT_UNLOCK_RULES[pi]["req_level"]) == player_level:
+				unlocks.append("%s Paint" % String(PAINTS[int(pi)]["name"]))
+		for gi in GLOVE_UNLOCK_RULES.keys():
+			if int(GLOVE_UNLOCK_RULES[gi]["req_level"]) == player_level:
+				unlocks.append("%s Glove" % String(GLOVES[int(gi)]["name"]))
+	var pool_gain := get_upgrade_pool() - old_pool
+	if pool_gain > 0:
+		unlocks.append("+%d Tuning Pt%s" % [pool_gain, "s" if pool_gain > 1 else ""])
+
+	save_progress()
+	return {
+		"rank": rank,
+		"total": total,
+		"coins_gained": earned_coins,
+		"bonus_coins": levelup_bonus_coins,
+		"xp_gained": earned_xp,
+		"old_level": old_level,
+		"new_level": player_level,
+		"levels_gained": levels_gained,
+		"unlocks": unlocks,
+	}
+
+
+func _sanitize_loadout_and_upgrades() -> void:
+	fleet_index = clampi(fleet_index, 0, FLEET.size() - 1)
+	body_index = clampi(body_index, 0, CHASSIS.size() - 1)
+	paint_index = clampi(paint_index, 0, PAINTS.size() - 1)
+	if not is_paint_unlocked(paint_index):
+		paint_index = 1
+	wheel_index = clampi(wheel_index, 0, WHEELS.size() - 1)
+	glove_index = clampi(glove_index, 0, GLOVES.size() - 1)
+	if not is_glove_unlocked(glove_index):
+		glove_index = 0
+	trail_index = clampi(trail_index, 0, TRAILS.size() - 1)
+	mode_index = clampi(mode_index, 0, MODES.size() - 1)
+	arena_index = clampi(arena_index, 0, ARENAS.size() - 1)
+	camera_style = clampi(camera_style, 0, 2)
+	upg_speed = clampi(upg_speed, 0, UPGRADE_MAX)
+	upg_punch = clampi(upg_punch, 0, UPGRADE_MAX)
+	upg_turn = clampi(upg_turn, 0, UPGRADE_MAX)
+	var pool := get_upgrade_pool()
+	while get_used_upgrade_points() > pool:
+		if upg_turn >= upg_speed and upg_turn >= upg_punch and upg_turn > 0:
+			upg_turn -= 1
+		elif upg_punch >= upg_speed and upg_punch > 0:
+			upg_punch -= 1
+		elif upg_speed > 0:
+			upg_speed -= 1
+		else:
+			break
+
+
+func save_progress() -> void:
+	if _is_automated_test():
+		return
+	var cfg := ConfigFile.new()
+	cfg.set_value("profile", "player_name", player_name)
+	cfg.set_value("profile", "player_level", player_level)
+	cfg.set_value("profile", "player_xp", player_xp)
+	cfg.set_value("profile", "player_xp_max", player_xp_max)
+	cfg.set_value("profile", "coins", coins)
+	cfg.set_value("profile", "last_daily_date", last_daily_date)
+	cfg.set_value("profile", "total_matches", total_matches)
+	cfg.set_value("profile", "total_wins", total_wins)
+	cfg.set_value("profile", "total_kos", total_kos)
+
+	cfg.set_value("loadout", "fleet_index", fleet_index)
+	cfg.set_value("loadout", "body_index", body_index)
+	cfg.set_value("loadout", "paint_index", paint_index)
+	cfg.set_value("loadout", "wheel_index", wheel_index)
+	cfg.set_value("loadout", "glove_index", glove_index)
+	cfg.set_value("loadout", "trail_index", trail_index)
+
+	cfg.set_value("upgrades", "upg_speed", upg_speed)
+	cfg.set_value("upgrades", "upg_punch", upg_punch)
+	cfg.set_value("upgrades", "upg_turn", upg_turn)
+
+	cfg.set_value("shop", "perk_armor", perk_armor)
+	cfg.set_value("shop", "perk_power", perk_power)
+	cfg.set_value("shop", "perk_nitro", perk_nitro)
+	cfg.set_value("shop", "shop_tuning_bonus", shop_tuning_bonus)
+	cfg.set_value("shop", "perk_bounty", perk_bounty)
+	cfg.set_value("shop", "purchased_paints", purchased_paints)
+	cfg.set_value("shop", "purchased_gloves", purchased_gloves)
+
+	cfg.set_value("settings", "mode_index", mode_index)
+	cfg.set_value("settings", "arena_index", arena_index)
+	cfg.set_value("settings", "bot_count", bot_count)
+	cfg.set_value("settings", "camera_style", camera_style)
+	cfg.set_value("settings", "auto_accelerate", auto_accelerate)
+	cfg.set_value("settings", "muted", muted)
+	cfg.save(SAVE_PATH)
+
+
+func load_progress() -> void:
+	if _is_automated_test():
+		return
+	var cfg := ConfigFile.new()
+	if cfg.load(SAVE_PATH) != OK:
+		return
+	player_name = String(cfg.get_value("profile", "player_name", player_name))
+	if player_name.strip_edges().is_empty():
+		player_name = "DavidDrift"
+	player_level = maxi(1, int(cfg.get_value("profile", "player_level", player_level)))
+	player_xp = maxi(0, int(cfg.get_value("profile", "player_xp", player_xp)))
+	player_xp_max = maxi(250, int(cfg.get_value("profile", "player_xp_max", player_xp_max)))
+	coins = maxi(0, int(cfg.get_value("profile", "coins", coins)))
+	last_daily_date = String(cfg.get_value("profile", "last_daily_date", ""))
+	daily_claimed = (last_daily_date == Time.get_date_string_from_system()) and not last_daily_date.is_empty()
+	total_matches = maxi(0, int(cfg.get_value("profile", "total_matches", 0)))
+	total_wins = maxi(0, int(cfg.get_value("profile", "total_wins", 0)))
+	total_kos = maxi(0, int(cfg.get_value("profile", "total_kos", 0)))
+
+	fleet_index = int(cfg.get_value("loadout", "fleet_index", fleet_index))
+	body_index = int(cfg.get_value("loadout", "body_index", body_index))
+	paint_index = int(cfg.get_value("loadout", "paint_index", paint_index))
+	wheel_index = int(cfg.get_value("loadout", "wheel_index", wheel_index))
+	glove_index = int(cfg.get_value("loadout", "glove_index", glove_index))
+	trail_index = int(cfg.get_value("loadout", "trail_index", trail_index))
+
+	upg_speed = int(cfg.get_value("upgrades", "upg_speed", upg_speed))
+	upg_punch = int(cfg.get_value("upgrades", "upg_punch", upg_punch))
+	upg_turn = int(cfg.get_value("upgrades", "upg_turn", upg_turn))
+
+	perk_armor = clampi(int(cfg.get_value("shop", "perk_armor", 0)), 0, 3)
+	perk_power = clampi(int(cfg.get_value("shop", "perk_power", 0)), 0, 2)
+	perk_nitro = clampi(int(cfg.get_value("shop", "perk_nitro", 0)), 0, 2)
+	shop_tuning_bonus = clampi(int(cfg.get_value("shop", "shop_tuning_bonus", 0)), 0, 3)
+	perk_bounty = clampi(int(cfg.get_value("shop", "perk_bounty", 0)), 0, 2)
+
+	purchased_paints.clear()
+	var saved_paints = cfg.get_value("shop", "purchased_paints", [])
+	if saved_paints is Array:
+		for p in saved_paints:
+			purchased_paints.append(int(p))
+	purchased_gloves.clear()
+	var saved_gloves = cfg.get_value("shop", "purchased_gloves", [])
+	if saved_gloves is Array:
+		for g in saved_gloves:
+			purchased_gloves.append(int(g))
+
+	mode_index = int(cfg.get_value("settings", "mode_index", mode_index))
+	arena_index = int(cfg.get_value("settings", "arena_index", arena_index))
+	bot_count = int(cfg.get_value("settings", "bot_count", bot_count))
+	camera_style = int(cfg.get_value("settings", "camera_style", camera_style))
+	auto_accelerate = bool(cfg.get_value("settings", "auto_accelerate", auto_accelerate))
+	muted = bool(cfg.get_value("settings", "muted", muted))
+	_sanitize_loadout_and_upgrades()
+
+
+func reset_progress(fresh_level_1: bool = false) -> void:
+	purchased_paints.clear()
+	purchased_gloves.clear()
+	perk_armor = 0
+	perk_power = 0
+	perk_nitro = 0
+	shop_tuning_bonus = 0
+	perk_bounty = 0
+	total_matches = 0
+	total_wins = 0
+	total_kos = 0
+	daily_claimed = false
+	last_daily_date = ""
+	if fresh_level_1:
+		player_level = 1
+		player_xp = 0
+		player_xp_max = 500
+		coins = 50
+		upg_speed = 1
+		upg_punch = 1
+		upg_turn = 1
+	else:
+		player_level = 12
+		player_xp = 1240
+		player_xp_max = 2000
+		coins = 230
+		upg_speed = 2
+		upg_punch = 2
+		upg_turn = 2
+	select_fleet(0)
+	_sanitize_loadout_and_upgrades()
+	save_progress()
