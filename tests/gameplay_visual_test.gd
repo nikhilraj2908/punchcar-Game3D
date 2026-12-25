@@ -24,7 +24,7 @@ func _ready() -> void:
 		check(stage != null and stage.has_node(stage_name), "theme %d real 3D scenery: %s" % [i,stage_name])
 		check(stage != null and stage.get_node_or_null("ArmoredWallPanels") is MultiMeshInstance3D, "theme %d batched armor geometry" % i)
 		var floor_mesh := arena.geometry_root.get_node_or_null("TexturedArenaFloor") as MeshInstance3D
-		var mat := floor_mesh.material_override as ShaderMaterial if floor_mesh else null
+		var mat: ShaderMaterial = floor_mesh.material_override as ShaderMaterial if floor_mesh else null
 		check(mat != null and mat.shader == ART.FLOOR_SHADER and mat.get_shader_parameter("surface_texture") == ART.SURFACES[i], "theme %d loads its own real floor texture" % i)
 		var pit_count := 0
 		for pit in arena.pits:

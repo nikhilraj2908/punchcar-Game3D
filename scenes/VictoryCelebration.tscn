@@ -1,0 +1,19 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://scripts/victory_celebration.gd" id="1_celeb"]
+[ext_resource type="Script" path="res://scripts/victory_camera.gd" id="2_cam"]
+[ext_resource type="Script" path="res://scripts/victory_effects.gd" id="3_fx"]
+[ext_resource type="Script" path="res://scripts/victory_ui.gd" id="4_ui"]
+
+[node name="VictoryCelebration" type="Node3D"]
+script = ExtResource("1_celeb")
+
+[node name="VictoryCamera" type="Camera3D" parent="."]
+fov = 42.0
+script = ExtResource("2_cam")
+
+[node name="VictoryEffects" type="Node3D" parent="."]
+script = ExtResource("3_fx")
+
+[node name="VictoryUI" type="CanvasLayer" parent="."]
+script = ExtResource("4_ui")

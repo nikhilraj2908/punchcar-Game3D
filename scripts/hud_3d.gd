@@ -7,7 +7,10 @@ const SKIN := preload("res://scripts/gameplay_hud_skin.gd")
 signal exit_requested
 signal replay_requested
 signal camera_cycle_requested
+@warning_ignore("unused_signal")
 signal use_power_requested
+signal spectate_prev_requested
+signal spectate_next_requested
 
 var player: Kart3D = null
 var arena: Arena3D = null
@@ -52,6 +55,16 @@ var _hit_flash_color := Color("#facc15")
 var _hit_outgoing := true
 var _hit_is_mega := false
 var _test_power_cursor := -1
+var _vis_gen := 0
+var _is_spectating := false
+var _is_respawning := false
+var _spectate_target: Kart3D = null
+var _spectator_bar: Panel
+var _spec_title_lbl: Label
+var _spec_target_lbl: Label
+var _spec_prev_btn: Button
+var _spec_next_btn: Button
+var _spec_exit_btn: Button
 
 
 func _ready() -> void:
@@ -68,9 +81,18 @@ func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
 	punch_held = false
 	_joy_touch_id = -1
 	_joy_knob = _joy_center
+	_is_spectating = false
+	_is_respawning = false
+	_spectate_target = null
+	if is_instance_valid(_spectator_bar):
+		_spectator_bar.visible = false
+	if is_instance_valid(_controls_layer):
+		_controls_layer.visible = true
+		_controls_layer.modulate.a = 1.0
 	if is_instance_valid(_radar):
 		_radar.arena = p_arena
 		_radar.player = p_player
+		_radar.spectate_target = null
 
 
 func _reposition_controls() -> void:
@@ -98,6 +120,11 @@ func _unhandled_input(event: InputEvent) -> void:
 				_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
 		elif kc == KEY_T:
 			_test_next_power()
+		elif _is_spectating and not (is_instance_valid(_results_panel) and _results_panel.visible):
+			if kc == KEY_LEFT or kc == KEY_A or kc == KEY_Q:
+				spectate_prev_requested.emit()
+			elif kc == KEY_RIGHT or kc == KEY_D or kc == KEY_E:
+				spectate_next_requested.emit()
 
 
 func _test_next_power() -> void:
@@ -124,7 +151,7 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_radar):
 		_radar.queue_redraw()
 
-	if is_instance_valid(player):
+	if is_instance_valid(player) and player.is_alive and not player.is_falling:
 		if steer_vector.length_squared() > 0.01:
 			player.steer_input = steer_vector
 		else:
@@ -185,6 +212,32 @@ func _process(delta: float) -> void:
 		else:
 			_debuff_lbl.visible = true
 			_debuff_lbl.text = "   •   ".join(status_parts)
+	elif _is_spectating:
+		_power_bar.visible = false
+		_debuff_lbl.visible = false
+		if is_instance_valid(_spectate_target):
+			var spd_s := int(absf(_spectate_target.speed) * 3.1)
+			_speed_lbl.text = "%d KM/H" % spd_s
+			_health_bar.value = clampf(_spectate_target.hp / maxf(1.0, _spectate_target.max_hp), 0.0, 1.0) * 100.0
+			_health_lbl.text = "HP  %d%%" % int(_health_bar.value)
+			var hp_fill_s := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
+			hp_fill_s.bg_color = Color("#16a5b2") if _health_bar.value > 35 else Color("#e3494c")
+			_bridge_lbl.text = "CAM: " + _spectate_target.kart_name.to_upper()
+			_bridge_lbl.add_theme_color_override("font_color", Color("#22d3ee"))
+		else:
+			_speed_lbl.text = "LIVE"
+			_health_bar.value = 0.0
+			_health_lbl.text = "SPECTATING"
+			_bridge_lbl.text = "ARENA CAMERA"
+			_bridge_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
+	elif _is_respawning:
+		_power_bar.visible = false
+		_debuff_lbl.visible = false
+		_speed_lbl.text = "OUT"
+		_health_bar.value = 0.0
+		_health_lbl.text = "RESPAWNING..."
+		_bridge_lbl.text = "RETURNING TO GATE"
+		_bridge_lbl.add_theme_color_override("font_color", Color("#fb923c"))
 
 	if is_instance_valid(_controls_layer):
 		_controls_layer.queue_redraw()
@@ -195,7 +248,7 @@ func _process(delta: float) -> void:
 
 
 func update_match_hud(time_val: float, alive: int, kos: int, frenzy: bool = false, total_karts: int = -1) -> void:
-	var mins := int(time_val) / 60
+	var mins := int(floorf(time_val / 60.0))
 	var secs := int(time_val) % 60
 	_timer_lbl.text = "%02d:%02d" % [mins, secs]
 	_timer_lbl.add_theme_color_override("font_color", Color("#fb923c") if frenzy else Color("#facc15"))
@@ -227,6 +280,95 @@ func update_leaderboard(names: Array[String], kills: Array[int], paints: Array[i
 
 func show_countdown(txt: String) -> void:
 	show_callout(txt, Color("#facc15") if txt != "FIGHT!" else Color("#34d399"), 0.85, 56)
+
+
+func set_gameplay_visible(vis: bool, fade_dur: float = 0.35) -> void:
+	_vis_gen += 1
+	var my_gen := _vis_gen
+	if not vis:
+		_is_spectating = false
+		_is_respawning = false
+		_spectate_target = null
+		steer_vector = Vector2.ZERO
+		reverse_held = false
+		punch_held = false
+		_joy_touch_id = -1
+		if is_instance_valid(_controls_layer):
+			_controls_layer.visible = false
+		if is_instance_valid(_spectator_bar):
+			_spectator_bar.visible = false
+		if is_instance_valid(_player_marker):
+			_player_marker.visible = false
+		if is_instance_valid(_callout_lbl):
+			_callout_lbl.visible = false
+		_callout_ttl = 0.0
+	for child in get_children():
+		if child == _results_panel or child == _spectator_bar:
+			continue
+		if child is CanvasItem:
+			var ci := child as CanvasItem
+			if vis:
+				if ci != _power_bar and ci != _debuff_lbl and ci != _callout_lbl:
+					ci.visible = true
+				ci.modulate.a = 1.0
+			else:
+				if ci == _controls_layer or ci == _player_marker or ci == _callout_lbl:
+					continue
+				if fade_dur > 0.01 and ci.visible:
+					var ci_id := ci.get_instance_id()
+					var tw := create_tween()
+					tw.tween_property(ci, "modulate:a", 0.0, fade_dur)
+					tw.tween_callback(func():
+						if _vis_gen == my_gen and is_instance_id_valid(ci_id):
+							var obj := instance_from_id(ci_id) as CanvasItem
+							if is_instance_valid(obj):
+								obj.visible = false
+					)
+				else:
+					ci.visible = false
+					ci.modulate.a = 0.0
+
+
+func set_spectator_state(spectating: bool, respawning: bool, target: Kart3D, rank: int, alive_cnt: int, total_cnt: int) -> void:
+	_is_spectating = spectating
+	_is_respawning = respawning and not spectating
+	_spectate_target = target
+	if is_instance_valid(_radar):
+		_radar.spectate_target = target if (spectating or respawning) else null
+	if spectating:
+		steer_vector = Vector2.ZERO
+		reverse_held = false
+		punch_held = false
+		_joy_touch_id = -1
+		if is_instance_valid(_controls_layer):
+			_controls_layer.visible = false
+		if is_instance_valid(_spectator_bar):
+			_spectator_bar.visible = true
+			var safe_rank := maxi(2, rank)
+			var safe_total := maxi(safe_rank, total_cnt)
+			_spec_title_lbl.text = "YOU ARE OUT (#%d / %d)  •  %d ALIVE  •  SPECTATING" % [safe_rank, safe_total, alive_cnt]
+			if is_instance_valid(target):
+				_spec_target_lbl.text = "FOLLOWING: %s   •   %d KOs" % [target.kart_name.to_upper(), target.kills]
+			else:
+				_spec_target_lbl.text = "SWITCHING TO LIVE BATTLE..."
+			var can_cycle := alive_cnt > 1
+			_spec_prev_btn.disabled = not can_cycle
+			_spec_next_btn.disabled = not can_cycle
+	elif respawning:
+		steer_vector = Vector2.ZERO
+		reverse_held = false
+		punch_held = false
+		_joy_touch_id = -1
+		if is_instance_valid(_spectator_bar):
+			_spectator_bar.visible = false
+		if is_instance_valid(_controls_layer):
+			_controls_layer.visible = true
+			_controls_layer.modulate.a = 0.35
+	else:
+		if is_instance_valid(_spectator_bar):
+			_spectator_bar.visible = false
+		if is_instance_valid(_controls_layer) and _controls_layer.visible:
+			_controls_layer.modulate.a = 1.0
 
 
 func show_callout(txt: String, col: Color = Color("#facc15"), dur: float = 1.6, font_sz: int = 30) -> void:
@@ -269,16 +411,9 @@ func add_feed(msg: String) -> void:
 	_feed_vbox.add_child(l)
 	if _feed_vbox.get_child_count() > 3:
 		_feed_vbox.get_child(0).queue_free()
-	var ttl := Timer.new()
-	ttl.one_shot = true
-	ttl.wait_time = 4.0
-	add_child(ttl)
-	ttl.timeout.connect(func():
-		if is_instance_valid(l):
-			l.queue_free()
-		ttl.queue_free()
-	)
-	ttl.start()
+	var tw := l.create_tween()
+	tw.tween_interval(4.0)
+	tw.tween_callback(l.queue_free)
 
 
 func show_results(won: bool, rank: int, total: int, kos: int, names: Array[String], kills: Array[int], rewards: Dictionary = {}) -> void:
@@ -310,7 +445,7 @@ func show_results(won: bool, rank: int, total: int, kos: int, names: Array[Strin
 	indices.sort_custom(func(a: int, b: int) -> bool: return kills[a] > kills[b] if kills[a] != kills[b] else a < b)
 	var lines: Array[String] = ["KO LEADERBOARD"]
 	for i in mini(6, indices.size()):
-		var idx := indices[i]
+		var idx: int = indices[i]
 		lines.append("%02d    %-18s   %d KOs" % [i + 1, names[idx], kills[idx]])
 	_standings_lbl.text = "\n".join(lines)
 
@@ -562,6 +697,65 @@ func _build_ui() -> void:
 	for b in [cam_btn, _snd_btn, exit_btn]:
 		_style_button(b)
 
+	# Spectator Controls Bar (shown only when eliminated while match continues)
+	_spectator_bar = Panel.new()
+	_spectator_bar.name = "SpectatorBar"
+	_spectator_bar.anchor_left = 0.5
+	_spectator_bar.anchor_right = 0.5
+	_spectator_bar.anchor_top = 1.0
+	_spectator_bar.anchor_bottom = 1.0
+	_spectator_bar.offset_left = -260
+	_spectator_bar.offset_right = 260
+	_spectator_bar.offset_top = -212
+	_spectator_bar.offset_bottom = -124
+	_spectator_bar.add_theme_stylebox_override("panel", SKIN.panel(true))
+	_spectator_bar.visible = false
+	add_child(_spectator_bar)
+
+	_spec_title_lbl = Label.new()
+	_spec_title_lbl.text = "YOU ARE OUT • SPECTATING"
+	_spec_title_lbl.position = Vector2(12, 5)
+	_spec_title_lbl.size = Vector2(496, 20)
+	_spec_title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_spec_title_lbl)
+	_spec_title_lbl.add_theme_font_size_override("font_size", 13)
+	_spec_title_lbl.add_theme_color_override("font_color", Color("#fb923c"))
+	_spectator_bar.add_child(_spec_title_lbl)
+
+	_spec_target_lbl = Label.new()
+	_spec_target_lbl.text = "FOLLOWING: CAR"
+	_spec_target_lbl.position = Vector2(12, 24)
+	_spec_target_lbl.size = Vector2(496, 22)
+	_spec_target_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_spec_target_lbl)
+	_spec_target_lbl.add_theme_font_size_override("font_size", 15)
+	_spec_target_lbl.add_theme_color_override("font_color", Color("#22d3ee"))
+	_spectator_bar.add_child(_spec_target_lbl)
+
+	_spec_prev_btn = Button.new()
+	_spec_prev_btn.text = "< PREV CAR"
+	_spec_prev_btn.position = Vector2(14, 49)
+	_spec_prev_btn.size = Vector2(148, 32)
+	_spec_prev_btn.pressed.connect(func(): spectate_prev_requested.emit())
+	_spectator_bar.add_child(_spec_prev_btn)
+	_style_button(_spec_prev_btn)
+
+	_spec_next_btn = Button.new()
+	_spec_next_btn.text = "NEXT CAR >"
+	_spec_next_btn.position = Vector2(172, 49)
+	_spec_next_btn.size = Vector2(148, 32)
+	_spec_next_btn.pressed.connect(func(): spectate_next_requested.emit())
+	_spectator_bar.add_child(_spec_next_btn)
+	_style_button(_spec_next_btn)
+
+	_spec_exit_btn = Button.new()
+	_spec_exit_btn.text = "EXIT MATCH"
+	_spec_exit_btn.position = Vector2(334, 49)
+	_spec_exit_btn.size = Vector2(172, 32)
+	_spec_exit_btn.pressed.connect(func(): exit_requested.emit())
+	_spectator_bar.add_child(_spec_exit_btn)
+	SKIN.button(_spec_exit_btn, true)
+
 	# Results Overlay
 	_results_panel = ColorRect.new()
 	_results_panel.color = Color(0.03, 0.05, 0.09, 0.88)
@@ -742,6 +936,8 @@ class TouchOverlay extends Control:
 		if event is InputEventScreenTouch and not event.pressed:
 			_on_up(event.index)
 			return
+		if not visible or hud._is_spectating or hud._is_respawning:
+			return
 		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
 			return
 		if event is InputEventScreenTouch:
@@ -793,6 +989,8 @@ class TouchOverlay extends Control:
 		hud.steer_vector = d / 100.0
 
 	func _draw() -> void:
+		if not hud._controls_layer.visible:
+			return
 		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
 			return
 		var joy: Vector2 = hud._joy_center
@@ -860,6 +1058,7 @@ class TouchOverlay extends Control:
 class RadarView extends Control:
 	var arena: Arena3D
 	var player: Kart3D
+	var spectate_target: Kart3D
 
 	func _draw() -> void:
 		var c := size * 0.5
@@ -896,9 +1095,10 @@ class RadarView extends Control:
 			for k in karts_node.get_children():
 				if k is Kart3D and k.is_alive:
 					var kp: Vector3 = k.global_position
-					var col := Color("#00e5ff") if k.is_player else Color("#fb923c")
-					draw_circle(c + Vector2(kp.x * sx, kp.z * sz), 5.5 if k.is_player else 3.0, col)
-					if k.is_player:
+					var is_spec: bool = (not is_instance_valid(player) or not player.is_alive or player.is_falling) and is_instance_valid(spectate_target) and k == spectate_target
+					var col := Color("#00e5ff") if (k.is_player or is_spec) else Color("#fb923c")
+					draw_circle(c + Vector2(kp.x * sx, kp.z * sz), 5.5 if (k.is_player or is_spec) else 3.0, col)
+					if k.is_player or is_spec:
 						draw_arc(c + Vector2(kp.x * sx, kp.z * sz), 7.5, 0, TAU, 24, Color.WHITE, 1.4)
 
 

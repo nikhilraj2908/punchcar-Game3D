@@ -904,7 +904,7 @@ func _build_breakable_crates() -> void:
 		area.body_entered.connect(func(kart: Node3D):
 			if not entry["active"] or not kart.get("is_alive"):
 				return
-			var spd := absf(float(kart.get("speed"))) if kart.get("speed") != null else 0.0
+			var spd: float = absf(float(kart.get("speed"))) if kart.get("speed") != null else 0.0
 			var dozer: bool = kart is Kart3D and kart.has_power(GameConfig.PowerType.BULLDOZER)
 			if match_active and (spd > 13.0 or dozer):
 				smash_crate(entry, kart)

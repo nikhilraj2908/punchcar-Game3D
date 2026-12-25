@@ -79,7 +79,7 @@ func _ready() -> void:
 	var art_buttons := {"BackButton":lobby.MATCH_BACK,"PowersButton":lobby.MATCH_POWERS,"StartButton":lobby.MATCH_START}
 	for name in art_buttons:
 		var b := lobby._ui_root.get_node_or_null(name) as Button
-		var skin := b.get_theme_stylebox("normal") as StyleBoxTexture if b != null else null
+		var skin: StyleBoxTexture = b.get_theme_stylebox("normal") as StyleBoxTexture if b != null else null
 		check(skin!=null and skin.texture==art_buttons[name],"original graphic "+name)
 	var all_cards := true
 	for i in GameConfig.ARENAS.size():

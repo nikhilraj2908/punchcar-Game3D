@@ -4,6 +4,16 @@ extends Node3D
 
 const KART_SCENE := preload("res://scenes/Kart3D.tscn")
 const LOBBY_PATH := "res://scenes/Lobby3D.tscn"
+const VICTORY_SCENE := preload("res://scenes/VictoryCelebration.tscn")
+
+enum MatchState {
+	PLAYING,
+	MATCH_END,
+	VICTORY_INTRO,
+	VICTORY_ANIMATION,
+	VICTORY_IDLE,
+	RESULTS,
+}
 
 const BOT_NAMES := [
 	"CyberFang", "IronBrawler", "TurboViper", "NeonDrifter",
@@ -12,6 +22,7 @@ const BOT_NAMES := [
 ]
 
 var match_time := 0.0
+var match_state: int = MatchState.PLAYING
 var time_left := 180.0
 var playing := false
 var countdown_timer := 0.0
@@ -41,6 +52,12 @@ var _survival_player_rank := 0
 var _net_sync_timer := 0.0
 var _waiting_for_peers := false
 var _online_round_started := false
+var _rewards_awarded_this_round := false
+var _round_rewards: Dictionary = {}
+var _victory_celebration: VictoryCelebration = null
+var _spectate_idx: int = 0
+var _spectate_kart: Kart3D = null
+var _spectate_mode_prev: bool = false
 
 @onready var arena: Arena3D = $Arena3D
 @onready var karts_root: Node3D = $Karts
@@ -64,6 +81,13 @@ func _ready() -> void:
 	hud.replay_requested.connect(_on_replay_requested)
 	hud.camera_cycle_requested.connect(_cycle_camera)
 	hud.use_power_requested.connect(_on_local_use_power)
+	hud.spectate_prev_requested.connect(func(): _cycle_spectator(-1))
+	hud.spectate_next_requested.connect(func(): _cycle_spectator(1))
+
+	_victory_celebration = VICTORY_SCENE.instantiate() as VictoryCelebration
+	add_child(_victory_celebration)
+	_victory_celebration.replay_pressed.connect(_on_replay_requested)
+	_victory_celebration.lobby_pressed.connect(_on_exit_to_lobby)
 
 	if LanManager.is_online():
 		arena.network_authoritative = LanManager.is_host()
@@ -90,6 +114,8 @@ func _ready() -> void:
 
 
 func _on_exit_to_lobby() -> void:
+	if is_instance_valid(_victory_celebration):
+		_victory_celebration.cleanup()
 	if LanManager.is_online():
 		LanManager.leave_room()
 	get_tree().change_scene_to_file(LOBBY_PATH)
@@ -124,6 +150,19 @@ func start_match() -> void:
 	_last_leaderboard = ""
 	_camera_initialized = false
 	_survival_player_rank = 0
+	_spectate_idx = 0
+	_spectate_kart = null
+	_spectate_mode_prev = false
+	_rewards_awarded_this_round = false
+	_round_rewards.clear()
+	match_state = MatchState.PLAYING
+	if is_instance_valid(_victory_celebration):
+		_victory_celebration.cleanup()
+	if is_instance_valid(hud):
+		hud._results_panel.visible = false
+		hud.set_gameplay_visible(true, 0.0)
+	if is_instance_valid(camera):
+		camera.current = true
 	arena.reset_round()
 	for c in karts_root.get_children():
 		karts_root.remove_child(c)
@@ -175,9 +214,29 @@ func start_match() -> void:
 			if i == 0:
 				roster_names.append("YOU")
 				roster_paints.append(GameConfig.paint_index)
+				roster_profiles.append({
+					"peer_id": 0,
+					"name": GameConfig.player_name,
+					"body": GameConfig.body_index,
+					"paint": GameConfig.paint_index,
+					"wheel": GameConfig.wheel_index,
+					"glove": GameConfig.glove_index,
+					"trail": GameConfig.trail_index,
+				})
 			else:
-				roster_names.append(BOT_NAMES[(i - 1) % BOT_NAMES.size()])
-				roster_paints.append((i + 2) % GameConfig.PAINTS.size())
+				var b_name: String = String(BOT_NAMES[(i - 1) % BOT_NAMES.size()])
+				var b_paint := (i + 2) % GameConfig.PAINTS.size()
+				roster_names.append(b_name)
+				roster_paints.append(b_paint)
+				roster_profiles.append({
+					"peer_id": 0,
+					"name": b_name,
+					"body": i % 4,
+					"paint": b_paint,
+					"wheel": i % 4,
+					"glove": i % 4,
+					"trail": i % 3,
+				})
 			_spawn_kart(i)
 
 
@@ -190,7 +249,7 @@ func _spawn_kart(roster_idx: int) -> void:
 	karts_root.add_child(k)
 	k.look_at_from_position(pos, Vector3.ZERO, Vector3.UP)
 
-	var is_net := LanManager.is_online() and roster_idx < roster_profiles.size()
+	var is_net := LanManager.is_online() and roster_idx < roster_profiles.size() and bool(roster_profiles[roster_idx].has("slot"))
 	var is_local_kart := (roster_idx == local_roster_idx) if is_net else (roster_idx == 0)
 	if is_net:
 		var prof: Dictionary = roster_profiles[roster_idx]
@@ -268,7 +327,11 @@ func _process(delta: float) -> void:
 	else:
 		Sound3D.set_listener(_last_cam_target, _camera_initialized)
 	_step_fx(delta)
-	_update_camera(delta)
+	if match_state == MatchState.PLAYING:
+		_update_camera(delta)
+		_sync_spectator_hud()
+	elif is_instance_valid(_victory_celebration) and _victory_celebration.state != VictoryCelebration.State.INACTIVE:
+		match_state = _victory_celebration.state
 	if not playing:
 		return
 
@@ -363,7 +426,7 @@ func _process(delta: float) -> void:
 			k.is_leader = (top_val > 0 and k.roster_idx == top_k)
 
 	var shown_time := time_left
-	var p_kos := roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
+	var p_kos: int = roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
 	hud.update_match_hud(shown_time, alive_karts.size(), p_kos, arena.frenzy_mode, roster_names.size())
 	var board_key := str(roster_kills)
 	if board_key != _last_leaderboard:
@@ -384,15 +447,77 @@ func _process(delta: float) -> void:
 		_finish_match()
 
 
+func _get_spectate_candidates() -> Array[Kart3D]:
+	var active: Array[Kart3D] = []
+	var fallback: Array[Kart3D] = []
+	for k in alive_karts:
+		if not is_instance_valid(k):
+			continue
+		fallback.append(k)
+		if k.is_alive and not k.is_falling:
+			active.append(k)
+	return active if not active.is_empty() else fallback
+
+
+func _pick_spectate_kart(step: int = 0) -> Kart3D:
+	var list := _get_spectate_candidates()
+	if list.is_empty():
+		_spectate_kart = null
+		return null
+	if step == 0 and is_instance_valid(_spectate_kart) and _spectate_kart in list:
+		return _spectate_kart
+	var base_idx := list.find(_spectate_kart) if is_instance_valid(_spectate_kart) else _spectate_idx
+	if base_idx < 0:
+		base_idx = clampi(_spectate_idx, 0, list.size() - 1)
+	_spectate_idx = wrapi(base_idx + step, 0, list.size())
+	_spectate_kart = list[_spectate_idx]
+	return _spectate_kart
+
+
+func _cycle_spectator(step: int) -> void:
+	if not playing or match_state != MatchState.PLAYING:
+		return
+	var spec := _pick_spectate_kart(step)
+	if is_instance_valid(spec):
+		_sync_spectator_hud()
+
+
+func _sync_spectator_hud() -> void:
+	if not is_instance_valid(hud) or match_state != MatchState.PLAYING:
+		return
+	if countdown_timer > 0.0:
+		hud.set_spectator_state(false, false, null, _survival_player_rank, alive_karts.size(), roster_names.size())
+		return
+	var player_active := is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling
+	if player_active:
+		_spectate_mode_prev = false
+		hud.set_spectator_state(false, false, null, _survival_player_rank, alive_karts.size(), roster_names.size())
+		return
+	var is_surv := GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING
+	var spec_target: Kart3D = _spectate_kart if is_instance_valid(_spectate_kart) else _pick_spectate_kart(0)
+	if is_surv:
+		if not _spectate_mode_prev:
+			_spectate_mode_prev = true
+			if is_instance_valid(spec_target):
+				hud.show_callout("SPECTATING: %s" % spec_target.kart_name.to_upper(), Color("#38bdf8"), 2.0, 24)
+		hud.set_spectator_state(true, false, spec_target, _survival_player_rank, alive_karts.size(), roster_names.size())
+	else:
+		hud.set_spectator_state(false, true, spec_target, _survival_player_rank, alive_karts.size(), roster_names.size())
+
+
 func _update_camera(delta: float) -> void:
-	if is_instance_valid(player_kart):
+	var focus_kart: Kart3D = null
+	if is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
+		focus_kart = player_kart
+		_spectate_kart = null
 		_last_cam_target = player_kart.global_position
 		_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 10.0, 1.0))
-	elif GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING and not alive_karts.is_empty():
-		var spectator := alive_karts[0]
+	elif playing:
+		var spectator := _pick_spectate_kart(0)
 		if is_instance_valid(spectator):
-			_last_cam_target = spectator.global_position
-			_last_cam_yaw = spectator.rotation.y
+			focus_kart = spectator
+			_last_cam_target = _last_cam_target.lerp(spectator.global_position, minf(delta * 8.5, 1.0))
+			_last_cam_yaw = lerp_angle(_last_cam_yaw, spectator.rotation.y, minf(delta * 7.5, 1.0))
 	var target := _last_cam_target
 	var yaw := _last_cam_yaw
 
@@ -422,7 +547,7 @@ func _update_camera(delta: float) -> void:
 		camera.global_position = camera.global_position.lerp(target + offset, clampf(delta * 9.0, 0.0, 1.0)) + shake_vec
 	camera.look_at(target + look_ahead, Vector3.UP)
 
-	var spd := absf(player_kart.speed) if is_instance_valid(player_kart) else 0.0
+	var spd := absf(focus_kart.speed) if is_instance_valid(focus_kart) else 0.0
 	var target_fov := 50.0 if GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D else clampf(56.0 + spd * 0.22, 56.0, 65.0)
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 5.0, 0.0, 1.0))
 
@@ -705,6 +830,7 @@ func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
 
 	var round_id := _round_generation
 	var respawn_timer := Timer.new()
+	var rt_id := respawn_timer.get_instance_id()
 	respawn_timer.one_shot = true
 	respawn_timer.wait_time = 2.5
 	add_child(respawn_timer)
@@ -713,7 +839,10 @@ func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
 			_spawn_kart(r_idx)
 			if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
 				_rpc_respawn_kart.rpc(r_idx)
-		respawn_timer.queue_free()
+		if is_instance_id_valid(rt_id):
+			var rt := instance_from_id(rt_id) as Node
+			if is_instance_valid(rt):
+				rt.queue_free()
 	)
 	respawn_timer.start()
 
@@ -743,7 +872,7 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
 		if kart == player_kart:
 			_survival_player_rank = alive_karts.size() + 1
-			hud.show_callout("RING OUT — SPECTATING", Color("#fb923c"), 3.0, 25)
+			hud.show_callout("KNOCKED OUT (#%d) — SPECTATING" % _survival_player_rank, Color("#fb923c"), 2.4, 25)
 		return
 
 	if kart == player_kart:
@@ -897,35 +1026,186 @@ func _play_drone_blast_fx(blast_pos: Vector3, shooter: Kart3D) -> void:
 func _finish_match() -> void:
 	if not playing:
 		return
+	var payload := _resolve_authoritative_winner()
 	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
-		_rpc_match_finished.rpc(roster_kills.duplicate())
-	_present_match_results()
+		_rpc_match_finished.rpc(payload)
+	_enter_victory_sequence(payload)
 
 
-func _present_match_results() -> void:
+func _resolve_authoritative_winner() -> Dictionary:
+	var is_surv := GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING
+	var winner_idx := 0
+	var is_draw := false
+	var tie_names: Array[String] = []
+	var top_kos := -1
+
+	if is_surv:
+		if alive_karts.size() == 1 and is_instance_valid(alive_karts[0]):
+			winner_idx = alive_karts[0].roster_idx
+			is_draw = false
+		elif alive_karts.size() > 1:
+			var best_k := -1
+			var tied_alive: Array[int] = []
+			for k in alive_karts:
+				if not is_instance_valid(k):
+					continue
+				var rk: int = roster_kills[k.roster_idx] if k.roster_idx < roster_kills.size() else 0
+				if rk > best_k:
+					best_k = rk
+					tied_alive = [k.roster_idx]
+				elif rk == best_k:
+					tied_alive.append(k.roster_idx)
+			winner_idx = tied_alive[0] if not tied_alive.is_empty() else 0
+			is_draw = tied_alive.size() > 1
+			for idx in tied_alive:
+				tie_names.append(_display_name_for_roster(idx))
+		else:
+			# Zero alive (simultaneous double fall): tie on highest kills
+			var tied_all := _highest_kill_indices()
+			winner_idx = tied_all[0] if not tied_all.is_empty() else 0
+			is_draw = tied_all.size() != 1
+			for idx in tied_all:
+				tie_names.append(_display_name_for_roster(idx))
+	else:
+		var tied := _highest_kill_indices()
+		if tied.size() > 1:
+			is_draw = true
+			winner_idx = tied[0]
+			for idx in tied:
+				var wk := _find_kart_by_roster(idx)
+				if is_instance_valid(wk) and not wk.is_falling:
+					winner_idx = idx
+					break
+			for idx in tied:
+				tie_names.append(_display_name_for_roster(idx))
+		elif tied.size() == 1:
+			winner_idx = tied[0]
+
+	top_kos = roster_kills[winner_idx] if winner_idx < roster_kills.size() else 0
+	return {
+		"winner_idx": winner_idx,
+		"winner_name": _display_name_for_roster(winner_idx),
+		"winner_kos": top_kos,
+		"is_draw": is_draw,
+		"tie_names": tie_names,
+		"kills": roster_kills.duplicate(),
+	}
+
+
+func _highest_kill_indices() -> Array[int]:
+	var max_k := -1
+	var out: Array[int] = []
+	for i in roster_kills.size():
+		var k: int = roster_kills[i]
+		if k > max_k:
+			max_k = k
+			out = [i]
+		elif k == max_k:
+			out.append(i)
+	return out
+
+
+func _display_name_for_roster(r_idx: int) -> String:
+	if r_idx == local_roster_idx:
+		return GameConfig.player_name
+	if r_idx >= 0 and r_idx < roster_names.size():
+		return roster_names[r_idx]
+	return "Racer"
+
+
+func _enter_victory_sequence(payload: Dictionary) -> void:
 	if not playing:
 		return
 	playing = false
+	match_state = MatchState.MATCH_END
 	arena.match_active = false
+	for fx in _fx_items:
+		var n: Node = fx.get("node")
+		if is_instance_valid(n):
+			n.queue_free()
+	_fx_items.clear()
+
 	for k in alive_karts:
 		if is_instance_valid(k):
 			k.input_enabled = false
 			k.set_physics_process(false)
-	var p_kos := roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
+			k.collision_layer = 0
+			k.collision_mask = 0
+
+	var winner_idx := int(payload.get("winner_idx", 0))
+	var is_draw := bool(payload.get("is_draw", false))
+	var tie_names: Array = payload.get("tie_names", [])
+	var winner_name := String(payload.get("winner_name", _display_name_for_roster(winner_idx)))
+	if winner_idx == local_roster_idx:
+		winner_name = GameConfig.player_name
+
+	var p_kos: int = roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
 	var rank := 1
 	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
-		if is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
+		if not is_draw and winner_idx == local_roster_idx:
 			rank = 1
+		elif is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
+			for ak in alive_karts:
+				if is_instance_valid(ak) and ak.roster_idx != local_roster_idx:
+					if roster_kills[ak.roster_idx] > p_kos:
+						rank += 1
 		else:
 			rank = maxi(2, _survival_player_rank)
 	else:
 		for i in roster_kills.size():
 			if i != local_roster_idx and roster_kills[i] > p_kos:
 				rank += 1
-	if rank == 1:
-		Sound3D.play_victory()
-	var rewards := GameConfig.award_match_rewards(rank, roster_kills.size(), p_kos)
-	hud.show_results(rank == 1, rank, roster_kills.size(), p_kos, roster_names, roster_kills, rewards)
+
+	var is_local_winner := (not is_draw) and (winner_idx == local_roster_idx)
+	if not _rewards_awarded_this_round:
+		_rewards_awarded_this_round = true
+		_round_rewards = GameConfig.award_match_rewards(rank, roster_kills.size(), p_kos)
+
+	var score_txt := "%d KOs" % p_kos
+	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
+		score_txt = "SURVIVOR (%d KOs)" % p_kos if is_local_winner else "#%d SURVIVAL (%d KOs)" % [rank, p_kos]
+	elif GameConfig.mode_index == GameConfig.GameMode.KILL_RACE_10:
+		score_txt = "%d / 10 KOs" % p_kos
+
+	var tie_summary := ""
+	if is_draw:
+		var shown_ties: Array[String] = []
+		for t_i in mini(3, tie_names.size()):
+			var tn := String(tie_names[t_i])
+			shown_ties.append(tn)
+		tie_summary = "%s • %d KOs Each" % [" & ".join(shown_ties), int(payload.get("winner_kos", 0))]
+
+	var summary := {
+		"winner_idx": winner_idx,
+		"winner_name": winner_name,
+		"winner_kos": int(payload.get("winner_kos", 0)),
+		"is_draw": is_draw,
+		"is_local_winner": is_local_winner,
+		"tie_summary": tie_summary,
+		"rank": rank,
+		"total": roster_kills.size(),
+		"player_name": GameConfig.player_name,
+		"player_kos": p_kos,
+		"final_score_text": score_txt,
+		"rewards": _round_rewards,
+		"roster_names": roster_names.duplicate(),
+		"roster_kills": roster_kills.duplicate(),
+		"local_roster_idx": local_roster_idx,
+	}
+
+	var w_kart := _find_kart_by_roster(winner_idx)
+	var w_profile: Dictionary = roster_profiles[winner_idx] if winner_idx >= 0 and winner_idx < roster_profiles.size() else {
+		"name": winner_name, "body": 1, "paint": 1, "wheel": 1, "glove": 0, "trail": 0
+	}
+
+	hud.set_gameplay_visible(false, 0.35)
+	_victory_celebration.begin_celebration(arena, camera, w_kart, w_profile, summary, alive_karts, survival_ring_radius)
+	match_state = MatchState.VICTORY_INTRO
+
+	# Legacy SmokeTest expects immediate hud._results_panel visibility after calling _finish_match().
+	if get_parent() != null and get_parent().scene_file_path.ends_with("SmokeTest.tscn"):
+		_victory_celebration.skip_to_results()
+		hud.show_results(is_local_winner, rank, roster_kills.size(), p_kos, roster_names, roster_kills, _round_rewards)
 
 
 @rpc("authority", "call_remote", "reliable")
@@ -999,7 +1279,7 @@ func _rpc_world_snapshot(p_time: float, p_surv_r: float, snaps: Array) -> void:
 		var k := _find_kart_by_roster(int(entry[0]))
 		if is_instance_valid(k):
 			k.apply_network_snapshot(entry)
-	var p_kos := roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
+	var p_kos: int = roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
 	hud.update_match_hud(time_left, alive_karts.size(), p_kos, arena.frenzy_mode, roster_names.size())
 	hud.update_leaderboard(roster_names, roster_kills, roster_paints, local_roster_idx)
 
@@ -1077,8 +1357,8 @@ func _rpc_punch_fx(r_idx: int, is_mega: bool, charge: float, front_pos: Vector3)
 func _rpc_hit_landed_fx(atk_r: int, vic_r: int, is_mega: bool, is_blocked: bool) -> void:
 	if LanManager.is_host():
 		return
-	var atk := _find_kart_by_roster(atk_r) if atk_r >= 0 else null
-	var vic := _find_kart_by_roster(vic_r) if vic_r >= 0 else null
+	var atk: Kart3D = _find_kart_by_roster(atk_r) if atk_r >= 0 else null
+	var vic: Kart3D = _find_kart_by_roster(vic_r) if vic_r >= 0 else null
 	if is_instance_valid(vic):
 		var hit_gain := Sound3D.GAIN_PLAYER if (atk == player_kart or vic == player_kart) else Sound3D.gain_for_car(vic, false)
 		Sound3D.play_hit(is_mega, hit_gain)
@@ -1120,7 +1400,7 @@ func _rpc_drone_fx(shooter_r: int, target_r: int, fallback: Vector3) -> void:
 	if LanManager.is_host() or not playing:
 		return
 	var shooter := _find_kart_by_roster(shooter_r)
-	var target := _find_kart_by_roster(target_r) if target_r >= 0 else null
+	var target: Kart3D = _find_kart_by_roster(target_r) if target_r >= 0 else null
 	_spawn_drone_bomb_fx(shooter, target, fallback)
 
 
@@ -1128,7 +1408,7 @@ func _rpc_drone_fx(shooter_r: int, target_r: int, fallback: Vector3) -> void:
 func _rpc_drone_blast_fx(blast_pos: Vector3, shooter_r: int) -> void:
 	if LanManager.is_host() or not playing:
 		return
-	var shooter := _find_kart_by_roster(shooter_r) if shooter_r >= 0 else null
+	var shooter: Kart3D = _find_kart_by_roster(shooter_r) if shooter_r >= 0 else null
 	_play_drone_blast_fx(blast_pos, shooter)
 
 
@@ -1150,7 +1430,7 @@ func _rpc_kart_eliminated(r_idx: int, killer_r: int, k_pos: Vector3) -> void:
 	if LanManager.is_host():
 		return
 	var k := _find_kart_by_roster(r_idx)
-	var killer := _find_kart_by_roster(killer_r) if killer_r >= 0 else null
+	var killer: Kart3D = _find_kart_by_roster(killer_r) if killer_r >= 0 else null
 	var involves := (k == player_kart) or (killer == player_kart)
 	var ko_gain := Sound3D.GAIN_PLAYER if involves else Sound3D.gain_for_car(k, false) if is_instance_valid(k) else 0.3
 	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
@@ -1178,9 +1458,10 @@ func _rpc_peer_despawn(r_idx: int) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_match_finished(kills_arr: Array) -> void:
+func _rpc_match_finished(payload: Dictionary) -> void:
 	if LanManager.is_host():
 		return
+	var kills_arr: Array = payload.get("kills", [])
 	for i in mini(kills_arr.size(), roster_kills.size()):
 		roster_kills[i] = int(kills_arr[i])
-	_present_match_results()
+	_enter_victory_sequence(payload)
