@@ -17,7 +17,6 @@ const BODY_MODELS := [
 const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
 const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
 const GLOVE_MODEL := preload("res://assets/models/boxing_glove.glb")
-const SPIKED_GLOVE := preload("res://assets/models/spiked_glove.glb")
 var _locator_ring: MeshInstance3D
 var _locator_pulse: MeshInstance3D
 var _steer_visual := 0.0
@@ -242,9 +241,8 @@ func build_visuals() -> void:
 
 	_glove_mesh = Node3D.new()
 	_glove_pivot.add_child(_glove_mesh)
-	var glove_visual: Node3D = (SPIKED_GLOVE if glove_idx == 2 else GLOVE_MODEL).instantiate()
+	var glove_visual := _build_glove_visual(glove_cfg)
 	_glove_mesh.add_child(glove_visual)
-	_repaint_model(glove_visual, {"GlovePaint": glove_cfg["color"], "GloveCuff": glove_cfg["cuff"]})
 	# Rest position is outside bumper; seven ring coils stretch and retract.
 	_glove_mesh.position = Vector3(0, 0, -0.97)
 	for i in _spring_coils.size():
@@ -275,9 +273,8 @@ func build_visuals() -> void:
 			scoils.append(scoil)
 		var sglove := Node3D.new()
 		spivot.add_child(sglove)
-		var svis: Node3D = (SPIKED_GLOVE if glove_idx == 2 else GLOVE_MODEL).instantiate()
+		var svis := _build_glove_visual(glove_cfg)
 		sglove.add_child(svis)
-		_repaint_model(svis, {"GlovePaint": glove_cfg["color"], "GloveCuff": glove_cfg["cuff"]})
 		sglove.position = Vector3(0, 0, -0.97)
 		for i in scoils.size():
 			scoils[i].position.z = -0.12 - float(i) * 0.095
@@ -503,6 +500,291 @@ func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> v
 					mi.set_surface_override_material(i, mat)
 	for child in node.get_children():
 		_repaint_model(child, palette, neon_rim)
+
+
+func _make_glove_mat(col: Color, metal: float, rough: float, coat: float = 0.35, glow: Color = Color.BLACK, glow_energy: float = 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.metallic = metal
+	mat.roughness = rough
+	mat.clearcoat = coat
+	mat.clearcoat_roughness = 0.18
+	if glow_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = glow
+		mat.emission_energy_multiplier = glow_energy
+	return mat
+
+
+func _orient_to_normal(node: Node3D, pos: Vector3, normal: Vector3, top_hint: Vector3 = Vector3.FORWARD) -> void:
+	var up := normal.normalized()
+	var projected := top_hint - up * up.dot(top_hint)
+	if projected.length_squared() < 0.001:
+		var alt := Vector3.RIGHT if absf(up.z) > 0.8 else Vector3.FORWARD
+		projected = alt - up * up.dot(alt)
+	var fwd := -projected.normalized()
+	var right := up.cross(fwd).normalized()
+	node.position = pos
+	node.transform.basis = Basis(right, up, fwd)
+
+
+func _add_glove_torus(parent: Node3D, z_pos: float, inner_r: float, outer_r: float, mat: Material) -> void:
+	var m := MeshInstance3D.new()
+	var tor := TorusMesh.new()
+	tor.inner_radius = inner_r
+	tor.outer_radius = outer_r
+	tor.rings = 28
+	tor.ring_segments = 10
+	m.mesh = tor
+	m.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	m.position = Vector3(0.0, 0.0, z_pos)
+	m.material_override = mat
+	parent.add_child(m)
+
+
+func _add_cuff_ribs(parent: Node3D, rib_mat: Material, count: int = 8) -> void:
+	for k in count:
+		var a := float(k) * TAU / float(count)
+		var rib := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(0.055, 0.045, 0.28)
+		rib.mesh = bm
+		rib.position = Vector3(cos(a) * 0.548, sin(a) * 0.548, 0.54)
+		rib.rotation.z = a + PI * 0.5
+		rib.material_override = rib_mat
+		parent.add_child(rib)
+
+
+func _build_star_mesh(outer_r: float, inner_r: float, height: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var apex := Vector3(0.0, height, 0.0)
+	var rim: Array[Vector3] = []
+	var skirt: Array[Vector3] = []
+	for i in 10:
+		var a := -PI * 0.5 + float(i) * TAU / 10.0
+		var r := outer_r if (i % 2 == 0) else inner_r
+		rim.append(Vector3(cos(a) * r, height * 0.38, sin(a) * r))
+		skirt.append(Vector3(cos(a) * (r * 1.05), -0.09, sin(a) * (r * 1.05)))
+	var center_ref := Vector3(0.0, -0.05, 0.0)
+	for i in 10:
+		var j := (i + 1) % 10
+		_push_star_tri(st, apex, rim[j], rim[i], center_ref)
+		_push_star_tri(st, rim[i], rim[j], skirt[j], center_ref)
+		_push_star_tri(st, rim[i], skirt[j], skirt[i], center_ref)
+	return st.commit()
+
+
+func _push_star_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, center_ref: Vector3) -> void:
+	var v1 := b
+	var v2 := c
+	var tri_c := (a + v1 + v2) / 3.0
+	var out_dir := (tri_c - center_ref).normalized()
+	var n := (v2 - a).cross(v1 - a).normalized()
+	if n.dot(out_dir) < 0.0:
+		var tmp := v1
+		v1 = v2
+		v2 = tmp
+		n = -n
+	st.set_normal(n)
+	st.add_vertex(a)
+	st.set_normal(n)
+	st.add_vertex(v1)
+	st.set_normal(n)
+	st.add_vertex(v2)
+
+
+func _build_glove_visual(cfg: Dictionary) -> Node3D:
+	var visual: Node3D = GLOVE_MODEL.instantiate()
+	var skin_id := String(cfg.get("id", "red"))
+	var base_col: Color = cfg["color"]
+	var cuff_col: Color = cfg["cuff"]
+	var seam_col: Color = cfg.get("seam", Color("#141820"))
+	var rim_col: Color = cfg.get("rim", Color("#cbd5e1"))
+	var metal := float(cfg.get("metal", 0.1))
+	var rough := float(cfg.get("rough", 0.25))
+	var cuff_metal := float(cfg.get("cuff_metal", 0.15))
+	var glow_col: Color = cfg.get("glow", Color.BLACK)
+	var is_cyber := (skin_id == "cyber")
+
+	var paint_mat := _make_glove_mat(base_col, metal, rough, 0.50 if not is_cyber else 0.40)
+	var cuff_mat := _make_glove_mat(cuff_col, cuff_metal, clampf(rough + 0.04, 0.18, 0.42), 0.32)
+	var seam_mat := _make_glove_mat(seam_col, 0.15 if not is_cyber else 0.1, 0.35, 0.2, glow_col, 1.9 if is_cyber else 0.0)
+	var rim_mat := _make_glove_mat(rim_col, 0.72 if not is_cyber else 0.2, 0.16, 0.60, glow_col, 2.5 if is_cyber else 0.0)
+	_apply_glove_materials(visual, paint_mat, cuff_mat, seam_mat, rim_mat)
+
+	match skin_id:
+		"red":
+			_decor_red_glove(visual)
+		"cyber":
+			_decor_cyber_glove(visual)
+		"spiked":
+			_decor_spiked_glove(visual)
+		"gold":
+			_decor_gold_glove(visual)
+	return visual
+
+
+func _decor_red_glove(visual: Node3D) -> void:
+	var strap_mat := _make_glove_mat(Color("#181c24"), 0.22, 0.38, 0.25)
+	var rib_mat := _make_glove_mat(Color("#8c0c13"), 0.10, 0.26, 0.40)
+	_add_glove_torus(visual, 0.35, 0.562, 0.618, strap_mat)
+	_add_glove_torus(visual, 0.72, 0.506, 0.562, strap_mat)
+	_add_cuff_ribs(visual, rib_mat, 8)
+
+
+func _decor_cyber_glove(visual: Node3D) -> void:
+	var armor_mat := _make_glove_mat(Color("#38475a"), 0.66, 0.22, 0.48)
+	var neon_mat := _make_glove_mat(Color("#00f0ff"), 0.10, 0.18, 0.35, Color("#00f0ff"), 2.8)
+	_add_glove_torus(visual, 0.35, 0.558, 0.616, neon_mat)
+	_add_glove_torus(visual, 0.72, 0.505, 0.562, neon_mat)
+	var plates := [
+		{"pos": Vector3(0.0, 0.80, -0.24), "nrm": Vector3(0.0, 0.96, -0.26), "sz": Vector3(0.68, 0.07, 0.56), "hint": Vector3.FORWARD},
+		{"pos": Vector3(-0.78, 0.24, -0.20), "nrm": Vector3(-0.94, 0.30, -0.14), "sz": Vector3(0.46, 0.07, 0.48), "hint": Vector3.UP},
+		{"pos": Vector3(0.60, 0.60, -0.40), "nrm": Vector3(0.66, 0.72, -0.20), "sz": Vector3(0.36, 0.065, 0.42), "hint": Vector3.FORWARD},
+	]
+	for pl in plates:
+		var pos: Vector3 = pl["pos"]
+		var nrm: Vector3 = (pl["nrm"] as Vector3).normalized()
+		var sz: Vector3 = pl["sz"]
+		var hint: Vector3 = pl["hint"]
+		var plate := MeshInstance3D.new()
+		var pm := BoxMesh.new()
+		pm.size = sz
+		plate.mesh = pm
+		plate.material_override = armor_mat
+		_orient_to_normal(plate, pos - nrm * 0.022, nrm, hint)
+		visual.add_child(plate)
+		var backing := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(sz.x + 0.085, sz.y * 0.68, sz.z + 0.085)
+		backing.mesh = bm
+		backing.material_override = neon_mat
+		_orient_to_normal(backing, pos - nrm * 0.036, nrm, hint)
+		visual.add_child(backing)
+	var knuckle_bar := MeshInstance3D.new()
+	var km := BoxMesh.new()
+	km.size = Vector3(0.68, 0.045, 0.055)
+	knuckle_bar.mesh = km
+	knuckle_bar.material_override = neon_mat
+	_orient_to_normal(knuckle_bar, Vector3(0.0, 0.46, -0.87), Vector3(0.0, 0.48, -0.88), Vector3.FORWARD)
+	visual.add_child(knuckle_bar)
+	for sx in [-1.0, 1.0]:
+		var conduit := MeshInstance3D.new()
+		var cm := BoxMesh.new()
+		cm.size = Vector3(0.045, 0.04, 0.46)
+		conduit.mesh = cm
+		conduit.material_override = neon_mat
+		_orient_to_normal(conduit, Vector3(sx * 0.36, 0.60, 0.14), Vector3(sx * 0.42, 0.78, 0.46), Vector3.FORWARD)
+		visual.add_child(conduit)
+
+
+func _decor_spiked_glove(visual: Node3D) -> void:
+	var steel_strap := _make_glove_mat(Color("#12171e"), 0.65, 0.28, 0.30)
+	var chrome_spike := _make_glove_mat(Color("#eef4fb"), 0.74, 0.14, 0.68)
+	var collar_mat := _make_glove_mat(Color("#1b212a"), 0.70, 0.24, 0.35)
+	_add_glove_torus(visual, 0.35, 0.562, 0.620, steel_strap)
+	_add_glove_torus(visual, 0.72, 0.506, 0.562, steel_strap)
+	for k in 8:
+		var a := float(k) * TAU / 8.0
+		var rivet := MeshInstance3D.new()
+		var rs := SphereMesh.new()
+		rs.radius = 0.076
+		rs.height = 0.152
+		rivet.mesh = rs
+		rivet.position = Vector3(cos(a) * 0.550, sin(a) * 0.550, 0.54)
+		rivet.material_override = chrome_spike
+		visual.add_child(rivet)
+	var spikes := [
+		{"pos": Vector3(-0.56, 0.43, -0.71), "nrm": Vector3(-0.56, 0.48, -0.68), "h": 0.44, "r": 0.135},
+		{"pos": Vector3(-0.22, 0.48, -0.85), "nrm": Vector3(-0.22, 0.52, -0.83), "h": 0.45, "r": 0.135},
+		{"pos": Vector3(0.22, 0.48, -0.85), "nrm": Vector3(0.22, 0.52, -0.83), "h": 0.45, "r": 0.135},
+		{"pos": Vector3(0.56, 0.43, -0.71), "nrm": Vector3(0.56, 0.48, -0.68), "h": 0.44, "r": 0.135},
+		{"pos": Vector3(-0.58, 0.62, -0.41), "nrm": Vector3(-0.62, 0.74, -0.22), "h": 0.48, "r": 0.148},
+		{"pos": Vector3(0.0, 0.84, -0.30), "nrm": Vector3(0.0, 0.96, -0.26), "h": 0.50, "r": 0.152},
+		{"pos": Vector3(0.58, 0.62, -0.41), "nrm": Vector3(0.62, 0.74, -0.22), "h": 0.48, "r": 0.148},
+		{"pos": Vector3(-0.78, 0.36, -0.48), "nrm": Vector3(-0.84, 0.40, -0.36), "h": 0.43, "r": 0.132},
+		{"pos": Vector3(0.78, 0.36, -0.48), "nrm": Vector3(0.84, 0.40, -0.36), "h": 0.43, "r": 0.132},
+	]
+	for sp in spikes:
+		var pos: Vector3 = sp["pos"]
+		var nrm: Vector3 = (sp["nrm"] as Vector3).normalized()
+		var h_sp := float(sp["h"])
+		var r_sp := float(sp["r"])
+		var washer := MeshInstance3D.new()
+		var wm := CylinderMesh.new()
+		wm.bottom_radius = r_sp * 1.18
+		wm.top_radius = r_sp * 1.02
+		wm.height = 0.055
+		wm.radial_segments = 12
+		washer.mesh = wm
+		washer.material_override = collar_mat
+		_orient_to_normal(washer, pos + nrm * 0.012, nrm)
+		visual.add_child(washer)
+		var cone := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.bottom_radius = r_sp
+		cm.top_radius = 0.008
+		cm.height = h_sp
+		cm.radial_segments = 14
+		cone.mesh = cm
+		cone.material_override = chrome_spike
+		_orient_to_normal(cone, pos + nrm * (h_sp * 0.34), nrm)
+		visual.add_child(cone)
+
+
+func _decor_gold_glove(visual: Node3D) -> void:
+	var gold_rib := _make_glove_mat(Color("#b87c04"), 0.65, 0.24, 0.40)
+	var gold_trim := _make_glove_mat(Color("#fde047"), 0.72, 0.16, 0.58)
+	var star_gold := _make_glove_mat(Color("#ffe45e"), 0.72, 0.15, 0.62, Color("#facc15"), 0.18)
+	var star_edge := _make_glove_mat(Color("#784904"), 0.60, 0.28, 0.30)
+	star_gold.cull_mode = BaseMaterial3D.CULL_DISABLED
+	star_edge.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_add_glove_torus(visual, 0.35, 0.562, 0.618, gold_trim)
+	_add_glove_torus(visual, 0.72, 0.506, 0.562, gold_trim)
+	_add_cuff_ribs(visual, gold_rib, 8)
+	var stars := [
+		{"pos": Vector3(0.0, 0.82, -0.26), "nrm": Vector3(0.0, 0.96, -0.26), "r": 0.35, "h": 0.105, "hint": Vector3.FORWARD},
+		{"pos": Vector3(-0.78, 0.24, -0.22), "nrm": Vector3(-0.94, 0.30, -0.16), "r": 0.29, "h": 0.095, "hint": Vector3.UP},
+		{"pos": Vector3(0.58, 0.62, -0.40), "nrm": Vector3(0.64, 0.72, -0.24), "r": 0.25, "h": 0.088, "hint": Vector3.FORWARD},
+	]
+	for st_cfg in stars:
+		var pos: Vector3 = st_cfg["pos"]
+		var nrm: Vector3 = (st_cfg["nrm"] as Vector3).normalized()
+		var outer_r := float(st_cfg["r"])
+		var star_h := float(st_cfg["h"])
+		var hint: Vector3 = st_cfg["hint"]
+		var rim_star := MeshInstance3D.new()
+		rim_star.mesh = _build_star_mesh(outer_r * 1.12, outer_r * 0.50, star_h * 0.65)
+		rim_star.material_override = star_edge
+		_orient_to_normal(rim_star, pos - nrm * 0.008, nrm, hint)
+		visual.add_child(rim_star)
+		var top_star := MeshInstance3D.new()
+		top_star.mesh = _build_star_mesh(outer_r, outer_r * 0.44, star_h)
+		top_star.material_override = star_gold
+		_orient_to_normal(top_star, pos + nrm * 0.006, nrm, hint)
+		visual.add_child(top_star)
+
+
+func _apply_glove_materials(node: Node, paint_mat: Material, cuff_mat: Material, seam_mat: Material, rim_mat: Material) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		if mi.mesh:
+			for i in mi.mesh.get_surface_count():
+				var base := mi.mesh.surface_get_material(i) as StandardMaterial3D
+				if base == null:
+					continue
+				match base.resource_name:
+					"GlovePaint":
+						mi.set_surface_override_material(i, paint_mat)
+					"GloveCuff":
+						mi.set_surface_override_material(i, cuff_mat)
+					"GloveSeam":
+						mi.set_surface_override_material(i, seam_mat)
+					"Chrome":
+						mi.set_surface_override_material(i, rim_mat)
+	for child in node.get_children():
+		_apply_glove_materials(child, paint_mat, cuff_mat, seam_mat, rim_mat)
 
 
 func _physics_process(delta: float) -> void:

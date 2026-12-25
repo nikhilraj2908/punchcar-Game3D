@@ -105,10 +105,26 @@ const WHEELS := [
 ]
 
 const GLOVES := [
-	{"id": "red", "name": "Classic Red", "color": Color("#dc2626"), "cuff": Color("#f8fafc")},
-	{"id": "cyber", "name": "Cyber Cyan", "color": Color("#06b6d4"), "cuff": Color("#0f172a")},
-	{"id": "spiked", "name": "Iron Spike", "color": Color("#64748b"), "cuff": Color("#fb923c")},
-	{"id": "gold", "name": "Champ Gold", "color": Color("#eab308"), "cuff": Color("#1e293b")},
+	{
+		"id": "red", "name": "Classic Red",
+		"color": Color("#d61620"), "cuff": Color("#b8111a"), "seam": Color("#141820"),
+		"rim": Color("#1c222b"), "metal": 0.08, "rough": 0.22, "cuff_metal": 0.12, "glow": Color.BLACK,
+	},
+	{
+		"id": "cyber", "name": "Cyber Cyan",
+		"color": Color("#1a222d"), "cuff": Color("#2a3545"), "seam": Color("#00f0ff"),
+		"rim": Color("#00f0ff"), "metal": 0.38, "rough": 0.26, "cuff_metal": 0.58, "glow": Color("#00f0ff"),
+	},
+	{
+		"id": "spiked", "name": "Iron Spike",
+		"color": Color("#262d36"), "cuff": Color("#1b2129"), "seam": Color("#10141a"),
+		"rim": Color("#e8eff8"), "metal": 0.36, "rough": 0.28, "cuff_metal": 0.56, "glow": Color.BLACK,
+	},
+	{
+		"id": "gold", "name": "Champ Gold",
+		"color": Color("#f5bc16"), "cuff": Color("#dc9a08"), "seam": Color("#7c4e04"),
+		"rim": Color("#fde047"), "metal": 0.68, "rough": 0.20, "cuff_metal": 0.65, "glow": Color.BLACK,
+	},
 ]
 
 const TRAILS := [
@@ -159,6 +175,13 @@ var bot_count: int = 11
 var camera_style: int = CameraStyle.SMASH_3D
 var auto_accelerate: bool = true
 var muted: bool = false
+
+var player_name: String = "DavidDrift"
+var player_level: int = 12
+var player_xp: int = 1240
+var player_xp_max: int = 2000
+var coins: int = 230
+var daily_claimed: bool = false
 
 var body_index: int = 1
 var paint_index: int = 1

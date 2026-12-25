@@ -663,4 +663,10 @@ func _finish_match() -> void:
 				rank += 1
 	if rank == 1:
 		Sound3D.play_victory()
+	GameConfig.coins += (40 if rank == 1 else 20) + p_kos * 15
+	GameConfig.player_xp += (220 if rank == 1 else 100) + p_kos * 45
+	while GameConfig.player_xp >= GameConfig.player_xp_max:
+		GameConfig.player_xp -= GameConfig.player_xp_max
+		GameConfig.player_level += 1
+		GameConfig.player_xp_max += 250
 	hud.show_results(rank == 1, rank, roster_kills.size(), p_kos, roster_names, roster_kills)
