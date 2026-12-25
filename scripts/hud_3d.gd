@@ -7,6 +7,7 @@ const SKIN := preload("res://scripts/gameplay_hud_skin.gd")
 signal exit_requested
 signal replay_requested
 signal camera_cycle_requested
+signal use_power_requested
 
 var player: Kart3D = null
 var arena: Arena3D = null
@@ -39,6 +40,7 @@ var _callout_lbl: Label
 var _callout_ttl := 0.0
 var _results_panel: Control
 var _results_text: Label
+var _again_btn: Button
 var _snd_btn: Button
 var _cam_btn: Button
 var _standings_lbl: Label
@@ -97,6 +99,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _test_next_power() -> void:
+	if LanManager.is_online():
+		return
 	if is_instance_valid(player) and player.input_enabled and not player.is_falling:
 		_test_power_cursor = (_test_power_cursor + 1) % GameConfig.POWER_ORDER.size()
 		player.held_power = GameConfig.POWER_ORDER[_test_power_cursor]
@@ -188,15 +192,16 @@ func _process(delta: float) -> void:
 		_cam_btn.text = ["SMASH", "ACTION", "ISO"][GameConfig.camera_style]
 
 
-func update_match_hud(time_val: float, alive: int, kos: int, frenzy: bool = false) -> void:
+func update_match_hud(time_val: float, alive: int, kos: int, frenzy: bool = false, total_karts: int = -1) -> void:
 	var mins := int(time_val) / 60
 	var secs := int(time_val) % 60
 	_timer_lbl.text = "%02d:%02d" % [mins, secs]
 	_timer_lbl.add_theme_color_override("font_color", Color("#fb923c") if frenzy else Color("#facc15"))
-	_stats_lbl.text = "%s   •   ALIVE %d/%d   •   %d KOs" % [GameConfig.MODES[GameConfig.mode_index]["title"].to_upper(), alive, GameConfig.bot_count + 1, kos]
+	var tot: int = total_karts if total_karts > 0 else (GameConfig.bot_count + 1)
+	_stats_lbl.text = "%s   •   ALIVE %d/%d   •   %d KOs" % [GameConfig.MODES[GameConfig.mode_index]["title"].to_upper(), alive, tot, kos]
 
 
-func update_leaderboard(names: Array[String], kills: Array[int], paints: Array[int]) -> void:
+func update_leaderboard(names: Array[String], kills: Array[int], paints: Array[int], local_idx: int = 0) -> void:
 	if not is_instance_valid(_lb_vbox):
 		return
 	for c in _lb_vbox.get_children():
@@ -213,7 +218,7 @@ func update_leaderboard(names: Array[String], kills: Array[int], paints: Array[i
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		SKIN.label_style(l)
 		l.add_theme_font_size_override("font_size", 15)
-		var col: Color = Color("#00e5ff") if idx == 0 else GameConfig.PAINTS[paints[idx] % GameConfig.PAINTS.size()]["glow"]
+		var col: Color = Color("#00e5ff") if idx == local_idx else GameConfig.PAINTS[paints[idx] % GameConfig.PAINTS.size()]["glow"]
 		l.add_theme_color_override("font_color", col)
 		_lb_vbox.add_child(l)
 
@@ -276,6 +281,10 @@ func add_feed(msg: String) -> void:
 
 func show_results(won: bool, rank: int, total: int, kos: int, names: Array[String], kills: Array[int]) -> void:
 	_results_panel.visible = true
+	if is_instance_valid(_again_btn):
+		var is_client := LanManager.is_online() and not LanManager.is_host()
+		_again_btn.disabled = is_client
+		_again_btn.text = "WAIT FOR HOST" if is_client else "PLAY AGAIN"
 	_results_text.text = "%s\nRank #%d / %d  •  KOs: %d" % ["VICTORY!" if won else "MATCH COMPLETE", rank, total, kos]
 	var indices: Array[int] = []
 	for i in names.size():
@@ -583,6 +592,7 @@ func _build_ui() -> void:
 	_results_panel.add_child(_standings_lbl)
 
 	var again_btn := Button.new()
+	_again_btn = again_btn
 	again_btn.text = "PLAY AGAIN"
 	again_btn.anchor_left = 0.5
 	again_btn.anchor_right = 0.5
@@ -717,7 +727,10 @@ class TouchOverlay extends Control:
 			hud.punch_held = true
 		elif pos.distance_to(hud._power_center) <= 65.0:
 			if is_instance_valid(hud.player) and hud.player.input_enabled:
-				hud.player.use_power_3d()
+				if hud.player.remote_controlled:
+					hud.use_power_requested.emit()
+				else:
+					hud.player.use_power_3d()
 		elif pos.distance_to(hud._rev_center) <= 50.0 and _rev_id == -1:
 			_rev_id = idx
 			hud.reverse_held = true

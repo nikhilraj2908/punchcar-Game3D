@@ -9,6 +9,8 @@ signal power_activated_3d(kart: Kart3D, power_type: int)
 signal shockwave_3d(pos: Vector3, color: Color, radius: float)
 signal gun_fired_3d(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3)
 signal drone_bomb_requested(shooter: Kart3D)
+signal punch_fired_3d(kart: Kart3D, is_mega: bool, charge: float, front_pos: Vector3)
+signal power_use_requested
 
 const GRAVITY := 34.0
 const BODY_MODELS := [
@@ -31,6 +33,16 @@ var _dozer_hit_cooldown := 0.0
 @export var is_player := false
 
 var roster_idx := 0
+var peer_id := 0
+var is_human_remote := false
+var remote_controlled := false
+var upg_speed := 1
+var upg_punch := 0
+var upg_turn := 1
+var _remote_iso_steer := false
+var _net_target_pos := Vector3.ZERO
+var _net_target_yaw := 0.0
+var _net_initialized := false
 var kills := 0
 var streak := 0
 var is_leader := false
@@ -114,10 +126,17 @@ func _ready() -> void:
 	collision_mask = 3
 
 
-func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p_paint: int, p_wheel: int, p_glove: int, p_trail: int = 0) -> void:
+func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p_paint: int, p_wheel: int, p_glove: int, p_trail: int = 0, p_peer_id: int = 0, p_spd: int = -1, p_pnc: int = -1, p_trn: int = -1) -> void:
 	kart_name = p_name
 	is_player = p_is_player
 	roster_idx = p_roster
+	peer_id = p_peer_id
+	is_human_remote = false
+	remote_controlled = false
+	_net_initialized = false
+	upg_speed = GameConfig.upg_speed if (p_spd < 0 and p_is_player) else (1 if p_spd < 0 else p_spd)
+	upg_punch = GameConfig.upg_punch if (p_pnc < 0 and p_is_player) else (0 if p_pnc < 0 else p_pnc)
+	upg_turn = GameConfig.upg_turn if (p_trn < 0 and p_is_player) else (1 if p_trn < 0 else p_trn)
 	body_idx = p_body
 	paint_idx = p_paint
 	wheel_idx = p_wheel
@@ -789,6 +808,9 @@ func _apply_glove_materials(node: Node, paint_mat: Material, cuff_mat: Material,
 
 func _physics_process(delta: float) -> void:
 	_time += delta
+	if remote_controlled:
+		_step_remote_kart(delta)
+		return
 	if not is_alive or is_falling or not input_enabled:
 		return
 
@@ -803,11 +825,110 @@ func _physics_process(delta: float) -> void:
 
 	if is_player:
 		_read_keyboard()
-	else:
+	elif not is_human_remote:
 		_update_ai(delta)
 
 	_update_movement(delta)
 	_step_glove(delta)
+	_update_wheels_and_visuals(delta)
+
+
+func apply_remote_input(p_throttle: float, p_turn: float, p_rev: bool, p_punch: bool, p_steer: Vector2, p_iso: bool) -> void:
+	throttle_input = p_throttle
+	turn_axis = p_turn
+	reverse_held = p_rev
+	punch_held = p_punch
+	steer_input = p_steer
+	_remote_iso_steer = p_iso
+
+
+func get_network_snapshot() -> Array:
+	return [
+		roster_idx,
+		global_position,
+		rotation.y,
+		speed,
+		hp,
+		held_power,
+		active_power,
+		power_timer,
+		buff_timers.duplicate(),
+		tyre_jam_timer,
+		punch_lock_timer,
+		spawn_shield_timer,
+		boost_timer,
+		_glove_ext,
+		_active_punch_scale,
+		_punch_charge,
+		_glove_state,
+		streak,
+		is_leader,
+		is_alive,
+		is_falling,
+	]
+
+
+func apply_network_snapshot(snap: Array, instant: bool = false) -> void:
+	if snap.size() < 21:
+		return
+	_net_target_pos = snap[1]
+	_net_target_yaw = float(snap[2])
+	speed = float(snap[3])
+	hp = float(snap[4])
+	held_power = int(snap[5])
+	active_power = int(snap[6])
+	power_timer = float(snap[7])
+	var bt: Dictionary = snap[8]
+	buff_timers = bt.duplicate()
+	tyre_jam_timer = float(snap[9])
+	punch_lock_timer = float(snap[10])
+	spawn_shield_timer = float(snap[11])
+	boost_timer = float(snap[12])
+	_glove_ext = float(snap[13])
+	_active_punch_scale = float(snap[14])
+	_punch_charge = float(snap[15])
+	_glove_state = int(snap[16])
+	streak = int(snap[17])
+	is_leader = bool(snap[18])
+	is_alive = bool(snap[19])
+	if not bool(snap[20]):
+		is_falling = false
+	if not _net_initialized or instant:
+		_net_initialized = true
+		global_position = _net_target_pos
+		rotation.y = _net_target_yaw
+	_update_hp_bar()
+	_update_buff_meshes()
+
+
+func _step_remote_kart(delta: float) -> void:
+	if is_player and input_enabled and is_alive and not is_falling:
+		var kb_x := Input.get_axis("move_left", "move_right")
+		turn_axis = -kb_x if absf(kb_x) > 0.05 else -steer_input.x
+		var joy_active := absf(kb_x) <= 0.05 and steer_input.length() > 0.15
+		var iso_joy := joy_active and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D
+		_remote_iso_steer = iso_joy
+		reverse_held = Input.is_action_pressed("move_down") or touch_reverse or (not iso_joy and not GameConfig.auto_accelerate and steer_input.y > 0.45)
+		if reverse_held:
+			throttle_input = -1.0
+		elif iso_joy:
+			throttle_input = clampf(steer_input.length(), 0.45, 1.0)
+		elif Input.is_action_pressed("move_up") or GameConfig.auto_accelerate or (joy_active and steer_input.y <= 0.45):
+			throttle_input = 1.0
+		else:
+			throttle_input = 0.0
+		punch_held = Input.is_action_pressed("punch") or touch_punch
+		if Input.is_action_just_pressed("use_power"):
+			power_use_requested.emit()
+	if not is_alive or is_falling:
+		return
+	if _net_initialized:
+		var lerp_t := minf(delta * 20.0, 1.0)
+		global_position = global_position.lerp(_net_target_pos, lerp_t)
+		var yaw_diff := wrapf(_net_target_yaw - rotation.y, -PI, PI)
+		_steer_visual = lerpf(_steer_visual, clampf(yaw_diff * 4.0, -1.0, 1.0), minf(delta * 14.0, 1.0))
+		rotation.y = lerp_angle(rotation.y, _net_target_yaw, lerp_t)
+	_apply_glove_visual_pose()
 	_update_wheels_and_visuals(delta)
 
 
@@ -881,19 +1002,20 @@ func _update_hp_bar() -> void:
 
 
 func _update_movement(delta: float) -> void:
-	var spd_upg := float(GameConfig.upg_speed if is_player else 1)
-	var turn_upg := float(GameConfig.upg_turn if is_player else 1)
+	var spd_upg := float(upg_speed)
+	var turn_upg := float(upg_turn)
 	var jam_mult := 0.35 if tyre_jam_timer > 0.0 else 1.0
 	var hover_mult := 1.22 if has_power(GameConfig.PowerType.PIT_HOVER) else 1.0
 	var boost_mult := 1.35 if boost_timer > 0.0 else 1.0
 
-	var max_spd := (20.6 if is_player else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult
+	var is_human := is_player or is_human_remote
+	var max_spd := (20.6 if is_human else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult
 	var max_rev := -10.5 * jam_mult
 	var turn_spd := (3.6 if tyre_jam_timer <= 0.0 else 1.6) * (1.0 + turn_upg * 0.075)
 
-	if is_player:
-		var kb_x := Input.get_axis("move_left", "move_right")
-		if absf(kb_x) <= 0.05 and steer_input.length() > 0.15 and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
+	if is_human:
+		var iso_joy := _remote_iso_steer if is_human_remote else (absf(Input.get_axis("move_left", "move_right")) <= 0.05 and steer_input.length() > 0.15 and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D)
+		if iso_joy and steer_input.length() > 0.08:
 			var target_yaw := atan2(-steer_input.x, -steer_input.y)
 			var diff := wrapf(target_yaw - rotation.y, -PI, PI)
 			var step := clampf(diff, -turn_spd * delta, turn_spd * delta)
@@ -971,7 +1093,7 @@ func _step_glove(delta: float) -> void:
 				_active_punch_scale = 2.45 if is_giant else 1.0
 				_glove_ext = 0.0
 			elif punch_held:
-				if is_player:
+				if is_player or is_human_remote:
 					_was_punch_held = true
 					_punch_charge = minf(1.0, _punch_charge + delta / 0.85)
 					_glove_ext = -0.35 * _punch_charge
@@ -981,6 +1103,7 @@ func _step_glove(delta: float) -> void:
 					_punch_reach = 9.5 if is_giant else (8.4 if is_spin else 5.4)
 					_active_punch_scale = 2.45 if is_giant else (1.75 if is_spin else 1.0)
 					Sound3D.play_punch(is_giant or is_spin, Sound3D.gain_for_car(self, false))
+					punch_fired_3d.emit(self, is_giant or is_spin, 0.0, Vector3.ZERO)
 					_trigger_punch_targets(is_giant, is_spin, 0.0)
 			elif _was_punch_held:
 				var charge := _punch_charge
@@ -990,10 +1113,12 @@ func _step_glove(delta: float) -> void:
 				_glove_timer = 0.0
 				_punch_reach = (9.5 if is_giant else (8.4 if is_spin else 5.4)) * lerpf(1.0, 1.55, charge)
 				_active_punch_scale = (2.45 if is_giant else (1.75 if is_spin else 1.0)) * lerpf(1.0, 2.35, charge)
+				var fx_front := Vector3.ZERO
 				if charge >= 0.45:
-					var front := global_position + (-global_transform.basis.z) * 2.5 + Vector3(0.0, 1.0, 0.0)
-					shockwave_3d.emit(front, Color("#facc15"), lerpf(6.5, 13.0, charge))
+					fx_front = global_position + (-global_transform.basis.z) * 2.5 + Vector3(0.0, 1.0, 0.0)
+					shockwave_3d.emit(fx_front, Color("#facc15"), lerpf(6.5, 13.0, charge))
 				Sound3D.play_punch(is_giant or is_spin or charge >= 0.45, Sound3D.gain_for_car(self, is_player))
+				punch_fired_3d.emit(self, is_giant or is_spin or charge >= 0.45, charge, fx_front)
 				_trigger_punch_targets(is_giant, is_spin, charge)
 			else:
 				_glove_ext = 0.0
@@ -1011,6 +1136,12 @@ func _step_glove(delta: float) -> void:
 				_glove_state = 0
 				_active_punch_scale = 2.45 if is_giant else (1.55 if is_spin else 1.0)
 
+	_apply_glove_visual_pose()
+
+
+func _apply_glove_visual_pose() -> void:
+	var is_giant := has_power(GameConfig.PowerType.GIANT_GLOVE)
+	var is_spin := has_power(GameConfig.PowerType.SPIN_360)
 	var gscale := _active_punch_scale if (_glove_state == 1 or _glove_state == 2) else ((2.45 if is_giant else (1.55 if is_spin else 1.0)) * (1.0 + 0.55 * _punch_charge))
 	var gpos := Vector3(0.0, 0.0, -0.97 - _glove_ext - (gscale - 1.0) * 0.40)
 	if is_instance_valid(_glove_mesh):
@@ -1040,7 +1171,7 @@ func _trigger_punch_targets(is_giant: bool, is_spin: bool, charge: float = 0.0) 
 	var forward := -global_transform.basis.z
 	if is_spin:
 		shockwave_3d.emit(global_position + Vector3(0, 1, 0), Color("#facc15"), 14.5)
-	var bonus := 1.0 + float(GameConfig.upg_punch if is_player else 0) * 0.12
+	var bonus := 1.0 + float(upg_punch) * 0.12
 	for n in get_parent().get_children():
 		if not (n is Kart3D) or n == self:
 			continue

@@ -27,6 +27,7 @@ config/icon="res://assets/logo.png"
 
 GameConfig="*res://scripts/game_config.gd"
 Sound3D="*res://scripts/sound_3d.gd"
+LanManager="*res://scripts/lan_manager.gd"
 
 [display]
 
