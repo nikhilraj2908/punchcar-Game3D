@@ -94,6 +94,10 @@ var _spin_tick := 0.0
 var _gun_cooldown := 0.0
 var _ai_timer := 0.0
 var _ai_target: Kart3D = null
+var _ai_stuck_timer := 0.0
+var _ai_unstuck_timer := 0.0
+var _ai_unstuck_turn := 1.0
+var _ai_unstuck_cd := 0.0
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 
@@ -122,6 +126,9 @@ var _leader_crown: MeshInstance3D
 var _name_label: Label3D
 var _hp_bar_bg: MeshInstance3D
 var _hp_bar_fill: MeshInstance3D
+var _headlight_mats: Array[StandardMaterial3D] = []
+var _hull_width := 3.45
+var _hull_len := 4.8
 
 
 func _ready() -> void:
@@ -164,6 +171,7 @@ func build_visuals() -> void:
 	_nitro_flames.clear()
 	_spring_coils.clear()
 	_spin_gloves.clear()
+	_headlight_mats.clear()
 
 	var chassis: Dictionary = GameConfig.CHASSIS[clampi(body_idx, 0, GameConfig.CHASSIS.size() - 1)]
 	var paint: Dictionary = GameConfig.PAINTS[clampi(paint_idx, 0, GameConfig.PAINTS.size() - 1)]
@@ -185,6 +193,8 @@ func build_visuals() -> void:
 	# Model is authored with Y-up, -Z forward in glTF/Godot. Root stays at ground.
 	var hull_w: float = float(chassis["hull_width"])
 	var hull_l: float = float(chassis["hull_len"])
+	_hull_width = hull_w
+	_hull_len = hull_l
 	var body: Node3D = BODY_MODELS[clampi(body_idx, 0, 3)].instantiate()
 	_body_root.add_child(body)
 	_repaint_model(body, {
@@ -509,6 +519,12 @@ func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> v
 					if key == "RimGlow" and not neon_rim:
 						mat.emission_enabled = false
 						mat.albedo_color = Color("#233344")
+					if key == "Headlight":
+						mat.set_meta("base_albedo", mat.albedo_color)
+						mat.set_meta("base_emission_enabled", mat.emission_enabled)
+						mat.set_meta("base_emission", mat.emission)
+						mat.set_meta("base_energy", mat.emission_energy_multiplier)
+						_headlight_mats.append(mat)
 					mi.set_surface_override_material(i, mat)
 	for child in node.get_children():
 		_repaint_model(child, palette, neon_rim)
@@ -659,7 +675,7 @@ func _build_nitro_plumes(ex_x: float, ex_y: float, ex_z: float, style: int) -> v
 	_update_nitro_visuals(kart_name.is_empty())
 
 
-func _flame_radius_at(u: float, peak_r: float, mouth_r: float, peak_u: float, style: int, seed: float) -> float:
+func _flame_radius_at(u: float, peak_r: float, mouth_r: float, peak_u: float, style: int, p_seed: float) -> float:
 	if u <= peak_u:
 		var t_in := clampf(u / maxf(0.01, peak_u), 0.0, 1.0)
 		var ease := sin(t_in * PI * 0.5)
@@ -667,10 +683,10 @@ func _flame_radius_at(u: float, peak_r: float, mouth_r: float, peak_u: float, st
 	var t_out := clampf((u - peak_u) / maxf(0.01, 1.0 - peak_u), 0.0, 1.0)
 	var exp_p := 1.15 if style == 0 else 0.96
 	var base := peak_r * pow(maxf(0.0, 1.0 - t_out), exp_p)
-	if seed >= 0.0:
+	if p_seed >= 0.0:
 		var freq := 14.0 if style == 0 else (18.0 if style == 1 else 22.0)
 		var amp := 0.09 if style == 0 else (0.18 if style == 1 else 0.22)
-		base *= (1.0 + amp * sin(t_out * freq + seed * TAU))
+		base *= (1.0 + amp * sin(t_out * freq + p_seed * TAU))
 	return maxf(0.002, base)
 
 
@@ -790,9 +806,9 @@ func _build_streak_shard_mesh(style: int) -> ArrayMesh:
 	var pairs_b: Array[Vector3] = [mid_r, mid_u]
 	var pairs_n: Array[Vector3] = [Vector3.UP, Vector3.RIGHT]
 	for pi in 2:
-		var p_a := pairs_a[pi]
-		var p_b := pairs_b[pi]
-		var n := pairs_n[pi]
+		var p_a: Vector3 = pairs_a[pi]
+		var p_b: Vector3 = pairs_b[pi]
+		var n: Vector3 = pairs_n[pi]
 		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, head)
 		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, p_a)
 		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, p_b)
@@ -802,7 +818,7 @@ func _build_streak_shard_mesh(style: int) -> ArrayMesh:
 	return st.commit()
 
 
-func _build_lightning_bolt_mesh(seed: float, plume_len: float) -> ArrayMesh:
+func _build_lightning_bolt_mesh(p_seed: float, plume_len: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var pts: Array[Vector3] = []
@@ -811,8 +827,8 @@ func _build_lightning_bolt_mesh(seed: float, plume_len: float) -> ArrayMesh:
 		var u := float(i) / float(steps)
 		var z := lerpf(0.14, plume_len * 1.04, u)
 		var base_r := lerpf(0.16, 0.36, sin(u * PI * 0.72)) * (1.0 - u * 0.48)
-		var jig := sin(u * 19.0 + seed * 4.3) * 0.12 + cos(u * 31.0 - seed * 2.7) * 0.07
-		var lat := cos(u * 23.0 + seed * 5.1) * 0.13
+		var jig := sin(u * 19.0 + p_seed * 4.3) * 0.12 + cos(u * 31.0 - p_seed * 2.7) * 0.07
+		var lat := cos(u * 23.0 + p_seed * 5.1) * 0.13
 		pts.append(Vector3(base_r + jig, lat, z))
 	_push_bolt_ribbon(st, pts, 0.036, Color(1.0, 0.94, 1.0, 0.96), Color(0.65, 0.18, 1.0, 0.0))
 	var b0: Vector3 = pts[3]
@@ -832,8 +848,8 @@ func _push_bolt_ribbon(st: SurfaceTool, pts: Array[Vector3], width: float, col_s
 		var t1 := float(i + 1) / float(pts.size() - 1)
 		var w0 := width * (1.0 - t0 * 0.7)
 		var w1 := width * (1.0 - t1 * 0.7)
-		var p0 := pts[i]
-		var p1 := pts[i + 1]
+		var p0: Vector3 = pts[i]
+		var p1: Vector3 = pts[i + 1]
 		var c0 := col_start.lerp(col_end, t0 * t0)
 		var c1 := col_start.lerp(col_end, t1 * t1)
 		for side_off in [Vector3(0.0, 1.0, 0.0), Vector3(1.0, 0.0, 0.0)]:
@@ -851,6 +867,102 @@ func _push_bolt_ribbon(st: SurfaceTool, pts: Array[Vector3], width: float, col_s
 func update_nitro_preview(delta: float) -> void:
 	_time += delta
 	_update_nitro_visuals(true)
+
+
+func prepare_for_victory_celebration() -> void:
+	set_physics_process(false)
+	input_enabled = false
+	is_falling = false
+	is_alive = true
+	collision_layer = 0
+	collision_mask = 0
+	velocity = Vector3.ZERO
+	knockback_vel = Vector3.ZERO
+	speed = 0.0
+	scale = Vector3.ONE
+	spawn_shield_timer = 0.0
+	tyre_jam_timer = 0.0
+	punch_lock_timer = 0.0
+	wobble_timer = 0.0
+	hit_flash = 0.0
+	boost_timer = 0.0
+	_punch_charge = 0.0
+	_was_punch_held = false
+	_glove_state = 0
+	_glove_ext = 0.0
+	_active_punch_scale = 1.0
+	held_power = GameConfig.PowerType.NONE
+	active_power = GameConfig.PowerType.NONE
+	power_timer = 0.0
+	buff_timers.clear()
+	_update_buff_meshes()
+	for sg in _spin_gloves:
+		var spivot: Node3D = sg["pivot"]
+		if is_instance_valid(spivot):
+			spivot.visible = false
+	for node in [_hp_bar_bg, _hp_bar_fill, _name_label, _locator_ring, _locator_pulse, _spawn_halo, _hover_ring, _jam_ring, _lock_marker, _streak_aura, _leader_crown, _iron_shield_mesh, _punch_block_ring, _machine_gun_node, _jcb_blade, _drone_node, _spin_ring]:
+		if is_instance_valid(node):
+			node.visible = false
+	if is_instance_valid(_body_root):
+		_body_root.position = Vector3.ZERO
+		_body_root.rotation = Vector3.ZERO
+	if is_instance_valid(_glove_pivot):
+		_glove_pivot.rotation = Vector3.ZERO
+	_apply_glove_visual_pose()
+	_update_nitro_visuals(true)
+
+
+func set_celebration_pose(body_y_off: float, body_pitch: float, body_roll: float, fl_lift: float, fr_lift: float, steer_angle: float, rear_spin_delta: float, front_spin_delta: float, glove_pitch: float, glove_yaw: float, glove_ext: float, headlight_energy: float, nitro_boost: float, delta: float = 0.0) -> void:
+	_time += delta
+	if is_instance_valid(_body_root):
+		_body_root.position.y = body_y_off
+		_body_root.rotation.x = body_pitch
+		_body_root.rotation.z = body_roll
+	if is_instance_valid(_steer_fl):
+		_steer_fl.position.y = 0.72 + fl_lift
+		_steer_fl.rotation.y = steer_angle
+	if is_instance_valid(_steer_fr):
+		_steer_fr.position.y = 0.72 + fr_lift
+		_steer_fr.rotation.y = steer_angle
+	for idx in _wheel_meshes.size():
+		var w: Node3D = _wheel_meshes[idx]
+		if is_instance_valid(w):
+			var d_rot := front_spin_delta if idx < 2 else rear_spin_delta
+			w.rotation.x -= d_rot
+	if is_instance_valid(_glove_pivot):
+		_glove_pivot.rotation.x = glove_pitch
+		_glove_pivot.rotation.y = glove_yaw
+	_glove_ext = glove_ext
+	_glove_state = 0
+	_punch_charge = 0.0
+	_active_punch_scale = 1.0
+	_apply_glove_visual_pose()
+	for mat in _headlight_mats:
+		if not is_instance_valid(mat):
+			continue
+		if headlight_energy > 0.05:
+			mat.albedo_color = Color("#fffbeb")
+			mat.emission_enabled = true
+			mat.emission = Color("#fef08a")
+			mat.emission_energy_multiplier = headlight_energy
+		else:
+			mat.albedo_color = mat.get_meta("base_albedo", Color.WHITE)
+			mat.emission_enabled = bool(mat.get_meta("base_emission_enabled", false))
+			mat.emission = mat.get_meta("base_emission", Color.BLACK)
+			mat.emission_energy_multiplier = float(mat.get_meta("base_energy", 1.0))
+	boost_timer = nitro_boost
+	speed = 24.0 if nitro_boost > 0.0 else 6.0
+	_update_nitro_visuals(nitro_boost <= 0.0)
+
+
+func get_celebration_glove_tip_world() -> Vector3:
+	if is_instance_valid(_glove_mesh):
+		return _glove_mesh.global_position
+	return global_position + (-global_transform.basis.z) * 3.2 + Vector3(0.0, 1.8, 0.0)
+
+
+func get_celebration_bounds_extent() -> Vector3:
+	return Vector3(_hull_width + 0.9, 2.9, _hull_len + 2.2)
 
 
 func _update_nitro_visuals(preview_mode: bool = false) -> void:
@@ -1397,7 +1509,11 @@ func _update_movement(delta: float) -> void:
 			rotation.y += _smooth_turn * turn_spd * steer_scale * dir_sign * delta
 			_steer_visual = _smooth_turn
 	else:
-		if steer_input.length() > 0.08:
+		if _ai_unstuck_timer > 0.0:
+			rotation.y += _ai_unstuck_turn * turn_spd * 0.92 * delta
+			_steer_visual = _ai_unstuck_turn * 0.9
+			throttle_input = -1.0
+		elif steer_input.length() > 0.08:
 			var target_yaw := atan2(-steer_input.x, -steer_input.y)
 			var diff := wrapf(target_yaw - rotation.y, -PI, PI)
 			rotation.y += clampf(diff, -turn_spd * delta, turn_spd * delta)
@@ -1517,7 +1633,7 @@ func _apply_glove_visual_pose() -> void:
 		_glove_mesh.scale = Vector3.ONE * gscale
 		_glove_mesh.position = gpos
 	for i in _spring_coils.size():
-		var coil := _spring_coils[i]
+		var coil: MeshInstance3D = _spring_coils[i]
 		var frac := float(i + 1) / float(_spring_coils.size() + 1)
 		coil.position = Vector3(0.0, 0.0, -0.12 - (0.68 + _glove_ext) * frac)
 	for sg in _spin_gloves:
@@ -1580,7 +1696,6 @@ func _update_wheels_and_visuals(delta: float) -> void:
 	if is_instance_valid(_steer_fr):
 		_steer_fr.rotation.y = lerpf(_steer_fr.rotation.y, steer_vis, delta * 12.0)
 
-	var spd := Vector2(velocity.x, velocity.z).length()
 	if is_instance_valid(_locator_pulse):
 		_locator_pulse.visible = true
 		var pulse_scale := 1.0 + 0.10 * (0.5 + 0.5 * sin(_time * 5.0))
@@ -1830,6 +1945,9 @@ func _trigger_elimination(killer: Kart3D) -> void:
 	if is_falling:
 		return
 	is_falling = true
+	input_enabled = false
+	set_deferred("collision_layer", 0)
+	set_deferred("collision_mask", 0)
 	var involves_player := is_player or (is_instance_valid(killer) and killer.is_player)
 	var ko_gain := Sound3D.GAIN_PLAYER if involves_player else Sound3D.gain_for_car(self, false)
 	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
@@ -1845,6 +1963,24 @@ func _trigger_elimination(killer: Kart3D) -> void:
 
 
 func _update_ai(delta: float) -> void:
+	_ai_unstuck_cd = maxf(0.0, _ai_unstuck_cd - delta)
+	if _ai_unstuck_timer > 0.0:
+		_ai_unstuck_timer = maxf(0.0, _ai_unstuck_timer - delta)
+		punch_held = false
+		return
+	var horiz_spd := Vector2(velocity.x, velocity.z).length()
+	if throttle_input > 0.5 and horiz_spd < 2.0 and _ai_unstuck_cd <= 0.0:
+		_ai_stuck_timer += delta
+		if _ai_stuck_timer >= 0.85:
+			_ai_stuck_timer = 0.0
+			_ai_unstuck_timer = 0.72
+			_ai_unstuck_cd = 1.6
+			_ai_unstuck_turn = -1.0 if _rng.randf() < 0.5 else 1.0
+			punch_held = false
+			return
+	else:
+		_ai_stuck_timer = maxf(0.0, _ai_stuck_timer - delta * 2.0)
+
 	_ai_timer -= delta
 	if _ai_timer <= 0.0 or not is_instance_valid(_ai_target) or not _ai_target.is_alive:
 		_ai_timer = _rng.randf_range(0.8, 1.6)

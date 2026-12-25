@@ -6,3 +6,9 @@ res://scripts/kart_3d.gd
 res://scripts/arena_3d.gd
 res://scripts/hud_3d.gd
 res://scripts/lan_manager.gd
+res://scripts/sound_3d.gd
+res://scripts/victory_camera.gd
+res://scripts/victory_celebration.gd
+res://scripts/victory_ui.gd
+res://scenes/VictoryCelebration.tscn
+res://scripts/victory_effects.gd

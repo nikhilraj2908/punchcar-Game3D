@@ -7,3 +7,5 @@ res://scenes/Match3D.tscn::bb3302e4136e337889069045c0f0d8eb::1797480230::res://.
 res://tests/SmokeTest.tscn::f332b80b87db03c211a9a8a74b7d461a::1797480230::res://.godot/exported/133200997/export-b8920d5e0bb40de92e30bf6364d171b6-SmokeTest.scn
 res://tests/UISmokeTest.tscn::9c2110cb22b81fe0b933d3de1a9eaaf1::1797480230::res://.godot/exported/133200997/export-8fff5501fcd4b121cf3bbf495ed646be-UISmokeTest.scn
 res://tests/GameplayVisualTest.tscn::4b89639b1de614ccf7203e445fe671d8::1797488134::res://.godot/exported/133200997/export-5e722e6cab04bbee3277d78d9fd9c3ae-GameplayVisualTest.scn
+res://scenes/VictoryCelebration.tscn::c20f2d8cba1b33880c53189d403f8b23::1798198424::res://.godot/exported/133200997/export-e94511286ba99ffda891d92ad3a7f74a-VictoryCelebration.scn
+res://tests/VictoryCelebrationTest.tscn::49954dd424f30756a26558bd3c03705d::1798196415::res://.godot/exported/133200997/export-65e9bb53f289b0ced23c39a9737c52c8-VictoryCelebrationTest.scn

@@ -164,6 +164,91 @@ func play_victory(gain: float = GAIN_PLAYER) -> void:
 	_play_arpeggio([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.08, 0.18, 0.28 * gain)
 
 
+func play_victory_fanfare(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005 or GameConfig.muted or _players.is_empty():
+		return
+	var asset_path := "res://assets/victory/audio/victory_fanfare.wav"
+	if ResourceLoader.exists(asset_path, "AudioStream"):
+		var s := load(asset_path) as AudioStream
+		if s != null:
+			_dispatch_stream(s, linear_to_db(clampf(0.75 * gain, 0.02, 1.0)))
+			return
+	_play_arpeggio([523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98], 0.09, 0.28, 0.30 * gain)
+
+
+func play_crowd_cheer(gain: float = 0.65) -> void:
+	if gain <= 0.005 or GameConfig.muted or _players.is_empty():
+		return
+	var dur := 1.45
+	var count := int(SAMPLE_RATE * dur)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var smooth := 0.0
+	for i in count:
+		var t := float(i) / float(count)
+		var env := sin(minf(1.0, t * 4.5) * PI * 0.5) * pow(maxf(0.0, 1.0 - t), 0.85)
+		var raw := randf_range(-1.0, 1.0)
+		smooth = lerpf(smooth, raw, 0.22)
+		var crowd := (smooth * 0.72 + raw * 0.28 + sin(t * 28.0) * 0.10 * smooth) * env * 0.28 * gain
+		var sample := clampi(int(crowd * 32767.0), -32768, 32767)
+		data[i * 2] = sample & 0xFF
+		data[i * 2 + 1] = (sample >> 8) & 0xFF
+	_dispatch_wav(data)
+
+
+func play_firework_burst(gain: float = 0.72) -> void:
+	if gain <= 0.005 or GameConfig.muted or _players.is_empty():
+		return
+	_play_tone(320.0, 1180.0, 0.16, 0.14 * gain)
+	_play_noise(0.32, 0.32 * gain)
+
+
+func play_glove_extend(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_arpeggio([240.0, 390.0, 560.0], 0.025, 0.08, 0.22 * gain)
+
+
+func play_punch_whoosh(is_big: bool = true, gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	play_punch(is_big, gain)
+	_play_noise(0.11 if is_big else 0.07, 0.18 * gain)
+
+
+func play_car_land(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_tone(135.0, 44.0, 0.18, 0.32 * gain)
+	_play_noise(0.08, 0.16 * gain)
+
+
+func play_engine_rev(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005 or GameConfig.muted or _players.is_empty():
+		return
+	var dur := 0.85
+	var count := int(SAMPLE_RATE * dur)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var phase := 0.0
+	for i in count:
+		var t := float(i) / float(count)
+		var f := lerpf(85.0, 235.0, sin(t * PI * 0.72))
+		phase += TAU * f / float(SAMPLE_RATE)
+		var env := sin(minf(1.0, t * 5.0) * PI * 0.5) * (1.0 - t * 0.65) * 0.26 * gain
+		var wave_val := (sin(phase) * 0.65 + sin(phase * 2.0) * 0.28 + sin(phase * 3.0) * 0.15) * env
+		var sample := clampi(int(wave_val * 32767.0), -32768, 32767)
+		data[i * 2] = sample & 0xFF
+		data[i * 2 + 1] = (sample >> 8) & 0xFF
+	_dispatch_wav(data)
+
+
+func play_reward_chime(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_arpeggio([659.25, 880.0, 1174.66, 1567.98], 0.055, 0.18, 0.25 * gain)
+
+
 func _play_arpeggio(freqs: Array, step_gap: float, note_dur: float, vol: float) -> void:
 	if GameConfig.muted or _players.is_empty():
 		return
@@ -233,7 +318,14 @@ func _dispatch_wav(data: PackedByteArray) -> void:
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = SAMPLE_RATE
 	wav.data = data
-	var p := _players[_next_idx]
+	_dispatch_stream(wav)
+
+
+func _dispatch_stream(stream: AudioStream, db_vol: float = 0.0) -> void:
+	if _players.is_empty() or stream == null:
+		return
+	var p: AudioStreamPlayer = _players[_next_idx]
 	_next_idx = (_next_idx + 1) % _players.size()
-	p.stream = wav
+	p.volume_db = db_vol
+	p.stream = stream
 	p.play()
