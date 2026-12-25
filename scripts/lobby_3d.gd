@@ -2,7 +2,7 @@ extends Control
 ## Actual two-screen menu: live configurable garage, then illustrated match setup.
 const UI := preload("res://scripts/menu_style.gd")
 const GARAGE := preload("res://scripts/garage_skin.gd")
-const BUTTONS := preload("res://scripts/royale_buttons.gd")
+const BUTTONS := preload("res://scripts/punchcar_buttons.gd")
 const HOME := preload("res://scripts/home_skin.gd")
 const MATCH_SKIN := preload("res://scripts/match_skin.gd")
 const HOME_BG := preload("res://assets/ui/home/home_garage_bg.png")
@@ -409,7 +409,7 @@ func _build_home_page() -> void:
 	xp_lbl.add_theme_constant_override("shadow_offset_x", 1)
 	xp_lbl.add_theme_constant_override("shadow_offset_y", 1)
 
-	# Top-Center: Metallic PUNCH CAR ROYALE emblem
+	# Top-Center: Metallic PUNCH CAR emblem
 	var logo := UI.image_rect(_ui_root, HOME_LOGO, Rect2((w - 300.0) * 0.5, y + 2.0, 300.0, 162.0), false)
 	logo.name = "HomeLogo"
 
@@ -598,8 +598,8 @@ func _build_garage_header() -> void:
 	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 255, y), Vector2(cx + 255, y), Vector2(cx + 225, y + 50), Vector2(cx - 225, y + 50)]), Color("#0f2334"))
 	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 255, y), Vector2(cx - 249, y), Vector2(cx - 220, y + 50), Vector2(cx - 226, y + 50)]), GARAGE.AMBER)
 	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx + 249, y), Vector2(cx + 255, y), Vector2(cx + 226, y + 50), Vector2(cx + 220, y + 50)]), GARAGE.AMBER)
-	UI.label(_ui_root, "PUNCH CAR ROYALE /", Rect2(cx - 224, y + 4, 263, 42), 21, GARAGE.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
-	UI.label(_ui_root, "CUSTOMIZE", Rect2(cx + 46, y + 4, 174, 42), 21, GARAGE.AMBER, true, HORIZONTAL_ALIGNMENT_LEFT)
+	UI.label(_ui_root, "PUNCH CAR /", Rect2(cx - 228, y + 4, 232, 42), 21, GARAGE.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.label(_ui_root, "CUSTOMIZE", Rect2(cx + 12, y + 4, 208, 42), 21, GARAGE.AMBER, true, HORIZONTAL_ALIGNMENT_LEFT)
 	var coin_p := HOME.panel(_ui_root, Rect2(w - 190, y + 8, 172, 36), 8)
 	UI.image_rect(coin_p, _part(11), Rect2(8, 4, 28, 28),false)
 	UI.label(coin_p, "%d COINS" % GameConfig.coins, Rect2(40, 4, 126, 28), 16, Color("#fbbf24"), true)

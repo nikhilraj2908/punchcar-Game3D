@@ -14,7 +14,7 @@ compatibility/default_parent_skeleton_in_mesh_instance_3d=true
 
 [application]
 
-config/name="Punch Car Royale 3D"
+config/name="Punch Car"
 config/description="3D Cyber Colosseum car-combat brawler with spring-loaded boxing gloves and 9 tactical powers."
 run/main_scene="res://scenes/Loading3D.tscn"
 config/features=PackedStringArray("4.7", "Mobile")

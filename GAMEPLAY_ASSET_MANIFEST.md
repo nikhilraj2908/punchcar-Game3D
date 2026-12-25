@@ -1,4 +1,4 @@
-# Punch Car Royale 3D | Gameplay arena and HUD asset manifest
+# Punch Car | Gameplay arena and HUD asset manifest
 
 This is the gameplay presentation update for the **Reference Garage + Match Setup** edition. The updated scene is real-time 3D Godot geometry, not a flat screenshot or a menu-only image.
 
