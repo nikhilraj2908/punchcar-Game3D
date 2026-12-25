@@ -19,6 +19,7 @@ const BODY_MODELS := [
 const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
 const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
 const GLOVE_MODEL := preload("res://assets/models/boxing_glove.glb")
+const NITRO_SHADER := preload("res://assets/models/nitro_flame.gdshader")
 var _locator_ring: MeshInstance3D
 var _locator_pulse: MeshInstance3D
 var _steer_visual := 0.0
@@ -97,7 +98,7 @@ var _body_root: Node3D
 var _steer_fl: Node3D
 var _steer_fr: Node3D
 var _wheel_meshes: Array[Node3D] = []
-var _nitro_flames: Array[MeshInstance3D] = []
+var _nitro_flames: Array[Dictionary] = []
 var _glove_pivot: Node3D
 var _glove_mesh: Node3D
 var _spring_coils: Array[MeshInstance3D] = []
@@ -162,7 +163,6 @@ func build_visuals() -> void:
 	var paint: Dictionary = GameConfig.PAINTS[clampi(paint_idx, 0, GameConfig.PAINTS.size() - 1)]
 	var wheel_cfg: Dictionary = GameConfig.WHEELS[clampi(wheel_idx, 0, GameConfig.WHEELS.size() - 1)]
 	var glove_cfg: Dictionary = GameConfig.GLOVES[clampi(glove_idx, 0, GameConfig.GLOVES.size() - 1)]
-	var trail_cfg: Dictionary = GameConfig.TRAILS[clampi(trail_idx, 0, GameConfig.TRAILS.size() - 1)]
 
 	var dark_mat := StandardMaterial3D.new()
 	dark_mat.albedo_color = Color("#0f172a")
@@ -200,24 +200,11 @@ func build_visuals() -> void:
 		_locator_pulse.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(_locator_pulse)
 
-	# Quad Chrome Exhausts + Nitro Flames
-	var flame_mat := StandardMaterial3D.new()
-	flame_mat.albedo_color = trail_cfg["color"]
-	flame_mat.emission_enabled = true
-	flame_mat.emission = trail_cfg["color"]
-	flame_mat.emission_energy_multiplier = 2.2
-	for sx in [-0.6, 0.6]:
-		var fl := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.02
-		cm.bottom_radius = 0.24
-		cm.height = 1.1
-		fl.mesh = cm
-		fl.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
-		fl.position = Vector3(sx, 0.62, hull_l * 0.58 + 0.55)
-		fl.material_override = flame_mat
-		_body_root.add_child(fl)
-		_nitro_flames.append(fl)
+	# Quad Chrome Exhausts + Sculpted Nitro Trails
+	var trail_style: int = clampi(trail_idx, 0, GameConfig.TRAILS.size() - 1)
+	var ex_x: float = hull_w * 0.28
+	var ex_z: float = [2.66, 2.71, 2.51, 2.81][clampi(body_idx, 0, 3)]
+	_build_nitro_plumes(ex_x, 0.55, ex_z, trail_style)
 
 	# 4 Wheels
 	var wx := hull_w * 0.54
@@ -572,6 +559,382 @@ func _add_cuff_ribs(parent: Node3D, rib_mat: Material, count: int = 8) -> void:
 		rib.rotation.z = a + PI * 0.5
 		rib.material_override = rib_mat
 		parent.add_child(rib)
+
+
+func _build_nitro_plumes(ex_x: float, ex_y: float, ex_z: float, style: int) -> void:
+	var plume_len: float = [2.35, 2.15, 2.22][style]
+	var peak_r: float = [0.27, 0.33, 0.30][style]
+
+	var core_mat := ShaderMaterial.new()
+	core_mat.shader = NITRO_SHADER
+	core_mat.set_shader_parameter("trail_style", float(style))
+	core_mat.set_shader_parameter("boost_amount", 0.45)
+	core_mat.set_shader_parameter("speed_factor", 1.0)
+	core_mat.render_priority = 0
+
+	var shell_mat := ShaderMaterial.new()
+	shell_mat.shader = NITRO_SHADER
+	shell_mat.set_shader_parameter("trail_style", float(style))
+	shell_mat.set_shader_parameter("boost_amount", 0.45)
+	shell_mat.set_shader_parameter("speed_factor", 1.0)
+	shell_mat.render_priority = 1
+
+	var fins_mat := ShaderMaterial.new()
+	fins_mat.shader = NITRO_SHADER
+	fins_mat.set_shader_parameter("trail_style", float(style))
+	fins_mat.set_shader_parameter("boost_amount", 0.45)
+	fins_mat.set_shader_parameter("speed_factor", 1.0)
+	fins_mat.render_priority = 2
+
+	var core_mesh := _build_teardrop_mesh(0.62, 0.145, 0.095, 0.22, 10, 10, 0.0, style)
+	var shell_mesh := _build_teardrop_mesh(plume_len * 0.92, peak_r * 0.88, 0.115, 0.16, 14, 14, 0.5, style)
+	var fins_mesh := _build_flame_fins_mesh(plume_len, peak_r, style)
+
+	var accent_mat := StandardMaterial3D.new()
+	accent_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	accent_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	accent_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	accent_mat.vertex_color_use_as_albedo = true
+	accent_mat.no_depth_test = false
+	accent_mat.render_priority = 3
+	if style == 0:
+		accent_mat.albedo_color = Color(0.55, 0.97, 1.0, 1.0)
+	elif style == 1:
+		accent_mat.albedo_color = Color(1.0, 0.72, 0.22, 1.0)
+	else:
+		accent_mat.albedo_color = Color(0.95, 0.65, 1.0, 1.0)
+
+	var layer_meshes: Array[Mesh] = [core_mesh, shell_mesh, fins_mesh]
+	var layer_mats: Array[ShaderMaterial] = [core_mat, shell_mat, fins_mat]
+
+	for side in [-1.0, 1.0]:
+		var root := Node3D.new()
+		root.position = Vector3(side * ex_x, ex_y, ex_z)
+		_body_root.add_child(root)
+
+		for li in 3:
+			var mi := MeshInstance3D.new()
+			mi.mesh = layer_meshes[li]
+			mi.material_override = layer_mats[li]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			root.add_child(mi)
+
+		var accents: Array[Dictionary] = []
+		if style == 2:
+			for b in 4:
+				var bolt_mi := MeshInstance3D.new()
+				bolt_mi.mesh = _build_lightning_bolt_mesh(float(b) + (0.0 if side < 0.0 else 0.5), plume_len)
+				bolt_mi.material_override = accent_mat
+				bolt_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				bolt_mi.rotation.z = float(b) * TAU / 4.0
+				root.add_child(bolt_mi)
+				accents.append({"node": bolt_mi, "phase": float(b) * 0.25 + (0.0 if side < 0.0 else 0.5), "base_angle": float(b) * TAU / 4.0})
+		else:
+			var count := 5 if style == 0 else 6
+			var streak_mesh := _build_streak_shard_mesh(style)
+			for s in count:
+				var smi := MeshInstance3D.new()
+				smi.mesh = streak_mesh
+				smi.material_override = accent_mat
+				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var ang := float(s) * TAU / float(count) + (0.3 if side > 0.0 else 0.0)
+				smi.rotation.z = ang
+				root.add_child(smi)
+				accents.append({"node": smi, "phase": float(s) / float(count) + (0.2 if side > 0.0 else 0.0), "base_angle": ang})
+
+		_nitro_flames.append({
+			"root": root,
+			"mats": [core_mat, shell_mat, fins_mat],
+			"accents": accents,
+			"style": style,
+			"len": plume_len,
+			"phase": 0.0 if side < 0.0 else 1.7,
+		})
+	_update_nitro_visuals(kart_name.is_empty())
+
+
+func _flame_radius_at(u: float, peak_r: float, mouth_r: float, peak_u: float, style: int, seed: float) -> float:
+	if u <= peak_u:
+		var t_in := clampf(u / maxf(0.01, peak_u), 0.0, 1.0)
+		var ease := sin(t_in * PI * 0.5)
+		return lerpf(mouth_r, peak_r, ease)
+	var t_out := clampf((u - peak_u) / maxf(0.01, 1.0 - peak_u), 0.0, 1.0)
+	var exp_p := 1.15 if style == 0 else 0.96
+	var base := peak_r * pow(maxf(0.0, 1.0 - t_out), exp_p)
+	if seed >= 0.0:
+		var freq := 14.0 if style == 0 else (18.0 if style == 1 else 22.0)
+		var amp := 0.09 if style == 0 else (0.18 if style == 1 else 0.22)
+		base *= (1.0 + amp * sin(t_out * freq + seed * TAU))
+	return maxf(0.002, base)
+
+
+func _push_flame_vtx(st: SurfaceTool, col: Color, nrm: Vector3, uv: Vector2, pos: Vector3) -> void:
+	st.set_color(col)
+	st.set_normal(nrm)
+	st.set_uv(uv)
+	st.add_vertex(pos)
+
+
+func _build_teardrop_mesh(length: float, peak_r: float, mouth_r: float, peak_u: float, rings: int, radial: int, layer_role: float, style: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var vtx_col := Color(0.25 if layer_role < 0.25 else 0.65, layer_role, 0.0, 1.0)
+	var ring_verts: Array[Array] = []
+	var ring_norms: Array[Array] = []
+	var ring_uvs: Array[Array] = []
+	for i in rings + 1:
+		var u := float(i) / float(rings)
+		var z := lerpf(-0.025, length, u)
+		var r: float = 0.01 if i == rings else _flame_radius_at(u, peak_r, mouth_r, peak_u, style, -1.0)
+		var pts: Array[Vector3] = []
+		var nrms: Array[Vector3] = []
+		var uvs: Array[Vector2] = []
+		for j in radial + 1:
+			var a := float(j) * TAU / float(radial)
+			var w_mod := 1.0
+			if layer_role >= 0.25 and style > 0 and i > 1 and i < rings:
+				w_mod = 1.0 + 0.10 * sin(a * 5.0 + u * 9.0)
+			var rad := r * w_mod
+			pts.append(Vector3(cos(a) * rad, sin(a) * rad, z))
+			var nrm := Vector3(cos(a), sin(a), 0.22 if u > peak_u else -0.35).normalized()
+			nrms.append(nrm)
+			uvs.append(Vector2(u, float(j) / float(radial)))
+		ring_verts.append(pts)
+		ring_norms.append(nrms)
+		ring_uvs.append(uvs)
+
+	for i in rings:
+		for j in radial:
+			var a_v: Vector3 = ring_verts[i][j]
+			var b_v: Vector3 = ring_verts[i + 1][j]
+			var c_v: Vector3 = ring_verts[i + 1][j + 1]
+			var d_v: Vector3 = ring_verts[i][j + 1]
+			var a_n: Vector3 = ring_norms[i][j]
+			var b_n: Vector3 = ring_norms[i + 1][j]
+			var c_n: Vector3 = ring_norms[i + 1][j + 1]
+			var d_n: Vector3 = ring_norms[i][j + 1]
+			var a_uv: Vector2 = ring_uvs[i][j]
+			var b_uv: Vector2 = ring_uvs[i + 1][j]
+			var c_uv: Vector2 = ring_uvs[i + 1][j + 1]
+			var d_uv: Vector2 = ring_uvs[i][j + 1]
+			_push_flame_vtx(st, vtx_col, a_n, a_uv, a_v)
+			_push_flame_vtx(st, vtx_col, b_n, b_uv, b_v)
+			_push_flame_vtx(st, vtx_col, c_n, c_uv, c_v)
+			_push_flame_vtx(st, vtx_col, a_n, a_uv, a_v)
+			_push_flame_vtx(st, vtx_col, c_n, c_uv, c_v)
+			_push_flame_vtx(st, vtx_col, d_n, d_uv, d_v)
+	return st.commit()
+
+
+func _build_flame_fins_mesh(length: float, peak_r: float, style: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var segs := 12
+	var fin_count := 6
+	for k in fin_count:
+		var ang := float(k) * PI / float(fin_count)
+		var dir := Vector3(cos(ang), sin(ang), 0.0)
+		var nrm := Vector3(-sin(ang), cos(ang), 0.0)
+		var seed := float(k) / float(fin_count) + 0.08
+		var col := Color(seed, 1.0, 0.0, 1.0)
+		var p_l: Array[Vector3] = []
+		var p_m: Array[Vector3] = []
+		var p_r: Array[Vector3] = []
+		var uv_e: Array[Vector2] = []
+		var uv_m: Array[Vector2] = []
+		for i in segs + 1:
+			var u := float(i) / float(segs)
+			var z := lerpf(-0.02, length, u)
+			var w: float = 0.002 if i == segs else _flame_radius_at(u, peak_r, 0.12, 0.16, style, seed)
+			p_l.append(-dir * w + Vector3(0.0, 0.0, z))
+			p_m.append(Vector3(0.0, 0.0, z))
+			p_r.append(dir * w + Vector3(0.0, 0.0, z))
+			uv_e.append(Vector2(u, 1.0))
+			uv_m.append(Vector2(u, 0.0))
+		for i in segs:
+			_push_flame_vtx(st, col, nrm, uv_e[i], p_l[i])
+			_push_flame_vtx(st, col, nrm, uv_e[i + 1], p_l[i + 1])
+			_push_flame_vtx(st, col, nrm, uv_m[i + 1], p_m[i + 1])
+			_push_flame_vtx(st, col, nrm, uv_e[i], p_l[i])
+			_push_flame_vtx(st, col, nrm, uv_m[i + 1], p_m[i + 1])
+			_push_flame_vtx(st, col, nrm, uv_m[i], p_m[i])
+			_push_flame_vtx(st, col, nrm, uv_m[i], p_m[i])
+			_push_flame_vtx(st, col, nrm, uv_m[i + 1], p_m[i + 1])
+			_push_flame_vtx(st, col, nrm, uv_e[i + 1], p_r[i + 1])
+			_push_flame_vtx(st, col, nrm, uv_m[i], p_m[i])
+			_push_flame_vtx(st, col, nrm, uv_e[i + 1], p_r[i + 1])
+			_push_flame_vtx(st, col, nrm, uv_e[i], p_r[i])
+	return st.commit()
+
+
+func _build_streak_shard_mesh(style: int) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half_w := 0.032 if style == 0 else 0.055
+	var len_s := 0.56 if style == 0 else 0.34
+	var head := Vector3(0.0, 0.0, -len_s * 0.25)
+	var mid_l := Vector3(-half_w, 0.0, len_s * 0.18)
+	var mid_r := Vector3(half_w, 0.0, len_s * 0.18)
+	var mid_u := Vector3(0.0, half_w, len_s * 0.18)
+	var mid_d := Vector3(0.0, -half_w, len_s * 0.18)
+	var tail := Vector3(0.0, 0.0, len_s)
+	var c_hot := Color(1.0, 1.0, 1.0, 0.95)
+	var c_tail := Color(1.0, 0.7, 0.4, 0.0) if style == 1 else Color(0.25, 0.85, 1.0, 0.0)
+	var pairs_a: Array[Vector3] = [mid_l, mid_d]
+	var pairs_b: Array[Vector3] = [mid_r, mid_u]
+	var pairs_n: Array[Vector3] = [Vector3.UP, Vector3.RIGHT]
+	for pi in 2:
+		var p_a := pairs_a[pi]
+		var p_b := pairs_b[pi]
+		var n := pairs_n[pi]
+		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, head)
+		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, p_a)
+		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, p_b)
+		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, p_a)
+		_push_flame_vtx(st, c_tail, n, Vector2.ONE, tail)
+		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, p_b)
+	return st.commit()
+
+
+func _build_lightning_bolt_mesh(seed: float, plume_len: float) -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array[Vector3] = []
+	var steps := 7
+	for i in steps + 1:
+		var u := float(i) / float(steps)
+		var z := lerpf(0.14, plume_len * 1.04, u)
+		var base_r := lerpf(0.16, 0.36, sin(u * PI * 0.72)) * (1.0 - u * 0.48)
+		var jig := sin(u * 19.0 + seed * 4.3) * 0.12 + cos(u * 31.0 - seed * 2.7) * 0.07
+		var lat := cos(u * 23.0 + seed * 5.1) * 0.13
+		pts.append(Vector3(base_r + jig, lat, z))
+	_push_bolt_ribbon(st, pts, 0.036, Color(1.0, 0.94, 1.0, 0.96), Color(0.65, 0.18, 1.0, 0.0))
+	var b0: Vector3 = pts[3]
+	var branch: Array[Vector3] = [
+		b0,
+		b0 + Vector3(0.16, 0.11, 0.24),
+		b0 + Vector3(0.24, -0.05, 0.48),
+		b0 + Vector3(0.15, 0.08, 0.70),
+	]
+	_push_bolt_ribbon(st, branch, 0.024, Color(0.96, 0.85, 1.0, 0.92), Color(0.55, 0.12, 1.0, 0.0))
+	return st.commit()
+
+
+func _push_bolt_ribbon(st: SurfaceTool, pts: Array[Vector3], width: float, col_start: Color, col_end: Color) -> void:
+	for i in pts.size() - 1:
+		var t0 := float(i) / float(pts.size() - 1)
+		var t1 := float(i + 1) / float(pts.size() - 1)
+		var w0 := width * (1.0 - t0 * 0.7)
+		var w1 := width * (1.0 - t1 * 0.7)
+		var p0 := pts[i]
+		var p1 := pts[i + 1]
+		var c0 := col_start.lerp(col_end, t0 * t0)
+		var c1 := col_start.lerp(col_end, t1 * t1)
+		for side_off in [Vector3(0.0, 1.0, 0.0), Vector3(1.0, 0.0, 0.0)]:
+			var o0: Vector3 = side_off * w0
+			var o1: Vector3 = side_off * w1
+			var n := Vector3(side_off.y, side_off.x, 0.0).normalized()
+			_push_flame_vtx(st, c0, n, Vector2.ZERO, p0 - o0)
+			_push_flame_vtx(st, c0, n, Vector2.ZERO, p0 + o0)
+			_push_flame_vtx(st, c1, n, Vector2.ONE, p1 + o1)
+			_push_flame_vtx(st, c0, n, Vector2.ZERO, p0 - o0)
+			_push_flame_vtx(st, c1, n, Vector2.ONE, p1 + o1)
+			_push_flame_vtx(st, c1, n, Vector2.ONE, p1 - o1)
+
+
+func update_nitro_preview(delta: float) -> void:
+	_time += delta
+	_update_nitro_visuals(true)
+
+
+func _update_nitro_visuals(preview_mode: bool = false) -> void:
+	if _nitro_flames.is_empty():
+		return
+	var spd := maxf(Vector2(velocity.x, velocity.z).length(), absf(speed))
+	var boosting := boost_timer > 0.0
+	var hidden := not preview_mode and (not is_alive or is_falling)
+	var reverse := not preview_mode and speed < -1.0
+
+	var len_scale := 1.0
+	var rad_scale := 1.0
+	var boost_param := 0.45
+	var spd_param := 0.85
+
+	if preview_mode:
+		len_scale = 1.04
+		rad_scale = 1.0
+		boost_param = 0.56
+		spd_param = 0.92
+	elif reverse:
+		len_scale = 0.25
+		rad_scale = 0.58
+		boost_param = 0.05
+		spd_param = 0.28
+	elif boosting:
+		len_scale = 1.58
+		rad_scale = 1.24
+		boost_param = 1.0
+		spd_param = 1.35
+	elif not hidden:
+		var spd_norm := clampf(spd / 21.5, 0.0, 1.0)
+		len_scale = lerpf(0.45, 1.10, spd_norm)
+		rad_scale = lerpf(0.76, 1.04, spd_norm)
+		boost_param = lerpf(0.14, 0.48, spd_norm)
+		spd_param = lerpf(0.42, 1.0, spd_norm)
+
+	for entry in _nitro_flames:
+		var root: Node3D = entry["root"]
+		if not is_instance_valid(root):
+			continue
+		root.visible = not hidden
+		if hidden:
+			continue
+		var ph: float = float(entry["phase"])
+		var pulse := 1.0 + 0.065 * sin(_time * 28.0 + ph) + 0.03 * cos(_time * 43.0 - ph * 1.7)
+		var r_pulse := 1.0 + 0.045 * sin(_time * 22.0 + ph * 0.9)
+		root.scale = Vector3(rad_scale * r_pulse, rad_scale * r_pulse, len_scale * pulse)
+
+		var mats: Array = entry["mats"]
+		for m in mats:
+			var sm := m as ShaderMaterial
+			if sm != null:
+				sm.set_shader_parameter("boost_amount", boost_param)
+				sm.set_shader_parameter("speed_factor", spd_param)
+
+		var style: int = int(entry["style"])
+		var p_len: float = float(entry["len"])
+		var accents: Array = entry["accents"]
+		if style == 2:
+			var snap := floorf(_time * 16.0)
+			for i in accents.size():
+				var acc: Dictionary = accents[i]
+				var anode: Node3D = acc["node"]
+				if not is_instance_valid(anode):
+					continue
+				var b_ang: float = float(acc["base_angle"])
+				var step_hash := sin(snap * 12.9898 + float(i) * 78.233 + ph)
+				anode.visible = not reverse and (preview_mode or boosting or step_hash > -0.35)
+				anode.rotation.z = b_ang + snap * 1.7 + float(i) * 0.8
+				var sc_b := lerpf(0.82, 1.18, 0.5 + 0.5 * sin(snap * 9.1 + float(i)))
+				anode.scale = Vector3(sc_b, sc_b, sc_b)
+		else:
+			var stream_spd := 2.4 if style == 0 else 1.85
+			for i in accents.size():
+				var acc: Dictionary = accents[i]
+				var anode: Node3D = acc["node"]
+				if not is_instance_valid(anode):
+					continue
+				if reverse:
+					anode.visible = false
+					continue
+				anode.visible = true
+				var ap: float = float(acc["phase"])
+				var frac := fposmod(_time * stream_spd + ap, 1.0)
+				var ang: float = float(acc["base_angle"]) + _time * (1.2 if style == 1 else 0.45)
+				var rad := lerpf(0.24, 0.05, frac) if style == 0 else lerpf(0.20, 0.36, sin(frac * PI))
+				anode.position = Vector3(cos(ang) * rad, sin(ang) * rad, lerpf(0.24, p_len * 1.12, frac))
+				var s_tip := maxf(0.08, sin(frac * PI))
+				anode.scale = Vector3(s_tip, s_tip, 0.65 + s_tip * 0.65)
 
 
 func _build_star_mesh(outer_r: float, inner_r: float, height: float) -> ArrayMesh:
@@ -1222,11 +1585,7 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		if is_instance_valid(w):
 			w.rotation.x -= speed * delta / 0.72
 
-	# Jittering Nitro Flames
-	for fl in _nitro_flames:
-		if is_instance_valid(fl):
-			var base_s := 1.4 if boost_timer > 0.0 else (0.75 if spd > 8.0 else 0.25)
-			fl.scale = Vector3(1.0, base_s + _rng.randf_range(-0.15, 0.25), 1.0)
+	_update_nitro_visuals(false)
 
 	# Body hover lift & wobble
 	if is_instance_valid(_body_root):
