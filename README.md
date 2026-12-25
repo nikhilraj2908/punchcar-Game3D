@@ -1,4 +1,4 @@
-# Punch Car Royale 3D — Web-inspired Godot update
+# Punch Car — Web-inspired Godot update
 
 ## Open and run
 1. Extract the **complete project** ZIP to a new folder. Do not overwrite your original backup.

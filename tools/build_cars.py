@@ -1,4 +1,4 @@
-"""Original Punch Car Royale low-poly 3D assets. Run: blender -b -t 4 -P tools/build_cars.py -- <project> <standalone-dir>"""
+"""Original Punch Car low-poly 3D assets. Run: blender -b -t 4 -P tools/build_cars.py -- <project> <standalone-dir>"""
 import bpy, math, sys, os
 from mathutils import Vector
 from math import sin, cos, pi
