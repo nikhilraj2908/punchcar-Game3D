@@ -427,6 +427,10 @@ func _build_local_profile(pid: int, slot: int, ready: bool) -> Dictionary:
 		"upg_speed": GameConfig.upg_speed,
 		"upg_punch": GameConfig.upg_punch,
 		"upg_turn": GameConfig.upg_turn,
+		"max_hp": GameConfig.get_player_max_hp(),
+		"power_bonus": GameConfig.get_player_power_duration(0.0),
+		"boost_spd": GameConfig.get_boost_speed_bonus(),
+		"boost_dur": GameConfig.get_boost_duration_mult(),
 		"ready": ready,
 	}
 

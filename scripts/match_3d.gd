@@ -199,7 +199,9 @@ func _spawn_kart(roster_idx: int) -> void:
 			String(prof.get("name", "Player")), is_local_kart, roster_idx,
 			int(prof.get("body", 1)), int(prof.get("paint", 0)),
 			int(prof.get("wheel", 0)), int(prof.get("glove", 0)), int(prof.get("trail", 0)),
-			pid, int(prof.get("upg_speed", 1)), int(prof.get("upg_punch", 0)), int(prof.get("upg_turn", 1))
+			pid, int(prof.get("upg_speed", 1)), int(prof.get("upg_punch", 0)), int(prof.get("upg_turn", 1)),
+			float(prof.get("max_hp", 100.0)), float(prof.get("power_bonus", 0.0)),
+			float(prof.get("boost_spd", 0.0)), float(prof.get("boost_dur", 1.0))
 		)
 		if LanManager.is_host():
 			k.is_human_remote = (pid > 1)
@@ -427,6 +429,7 @@ func _update_camera(delta: float) -> void:
 
 func _cycle_camera() -> void:
 	GameConfig.camera_style = (GameConfig.camera_style + 1) % 3
+	GameConfig.save_progress()
 
 
 func _on_peer_left_match(pid: int) -> void:
@@ -487,8 +490,8 @@ func _on_mystery_blocked(kart: Node3D) -> void:
 func _on_boost_pad_hit(kart: Node3D) -> void:
 	if playing and countdown_timer <= 0.0 and kart is Kart3D:
 		var k := kart as Kart3D
-		k.boost_timer = 1.5
-		k.speed = maxf(k.speed, 28.0)
+		k.boost_timer = 1.5 * k.boost_dur_mult
+		k.speed = maxf(k.speed, 28.0 * (1.0 + k.boost_speed_bonus))
 		Sound3D.play_boost_pad(Sound3D.gain_for_arena(k.global_position, true))
 		_spawn_sparks(k.global_position + Vector3(0.0, 0.6, 0.0), Color("#34d399"), 8)
 		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
@@ -509,7 +512,7 @@ func _on_tire_bounced(kart: Node3D, away_dir: Vector3) -> void:
 func _on_crate_smashed(kart: Node3D, crate_pos: Vector3) -> void:
 	if playing and countdown_timer <= 0.0 and kart is Kart3D:
 		var k := kart as Kart3D
-		k.boost_timer = 1.2
+		k.boost_timer = 1.2 * k.boost_dur_mult
 		Sound3D.play_crate_smash(Sound3D.gain_for_arena(crate_pos, true))
 		_spawn_sparks(crate_pos, Color("#fb923c"), 14)
 		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
@@ -561,19 +564,20 @@ func _on_power_activated(kart: Kart3D, p_type: int) -> void:
 	var fwd_dir := -kart.global_transform.basis.z
 	var seed_val := _rng.randi() & 0x7fffffff
 
+	var p_dur := GameConfig.POWER_DURATION + kart.power_dur_bonus
 	if p_type == GameConfig.PowerType.TRAP_CIRCLE:
-		arena.spawn_trap_circle(kart.global_position + back_dir * 11.5, GameConfig.POWER_DURATION, kart.get_instance_id(), kart.roster_idx)
+		arena.spawn_trap_circle(kart.global_position + back_dir * 11.5, p_dur, kart.get_instance_id(), kart.roster_idx)
 	elif p_type == GameConfig.PowerType.TYRE_JAM:
 		_spawn_shockwave(kart.global_position + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 18.0)
-		arena.spawn_tire_jam_elements(kart.global_position, fwd_dir, GameConfig.POWER_DURATION, kart.get_instance_id(), seed_val)
+		arena.spawn_tire_jam_elements(kart.global_position, fwd_dir, p_dur, kart.get_instance_id(), seed_val)
 		for other in alive_karts:
 			if is_instance_valid(other) and other != kart and kart.global_position.distance_to(other.global_position) <= 10.0:
-				other.tyre_jam_timer = GameConfig.POWER_DURATION
+				other.tyre_jam_timer = p_dur
 	elif p_type == GameConfig.PowerType.PUNCH_LOCK:
 		_spawn_shockwave(kart.global_position + Vector3(0.0, 0.8, 0.0), Color("#f43f5e"), 28.0)
 		for other in alive_karts:
 			if is_instance_valid(other) and other != kart and kart.global_position.distance_to(other.global_position) <= 56.0:
-				other.punch_lock_timer = GameConfig.POWER_DURATION
+				other.punch_lock_timer = p_dur
 
 	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
 		_rpc_power_activated_fx.rpc(kart.roster_idx, p_type, kart.global_position, back_dir, fwd_dir, seed_val)
@@ -920,13 +924,8 @@ func _present_match_results() -> void:
 				rank += 1
 	if rank == 1:
 		Sound3D.play_victory()
-	GameConfig.coins += (40 if rank == 1 else 20) + p_kos * 15
-	GameConfig.player_xp += (220 if rank == 1 else 100) + p_kos * 45
-	while GameConfig.player_xp >= GameConfig.player_xp_max:
-		GameConfig.player_xp -= GameConfig.player_xp_max
-		GameConfig.player_level += 1
-		GameConfig.player_xp_max += 250
-	hud.show_results(rank == 1, rank, roster_kills.size(), p_kos, roster_names, roster_kills)
+	var rewards := GameConfig.award_match_rewards(rank, roster_kills.size(), p_kos)
+	hud.show_results(rank == 1, rank, roster_kills.size(), p_kos, roster_names, roster_kills, rewards)
 
 
 @rpc("authority", "call_remote", "reliable")

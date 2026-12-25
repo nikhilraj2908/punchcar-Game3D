@@ -53,6 +53,12 @@ var _tuning := false
 var _page := 0
 var _powers_modal_open := false
 var _home_modal := ""
+var _shop_tab := 0
+var _shop_feedback := ""
+var _shop_feedback_ok := true
+var _unlock_kind := ""
+var _unlock_index := 0
+var _name_draft := ""
 var _room_name_draft := ""
 var _join_ip_draft := ""
 var _room_max_players := 4
@@ -355,6 +361,7 @@ func _input(event: InputEvent) -> void:
 	if (_powers_modal_open or not _home_modal.is_empty()) and event.is_action_pressed("ui_cancel"):
 		_powers_modal_open = false
 		_home_modal = ""
+		_shop_feedback = ""
 		_rebuild_ui()
 		get_viewport().set_input_as_handled()
 
@@ -446,13 +453,14 @@ func _build_home_page() -> void:
 	UI.rect(_ui_root, Rect2(0, y, w, 90), Color(0.02, 0.05, 0.11, 0.62))
 	UI.rect(_ui_root, Rect2(0, y + 88, w, 1), Color("#234966"))
 
-	# Top-Left: Hexagonal Level Shield + Player Name + XP Bar
+	# Top-Left: Hexagonal Level Shield + Player Name + Rank + XP Bar
 	HOME.shield_badge(_ui_root, Rect2(20, y + 8, 72, 76), GameConfig.player_level)
-	UI.label(_ui_root, GameConfig.player_name, Rect2(102, y + 14, 240, 28), 21, Color("#ffffff"), true)
-	var xp_bg := UI.panel(_ui_root, Rect2(102, y + 48, 210, 18), Color(0.03, 0.09, 0.16, 0.90), Color("#366b8e"), 5, 1)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(102, y + 6, 250, 26), 21, Color("#ffffff"), true)
+	UI.label(_ui_root, GameConfig.get_rank_title(), Rect2(102, y + 29, 250, 18), 11, Color("#38bdf8"), true)
+	var xp_bg := UI.panel(_ui_root, Rect2(102, y + 50, 210, 18), Color(0.03, 0.09, 0.16, 0.90), Color("#366b8e"), 5, 1)
 	var xp_ratio := clampf(float(GameConfig.player_xp) / maxf(1.0, float(GameConfig.player_xp_max)), 0.0, 1.0)
 	UI.rect(xp_bg, Rect2(2, 2, maxf(6.0, 206.0 * xp_ratio), 14), Color("#22d3ee"))
-	var xp_lbl := UI.label(_ui_root, "%d / %d XP" % [GameConfig.player_xp, GameConfig.player_xp_max], Rect2(108, y + 46, 200, 22), 12, Color("#f8fafc"), true)
+	var xp_lbl := UI.label(_ui_root, "%d / %d XP" % [GameConfig.player_xp, GameConfig.player_xp_max], Rect2(108, y + 48, 200, 22), 12, Color("#f8fafc"), true)
 	xp_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	xp_lbl.add_theme_constant_override("shadow_offset_x", 1)
 	xp_lbl.add_theme_constant_override("shadow_offset_y", 1)
@@ -466,22 +474,24 @@ func _build_home_page() -> void:
 	var coin_p := HOME.panel(_ui_root, Rect2(rx_edge - 364.0, y + 14, 198.0, 54), 10)
 	HOME.coin_icon(coin_p, Rect2(10, 9, 36, 36))
 	UI.label(coin_p, "%d COINS" % GameConfig.coins, Rect2(54, 6, 138, 24), 19, Color("#ffca50"), true)
-	UI.label(coin_p, "No gems, only coins", Rect2(54, 29, 138, 18), 11, Color("#9bb8ce"), false)
+	UI.label(coin_p, "Win & KO to earn", Rect2(54, 29, 138, 18), 11, Color("#9bb8ce"), false)
 	BUTTONS.orange_button(_ui_root, "ShopButton", "SHOP", Rect2(rx_edge - 154.0, y + 14, 154.0, 54), func():
+		_shop_feedback = ""
 		_home_modal = "shop"
 		_rebuild_ui()
 	, 21)
 	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(rx_edge - 154.0, y + 74, 154.0, 30), func():
 		GameConfig.muted = not GameConfig.muted
+		GameConfig.save_progress()
 		_rebuild_ui()
 	, 13)
 
 	# Left Column: Player Card + Orange CUSTOMIZE button
 	HOME.panel(_ui_root, Rect2(26, y + 176, 276, 184), 12)
 	HOME.shield_badge(_ui_root, Rect2(42, y + 192, 58, 62), GameConfig.player_level)
-	UI.label(_ui_root, GameConfig.player_name, Rect2(110, y + 192, 180, 28), 20, Color("#ffffff"), true)
-	UI.label(_ui_root, "Level %d" % GameConfig.player_level, Rect2(110, y + 220, 180, 20), 14, Color("#a9c4da"))
-	UI.label(_ui_root, "Points: %d XP" % GameConfig.player_xp, Rect2(110, y + 240, 180, 20), 14, Color("#fbbf24"), true)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(110, y + 188, 180, 26), 20, Color("#ffffff"), true)
+	UI.label(_ui_root, "Lv %d • %s" % [GameConfig.player_level, GameConfig.get_rank_title()], Rect2(110, y + 214, 182, 18), 12, Color("#a9c4da"))
+	UI.label(_ui_root, "W %d  •  KO %d  •  %d/%d XP" % [GameConfig.total_wins, GameConfig.total_kos, GameConfig.player_xp, GameConfig.player_xp_max], Rect2(110, y + 236, 182, 18), 11, Color("#fbbf24"), true)
 	BUTTONS.orange_button(_ui_root, "CustomizeButton", "CUSTOMIZE", Rect2(40, y + 282, 248, 62), func():
 		_page = 1
 		_tuning = false
@@ -584,6 +594,8 @@ func _build_home_page() -> void:
 		var item: Dictionary = side_items[i]
 		var sy := y + 186.0 + float(i) * 92.0
 		var b := BUTTONS.slate_button(_ui_root, String(item["name"]), "", Rect2(sx, sy, 92.0, 82.0), func():
+			_shop_feedback = ""
+			_name_draft = GameConfig.player_name
 			_home_modal = String(item["id"])
 			_rebuild_ui()
 		, 11)
@@ -621,60 +633,297 @@ func _build_home_modal() -> void:
 	if _home_modal in ["create_room", "join_room", "rooms", "room_lobby"]:
 		_build_lan_modal(w, h)
 		return
-	var mw := 520.0
-	var mh := 360.0
+	if _home_modal == "shop":
+		_build_shop_modal(w, h)
+		return
+	if _home_modal == "unlock_part":
+		_build_unlock_modal(w, h)
+		return
+	var mw := 580.0 if (_home_modal == "leaderboard" or _home_modal == "settings") else 520.0
+	var mh := 430.0 if (_home_modal == "leaderboard" or _home_modal == "settings") else 360.0
 	var mx := (w - mw) * 0.5
 	var my := (h - mh) * 0.5
 	UI.panel(_ui_root, Rect2(mx, my, mw, mh), Color("#0d1b2c"), Color("#38bdf8"), 12, 2)
 	var title := ""
 	var body := ""
 	match _home_modal:
-		"shop":
-			title = "COIN SHOP  (%d COINS)" % GameConfig.coins
-			body = "You have %d Coins (no gems, only coins!).\nWin matches and earn KOs to stack more Coins and XP!" % GameConfig.coins
 		"daily":
 			title = "DAILY REWARDS"
 			if not GameConfig.daily_claimed:
 				body = "Welcome back, %s!\nClaim your daily +100 Coins bonus right now." % GameConfig.player_name
 			else:
-				body = "Daily +100 Coins already claimed today!\nPlay matches to earn even more coins."
+				body = "Daily +100 Coins already claimed today!\nPlay matches to earn even more Coins & XP."
 		"leaderboard":
 			title = "ARENA LEADERBOARD"
-			body = "#1  %s   •   Level %d (%d XP)\n#2  VortexKing   •   Level 11 (1,890 XP)\n#3  NitroRex   •   Level 10 (1,540 XP)" % [GameConfig.player_name, GameConfig.player_level, GameConfig.player_xp]
+			var entries: Array[Dictionary] = [
+				{"name": GameConfig.player_name, "level": GameConfig.player_level, "xp": GameConfig.player_xp, "you": true},
+				{"name": "ApexViper", "level": 18, "xp": 1450, "you": false},
+				{"name": "CyberKing", "level": 15, "xp": 2100, "you": false},
+				{"name": "VortexQueen", "level": 13, "xp": 980, "you": false},
+				{"name": "VortexKing", "level": 11, "xp": 1890, "you": false},
+				{"name": "NitroRex", "level": 10, "xp": 1540, "you": false},
+			]
+			entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				if int(a["level"]) != int(b["level"]):
+					return int(a["level"]) > int(b["level"])
+				return int(a["xp"]) > int(b["xp"])
+			)
+			var lb_lines: Array[String] = []
+			for i in entries.size():
+				var e: Dictionary = entries[i]
+				var you_tag := "  [YOU]" if bool(e["you"]) else ""
+				lb_lines.append("#%d  %-13s  Lv %2d  (%d XP)%s" % [i + 1, String(e["name"]), int(e["level"]), int(e["xp"]), you_tag])
+			lb_lines.append("\nYour Record: %d Matches  •  %d Wins  •  %d Total KOs" % [GameConfig.total_matches, GameConfig.total_wins, GameConfig.total_kos])
+			body = "\n".join(lb_lines)
 		"settings":
-			title = "GAME SETTINGS"
-			body = "Adjust sound, auto-drive, and camera preferences."
+			title = "PROFILE & SETTINGS"
+			body = "Progress saves automatically to user://save.cfg."
 		"discord":
 			title = "COMMUNITY & DISCORD"
 			body = "Challenge friends on your local network or jump straight into Match Setup!"
-	_heading(title, mx + 24.0, my + 22.0, mw - 48.0, UI.CYAN)
-	var msg := UI.label(_ui_root, body, Rect2(mx + 26.0, my + 66.0, mw - 52.0, 150.0), 16, UI.WHITE, false)
+	_heading(title, mx + 24.0, my + 20.0, mw - 48.0, UI.CYAN)
+	var msg := UI.label(_ui_root, body, Rect2(mx + 26.0, my + 60.0, mw - 52.0, mh - 150.0), 15, UI.WHITE, false)
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	msg.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
 	msg.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 
 	if _home_modal == "daily" and not GameConfig.daily_claimed:
-		BUTTONS.orange_button(_ui_root, "ClaimDailyButton", "CLAIM +100 COINS", Rect2(mx + 40.0, my + 286.0, 220.0, 48.0), func():
-			GameConfig.daily_claimed = true
-			GameConfig.coins += 100
+		BUTTONS.orange_button(_ui_root, "ClaimDailyButton", "CLAIM +100 COINS", Rect2(mx + 40.0, my + mh - 74.0, 220.0, 48.0), func():
+			GameConfig.claim_daily_reward()
 			Sound3D.play_pickup()
 			_home_modal = ""
 			_rebuild_ui()
 		, 17)
 	elif _home_modal == "settings":
-		BUTTONS.slate_button(_ui_root, "ModalSoundToggle", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(mx + 26.0, my + 160.0, 224.0, 44.0), func():
+		UI.label(_ui_root, "PLAYER NAME", Rect2(mx + 26.0, my + 98.0, 180.0, 22), 13, Color("#93c5fd"), true)
+		var pname := _styled_line_edit(Rect2(mx + 26.0, my + 122.0, mw - 180.0, 38.0), _name_draft, "Enter driver name")
+		pname.name = "SettingsNameInput"
+		pname.text_changed.connect(func(txt: String): _name_draft = txt)
+		BUTTONS.orange_button(_ui_root, "SaveNameButton", "SAVE NAME", Rect2(mx + mw - 144.0, my + 122.0, 118.0, 38.0), func():
+			var clean := pname.text.strip_edges()
+			if not clean.is_empty():
+				GameConfig.player_name = clean.substr(0, 16)
+				_room_name_draft = "%s's Arena" % GameConfig.player_name
+				GameConfig.save_progress()
+				LanManager.sync_local_profile()
+			_rebuild_ui()
+		, 14)
+		BUTTONS.slate_button(_ui_root, "ModalSoundToggle", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(mx + 26.0, my + 178.0, 256.0, 42.0), func():
 			GameConfig.muted = not GameConfig.muted
+			GameConfig.save_progress()
 			_rebuild_ui()
 		, 15)
-		BUTTONS.slate_button(_ui_root, "ModalAutoToggle", "AUTO-DRIVE: " + ("ON" if GameConfig.auto_accelerate else "OFF"), Rect2(mx + 270.0, my + 160.0, 224.0, 44.0), func():
+		BUTTONS.slate_button(_ui_root, "ModalAutoToggle", "AUTO-DRIVE: " + ("ON" if GameConfig.auto_accelerate else "OFF"), Rect2(mx + 298.0, my + 178.0, 256.0, 42.0), func():
 			GameConfig.auto_accelerate = not GameConfig.auto_accelerate
+			GameConfig.save_progress()
 			_rebuild_ui()
 		, 15)
+		BUTTONS.slate_button(_ui_root, "ResetLv1Button", "START LV 1 CAREER", Rect2(mx + 26.0, my + 240.0, 256.0, 40.0), func():
+			GameConfig.reset_progress(true)
+			_refresh_preview_kart()
+			_rebuild_ui()
+		, 14)
+		BUTTONS.slate_button(_ui_root, "ResetDefaultButton", "RESET TO LV 12 DEFAULTS", Rect2(mx + 298.0, my + 240.0, 256.0, 40.0), func():
+			GameConfig.reset_progress(false)
+			_refresh_preview_kart()
+			_rebuild_ui()
+		, 14)
 	var close_x := mx + mw - 190.0 if (_home_modal == "daily" and not GameConfig.daily_claimed) else mx + (mw - 180.0) * 0.5
-	var close := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CLOSE", Rect2(close_x, my + 286.0, 160.0, 48.0), func():
+	var close := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CLOSE", Rect2(close_x, my + mh - 74.0, 160.0, 48.0), func():
 		_home_modal = ""
 		_rebuild_ui()
 	, 17)
+	close.grab_focus()
+
+
+func _build_shop_modal(w: float, h: float) -> void:
+	var mw := 790.0
+	var mh := 552.0
+	var mx := (w - mw) * 0.5
+	var my := (h - mh) * 0.5
+	UI.panel(_ui_root, Rect2(mx, my, mw, mh), Color("#0d1b2c"), Color("#38bdf8"), 12, 2)
+	_heading("COIN SHOP & GARAGE PERKS", mx + 24.0, my + 18.0, 440.0, UI.CYAN)
+	var bal_p := HOME.panel(_ui_root, Rect2(mx + mw - 270.0, my + 14.0, 246.0, 40.0), 8)
+	HOME.coin_icon(bal_p, Rect2(8, 5, 30, 30))
+	UI.label(bal_p, "%d COINS  •  LV %d" % [GameConfig.coins, GameConfig.player_level], Rect2(44, 6, 196, 28), 16, Color("#ffca50"), true)
+
+	_lan_chip("ShopTabPerks", "GARAGE PERKS (5)", Rect2(mx + 24.0, my + 62.0, 210.0, 34.0), _shop_tab == 0, func():
+		_shop_tab = 0
+		_shop_feedback = ""
+		_rebuild_ui()
+	, 14)
+	_lan_chip("ShopTabCosmetics", "GLOVES & PAINTS (6)", Rect2(mx + 244.0, my + 62.0, 220.0, 34.0), _shop_tab == 1, func():
+		_shop_tab = 1
+		_shop_feedback = ""
+		_rebuild_ui()
+	, 14)
+	UI.label(_ui_root, "Earn Coins & XP from KOs and match wins. Leveling up unlocks bonus gear free!", Rect2(mx + 24.0, my + 100.0, mw - 48.0, 20), 12, Color("#94a3b8"))
+
+	var col_w := 362.0
+	var card_h := 94.0
+	var start_y := my + 128.0
+	if _shop_tab == 0:
+		for i in GameConfig.PERK_ORDER.size():
+			var pid: String = GameConfig.PERK_ORDER[i]
+			var def: Dictionary = GameConfig.PERK_DEFS[pid]
+			var tier: int = GameConfig.get_perk_tier(pid)
+			var costs: Array = def["costs"]
+			var reqs: Array = def["req_levels"]
+			var labels: Array = def["tier_labels"]
+			var cx := mx + 24.0 + float(i % 2) * (col_w + 18.0)
+			var cy := start_y + float(int(i / 2.0)) * (card_h + 12.0)
+			var accent: Color = def["color"]
+			UI.panel(_ui_root, Rect2(cx, cy, col_w, card_h), Color("#091625"), Color("#295372"), 9, 1)
+			UI.rect(_ui_root, Rect2(cx + 8.0, cy + 10.0, 4.0, card_h - 20.0), accent)
+			UI.label(_ui_root, "%s  (%d/%d)" % [String(def["title"]), tier, costs.size()], Rect2(cx + 18.0, cy + 8.0, 220.0, 24), 15, Color.WHITE, true)
+			UI.label(_ui_root, String(def["summary"]), Rect2(cx + 18.0, cy + 32.0, 220.0, 22), 12, Color("#94a3b8"))
+			var cur_txt := "Now: %s" % String(labels[tier])
+			if tier < costs.size():
+				cur_txt += "  ->  Next: %s" % String(labels[tier + 1])
+			UI.label(_ui_root, cur_txt, Rect2(cx + 18.0, cy + 56.0, 232.0, 22), 12, accent, true)
+
+			var btn_r := Rect2(cx + col_w - 110.0, cy + 22.0, 98.0, 48.0)
+			if tier >= costs.size():
+				var max_b := BUTTONS.slate_button(_ui_root, "ShopPerk%s" % pid, "MAXED", btn_r, func(): pass, 13)
+				max_b.disabled = true
+			else:
+				var req_lvl := int(reqs[tier])
+				var cost := int(costs[tier])
+				if GameConfig.player_level < req_lvl:
+					var lock_b := BUTTONS.slate_button(_ui_root, "ShopPerk%s" % pid, "REQ LV %d" % req_lvl, btn_r, func():
+						_shop_feedback = "%s unlocks at Level %d." % [String(def["title"]), req_lvl]
+						_shop_feedback_ok = false
+						_rebuild_ui()
+					, 12)
+					lock_b.modulate = Color(0.85, 0.85, 0.9, 0.85)
+				else:
+					BUTTONS.orange_button(_ui_root, "ShopPerk%s" % pid, "BUY\n%dc" % cost, btn_r, func():
+						var err := GameConfig.buy_perk(pid)
+						if err.is_empty():
+							_shop_feedback = "Upgraded %s to %s!" % [String(def["title"]), String(labels[tier + 1])]
+							_shop_feedback_ok = true
+							Sound3D.play_pickup()
+						else:
+							_shop_feedback = err
+							_shop_feedback_ok = false
+						_rebuild_ui()
+					, 13)
+	else:
+		var cos_items: Array[Dictionary] = [
+			{"kind": "glove", "idx": 1, "name": GameConfig.GLOVES[1]["name"], "part": 5, "color": Color("#00f0ff")},
+			{"kind": "glove", "idx": 2, "name": GameConfig.GLOVES[2]["name"], "part": 6, "color": Color("#e8eff8")},
+			{"kind": "paint", "idx": 3, "name": GameConfig.PAINTS[3]["name"], "part": -1, "color": GameConfig.PAINTS[3]["primary"]},
+			{"kind": "paint", "idx": 5, "name": GameConfig.PAINTS[5]["name"], "part": -1, "color": GameConfig.PAINTS[5]["primary"]},
+			{"kind": "paint", "idx": 8, "name": GameConfig.PAINTS[8]["name"], "part": -1, "color": GameConfig.PAINTS[8]["primary"]},
+			{"kind": "paint", "idx": 9, "name": GameConfig.PAINTS[9]["name"], "part": -1, "color": GameConfig.PAINTS[9]["primary"]},
+		]
+		for i in cos_items.size():
+			var item: Dictionary = cos_items[i]
+			var kind: String = item["kind"]
+			var idx: int = int(item["idx"])
+			var is_glove := kind == "glove"
+			var info: Dictionary = GameConfig.get_glove_unlock_info(idx) if is_glove else GameConfig.get_paint_unlock_info(idx)
+			var req_lvl := int(info.get("req_level", 1))
+			var cost := int(info.get("cost", 100))
+			var unlocked := GameConfig.is_glove_unlocked(idx) if is_glove else GameConfig.is_paint_unlocked(idx)
+			var equipped := (GameConfig.glove_index == idx) if is_glove else (GameConfig.paint_index == idx)
+			var cx := mx + 24.0 + float(i % 2) * (col_w + 18.0)
+			var cy := start_y + float(int(i / 2.0)) * (card_h + 12.0)
+			UI.panel(_ui_root, Rect2(cx, cy, col_w, card_h), Color("#091625"), Color("#295372"), 9, 1)
+			if int(item["part"]) >= 0:
+				UI.image_rect(_ui_root, _part(int(item["part"])), Rect2(cx + 10.0, cy + 16.0, 62.0, 62.0), false)
+			else:
+				UI.panel(_ui_root, Rect2(cx + 16.0, cy + 20.0, 52.0, 52.0), item["color"], GameConfig.PAINTS[idx]["secondary"], 26, 3)
+			var type_str := "GLOVE SKIN" if is_glove else "KART PAINT"
+			UI.label(_ui_root, String(item["name"]), Rect2(cx + 82.0, cy + 12.0, 165.0, 24), 16, Color.WHITE, true)
+			UI.label(_ui_root, "%s • Free at Lv %d" % [type_str, req_lvl], Rect2(cx + 82.0, cy + 38.0, 168.0, 20), 12, Color("#93c5fd"))
+			var status_txt := "Equipped!" if equipped else ("Unlocked (Free Lv %d)" % req_lvl if unlocked else "Buy early or hit Lv %d" % req_lvl)
+			UI.label(_ui_root, status_txt, Rect2(cx + 82.0, cy + 58.0, 168.0, 20), 11, Color("#34d399") if unlocked else Color("#fbbf24"))
+			var btn_r := Rect2(cx + col_w - 110.0, cy + 22.0, 98.0, 48.0)
+			if equipped:
+				var eq_b := BUTTONS.slate_button(_ui_root, "ShopCos%d" % i, "EQUIPPED", btn_r, func(): pass, 12)
+				eq_b.disabled = true
+			elif unlocked:
+				BUTTONS.slate_button(_ui_root, "ShopCos%d" % i, "EQUIP", btn_r, func():
+					if is_glove:
+						GameConfig.glove_index = idx
+						_turntable_goal = -2.32
+					else:
+						GameConfig.paint_index = idx
+					GameConfig.save_progress()
+					_refresh_preview_kart()
+					_shop_feedback = "Equipped %s!" % String(item["name"])
+					_shop_feedback_ok = true
+					_rebuild_ui()
+				, 13)
+			else:
+				BUTTONS.orange_button(_ui_root, "ShopCos%d" % i, "BUY\n%dc" % cost, btn_r, func():
+					var err := GameConfig.buy_glove(idx) if is_glove else GameConfig.buy_paint(idx)
+					if err.is_empty():
+						_shop_feedback = "Unlocked & equipped %s!" % String(item["name"])
+						_shop_feedback_ok = true
+						Sound3D.play_pickup()
+						if is_glove:
+							_turntable_goal = -2.32
+						_refresh_preview_kart()
+					else:
+						_shop_feedback = err
+						_shop_feedback_ok = false
+					_rebuild_ui()
+				, 13)
+
+	if not _shop_feedback.is_empty():
+		var fcol := Color("#34d399") if _shop_feedback_ok else Color("#f87171")
+		UI.label(_ui_root, _shop_feedback, Rect2(mx + 24.0, my + mh - 102.0, mw - 48.0, 24), 14, fcol, true, HORIZONTAL_ALIGNMENT_CENTER)
+	var close := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CLOSE", Rect2(mx + (mw - 170.0) * 0.5, my + mh - 64.0, 170.0, 46.0), func():
+		_shop_feedback = ""
+		_home_modal = ""
+		_rebuild_ui()
+	, 16)
+	close.grab_focus()
+
+
+func _build_unlock_modal(w: float, h: float) -> void:
+	var mw := 480.0
+	var mh := 290.0
+	var mx := (w - mw) * 0.5
+	var my := (h - mh) * 0.5
+	UI.panel(_ui_root, Rect2(mx, my, mw, mh), Color("#0d1b2c"), Color("#fbbf24"), 12, 2)
+	var is_glove := _unlock_kind == "glove"
+	var item_name := String(GameConfig.GLOVES[_unlock_index]["name"]) if is_glove else String(GameConfig.PAINTS[_unlock_index]["name"])
+	var info := GameConfig.get_glove_unlock_info(_unlock_index) if is_glove else GameConfig.get_paint_unlock_info(_unlock_index)
+	var cost := int(info.get("cost", 100))
+	var req_lvl := int(info.get("req_level", 13))
+	_heading("LOCKED ITEM: %s" % item_name.to_upper(), mx + 22.0, my + 20.0, mw - 44.0, Color("#fbbf24"))
+	var desc := UI.label(_ui_root, "Unlock %s free by reaching Level %d (you are Level %d),\nor buy early right now for %d Coins!\nYour balance: %d Coins." % [item_name, req_lvl, GameConfig.player_level, cost, GameConfig.coins], Rect2(mx + 24.0, my + 68.0, mw - 48.0, 120.0), 15, UI.WHITE)
+	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if not _shop_feedback.is_empty():
+		UI.label(_ui_root, _shop_feedback, Rect2(mx + 24.0, my + 178.0, mw - 48.0, 24), 13, Color("#f87171"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	var buy_btn := BUTTONS.orange_button(_ui_root, "UnlockBuyButton", "BUY FOR %dc" % cost, Rect2(mx + 24.0, my + mh - 68.0, 180.0, 46.0), func():
+		var err := GameConfig.buy_glove(_unlock_index) if is_glove else GameConfig.buy_paint(_unlock_index)
+		if err.is_empty():
+			Sound3D.play_pickup()
+			_shop_feedback = ""
+			_home_modal = ""
+			if is_glove:
+				_turntable_goal = -2.32
+			_refresh_preview_kart()
+		else:
+			_shop_feedback = err
+		_rebuild_ui()
+	, 16)
+	buy_btn.disabled = GameConfig.coins < cost
+	BUTTONS.slate_button(_ui_root, "UnlockOpenShop", "SHOP", Rect2(mx + 216.0, my + mh - 68.0, 110.0, 46.0), func():
+		_shop_tab = 1
+		_shop_feedback = ""
+		_home_modal = "shop"
+		_rebuild_ui()
+	, 15)
+	var close := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CANCEL", Rect2(mx + mw - 142.0, my + mh - 68.0, 118.0, 46.0), func():
+		_shop_feedback = ""
+		_home_modal = ""
+		_rebuild_ui()
+	, 15)
 	close.grab_focus()
 
 
@@ -914,6 +1163,12 @@ func _build_garage_header() -> void:
 	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx + 249, y), Vector2(cx + 255, y), Vector2(cx + 226, y + 50), Vector2(cx + 220, y + 50)]), GARAGE.AMBER)
 	UI.label(_ui_root, "PUNCH CAR /", Rect2(cx - 228, y + 4, 232, 42), 21, GARAGE.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
 	UI.label(_ui_root, "CUSTOMIZE", Rect2(cx + 12, y + 4, 208, 42), 21, GARAGE.AMBER, true, HORIZONTAL_ALIGNMENT_LEFT)
+	BUTTONS.orange_button(_ui_root, "GarageShopButton", "SHOP", Rect2(w - 284, y + 8, 84, 36), func():
+		_shop_tab = 1
+		_shop_feedback = ""
+		_home_modal = "shop"
+		_rebuild_ui()
+	, 14)
 	var coin_p := HOME.panel(_ui_root, Rect2(w - 190, y + 8, 172, 36), 8)
 	UI.image_rect(coin_p, _part(11), Rect2(8, 4, 28, 28),false)
 	UI.label(coin_p, "%d COINS" % GameConfig.coins, Rect2(40, 4, 126, 28), 16, Color("#fbbf24"), true)
@@ -946,8 +1201,16 @@ func _part_card(kind: String, i: int, r: Rect2) -> void:
 	var glove := kind == "Glove"
 	var data: Dictionary = GameConfig.WHEELS[i] if wheel else (GameConfig.GLOVES[i] if glove else GameConfig.TRAILS[i])
 	var current: int = GameConfig.wheel_index if wheel else (GameConfig.glove_index if glove else GameConfig.trail_index)
-	var active := current == i
+	var unlocked := true if not glove else GameConfig.is_glove_unlocked(i)
+	var active := unlocked and current == i
 	var b := GARAGE.button(_ui_root, kind+str(i), "", r, func():
+		if glove and not GameConfig.is_glove_unlocked(i):
+			_unlock_kind = "glove"
+			_unlock_index = i
+			_shop_feedback = ""
+			_home_modal = "unlock_part"
+			_rebuild_ui()
+			return
 		match kind:
 			"Wheel":
 				GameConfig.wheel_index = i
@@ -961,11 +1224,18 @@ func _part_card(kind: String, i: int, r: Rect2) -> void:
 				GameConfig.trail_index = i
 				_turntable_goal = 0.56
 				_rotate_pause = 0.0
+		GameConfig.save_progress()
 		_refresh_preview_kart()
 		_rebuild_ui()
 	, active)
-	b.tooltip_text = data["name"]
+	var info := GameConfig.get_glove_unlock_info(i) if glove else {}
+	b.tooltip_text = String(data["name"]) if unlocked else ("%s (Unlock Lv %d or %dc)" % [String(data["name"]), int(info.get("req_level", 13)), int(info.get("cost", 140))])
 	var art := UI.image_rect(b,_part(i+(0 if wheel else (4 if glove else 8))),Rect2(3,3,r.size.x-6,r.size.y-22),false)
+	if not unlocked:
+		art.modulate = Color(0.55, 0.58, 0.65, 0.85)
+		UI.panel(b, Rect2(5, 5, r.size.x - 10, 17), Color(0.06, 0.08, 0.14, 0.92), Color("#fbbf24"), 4, 1)
+		var ltag := UI.label(b, "LV %d • %dc" % [int(info.get("req_level", 13)), int(info.get("cost", 140))], Rect2(5, 4, r.size.x - 10, 18), 10, Color("#fbbf24"), true, HORIZONTAL_ALIGNMENT_CENTER)
+		ltag.add_theme_font_override("font", GARAGE.BOLD)
 	if kind == "Trail":
 		art.position.x = r.size.x*0.18
 		art.size.x = r.size.x*0.64
@@ -1006,25 +1276,39 @@ func _build_garage_page() -> void:
 	var ph := 436.0
 	UI.panel(_ui_root, Rect2(px, py, pw, ph), Color(0.018, 0.055, 0.083, 0.88), Color("#214557"), 14, 1)
 	GARAGE.section(_ui_root, "PAINT", Vector2(px + 12.0, py + 10.0), pw - 16.0, 16)
-	var sw := 37.0
+	var sw := clampf((ph - 70.0) / float(GameConfig.PAINTS.size()) - 3.0, 26.0, 36.0)
 	var sw_x := px + (pw - sw) * 0.5
-	var sw_y0 := py + 50.0
-	var sw_step := (ph - 66.0 - sw) / maxf(1.0, float(GameConfig.PAINTS.size() - 1))
+	var sw_y0 := py + 48.0
+	var sw_step := (ph - 62.0 - sw) / maxf(1.0, float(GameConfig.PAINTS.size() - 1))
 	for i in GameConfig.PAINTS.size():
 		var p: Dictionary = GameConfig.PAINTS[i]
+		var unlocked := GameConfig.is_paint_unlocked(i)
 		var b := GARAGE.button(_ui_root, "Paint%d" % i, "", Rect2(sw_x, sw_y0 + i * sw_step, sw, sw), func():
+			if not GameConfig.is_paint_unlocked(i):
+				_unlock_kind = "paint"
+				_unlock_index = i
+				_shop_feedback = ""
+				_home_modal = "unlock_part"
+				_rebuild_ui()
+				return
 			GameConfig.paint_index = i
+			GameConfig.save_progress()
 			_refresh_preview_kart()
 			_rebuild_ui()
-		, GameConfig.paint_index == i)
-		b.tooltip_text = p["name"]
-		GARAGE.swatch(b, p["primary"], GameConfig.paint_index == i)
+		, unlocked and GameConfig.paint_index == i)
+		var p_info := GameConfig.get_paint_unlock_info(i)
+		b.tooltip_text = String(p["name"]) if unlocked else ("%s (Lv %d or %dc)" % [String(p["name"]), int(p_info.get("req_level", 13)), int(p_info.get("cost", 100))])
+		GARAGE.swatch(b, p["primary"], unlocked and GameConfig.paint_index == i)
+		if not unlocked:
+			UI.panel(b, Rect2(sw - 16.0, sw - 11.0, 18.0, 13.0), Color("#091522"), Color("#fbbf24"), 3, 1)
+			UI.label(b, "%d" % int(p_info.get("req_level", 13)), Rect2(sw - 16.0, sw - 12.0, 18.0, 14.0), 9, Color("#fbbf24"), true, HORIZONTAL_ALIGNMENT_CENTER)
 
 	# Single clean customization panel using the freed right-side space.
 	UI.panel(_ui_root, Rect2(rx, y + 76, rw, 645), Color(0.018, 0.055, 0.083, 0.98), Color("#214557"), 15, 1)
 	GARAGE.section(_ui_root, "GARAGE CUSTOMIZATION", Vector2(ix, y + 81), iw - 155.0, 20)
 	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(ix + iw - 144.0, y + 81, 144.0, 28), func():
 		GameConfig.muted = not GameConfig.muted
+		GameConfig.save_progress()
 		_rebuild_ui()
 	, 12)
 	GARAGE.rule(_ui_root, Rect2(ix, y + 116, iw, 1))
@@ -1074,7 +1358,9 @@ func _build_garage_page() -> void:
 func _tuning_panel(ix: float, y: float, iw: float) -> void:
 	var tw := (iw-10)/3
 	var rem := GameConfig.get_remaining_upgrade_points()
-	GARAGE.section(_ui_root,"TUNING   /   %d PTS AVAILABLE" % rem,Vector2(ix,y+390),iw,18)
+	var pool := GameConfig.get_upgrade_pool()
+	GARAGE.section(_ui_root,"TUNING   /   %d / %d PTS AVAILABLE" % [rem, pool],Vector2(ix,y+390),iw,18)
+	UI.label(_ui_root, "Level up (+1 pt/lvl after Lv 12) or buy Extra Tuning Slots in Coin Shop!", Rect2(ix, y + 428, iw, 24), 12, Color("#7dd3fc"))
 	var stats := [["speed", "SPD", GameConfig.upg_speed], ["punch", "PNC", GameConfig.upg_punch], ["turn", "GRP", GameConfig.upg_turn]]
 	for i in stats.size():
 		var key: String = stats[i][0]
@@ -1113,6 +1399,7 @@ func _build_match_header() -> void:
 	MATCH_SKIN.rule(_ui_root,Rect2(670,y+11,w-860,2))
 	var snd := MATCH_SKIN.button(_ui_root,"SoundButton"," SOUND: "+("OFF" if GameConfig.muted else "ON"),Rect2(w-171,y+8,153,35),func():
 		GameConfig.muted=not GameConfig.muted
+		GameConfig.save_progress()
 		_rebuild_ui()
 	,false,14)
 	UI.image_rect(snd,MATCH_SPEAKER,Rect2(10,7,26,21),false)
@@ -1141,6 +1428,7 @@ func _build_match_setup_page() -> void:
 		var arena:Dictionary=GameConfig.ARENAS[i]
 		MATCH_SKIN.arena_card(_ui_root,"Arena%d"%i,String(arena["name"]),ARENA_CARDS[i],Rect2(lx+i*(aw+ag),y+513,aw,105),GameConfig.arena_index==i,func():
 			GameConfig.arena_index=i
+			GameConfig.save_progress()
 			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		)
@@ -1156,6 +1444,7 @@ func _build_match_setup_page() -> void:
 		var mode_r:=Rect2(ix,y+96+i*69,iw,60)
 		var b:=MATCH_SKIN.button(_ui_root,"Mode%d"%i,"",mode_r,func():
 			GameConfig.mode_index=i
+			GameConfig.save_progress()
 			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		,GameConfig.mode_index==i)
@@ -1171,6 +1460,7 @@ func _build_match_setup_page() -> void:
 		var count:int=bots[i]
 		MATCH_SKIN.button(_ui_root,"Bot%d"%count,str(count),Rect2(ix+i*(bw+gap),y+345,bw,33),func():
 			GameConfig.bot_count=count
+			GameConfig.save_progress()
 			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		,GameConfig.bot_count==count,21)
@@ -1180,6 +1470,7 @@ func _build_match_setup_page() -> void:
 	for i in cameras.size():
 		MATCH_SKIN.button(_ui_root,"Camera%d"%i,cameras[i],Rect2(ix+i*(bw+gap),y+428,bw,36),func():
 			GameConfig.camera_style=i
+			GameConfig.save_progress()
 			_rebuild_ui()
 		,GameConfig.camera_style==i,17)
 	MATCH_SKIN.rule(_ui_root,Rect2(rx+15,y+483,rw-30,2))
@@ -1188,10 +1479,12 @@ func _build_match_setup_page() -> void:
 	var auto_w:=minf(108.0,iw*.22)
 	MATCH_SKIN.button(_ui_root,"AutoOn","ON",Rect2(ix+iw-auto_w*2-auto_gap,y+493,auto_w,33),func():
 		GameConfig.auto_accelerate=true
+		GameConfig.save_progress()
 		_rebuild_ui()
 	,GameConfig.auto_accelerate,18)
 	MATCH_SKIN.button(_ui_root,"AutoOff","OFF",Rect2(ix+iw-auto_w,y+493,auto_w,33),func():
 		GameConfig.auto_accelerate=false
+		GameConfig.save_progress()
 		_rebuild_ui()
 	,not GameConfig.auto_accelerate,18)
 	var powers_w:=minf(rw-20,350.0)
