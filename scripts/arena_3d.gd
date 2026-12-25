@@ -687,9 +687,9 @@ func _build_initial_pits() -> void:
 			_create_pit(Vector3(sx * 92.0, 0.0, sz * 60.0), 13.0, Color("#f97316"), -1.0, -1, false)
 
 
-func spawn_trap_circle(pos: Vector3, duration: float, owner_id: int = -1) -> void:
+func spawn_trap_circle(pos: Vector3, duration: float, owner_id: int = -1, owner_roster: int = -1) -> void:
 	var p := Vector3(clampf(pos.x, -HALF_W + 16.0, HALF_W - 16.0), 0.0, clampf(pos.z, -HALF_H + 16.0, HALF_H - 16.0))
-	_create_pit(p, 9.6, Color("#a855f7"), duration, owner_id, true)
+	_create_pit(p, 9.6, Color("#a855f7"), duration, owner_id, true, owner_roster)
 
 
 func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: float, owner_id: int) -> void:
@@ -755,7 +755,7 @@ func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: fl
 		})
 
 
-func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: int, is_trap: bool) -> void:
+func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: int, is_trap: bool, owner_roster: int = -1) -> void:
 	var area := Area3D.new()
 	area.position = pos
 	area.collision_layer = 0
@@ -827,7 +827,7 @@ func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: 
 		segment.rotation.y = a + PI / 2.0
 		segment.material_override = rmat
 		area.add_child(segment)
-	pits.append({"node": area, "pos": pos, "radius": radius, "ttl": ttl, "ring": ring, "disc": disc, "owner_id": owner_id, "is_trap": is_trap})
+	pits.append({"node": area, "pos": pos, "radius": radius, "ttl": ttl, "ring": ring, "disc": disc, "owner_id": owner_id, "owner_roster": owner_roster, "is_trap": is_trap})
 
 
 func _build_breakable_crates() -> void:
@@ -1033,6 +1033,8 @@ func _physics_process(_delta: float) -> void:
 		if not k.is_alive or k.is_falling:
 			continue
 		for p in pits:
+			if p.get("is_trap", false) and (int(p["owner_id"]) == k.get_instance_id() or (int(p.get("owner_roster", -1)) >= 0 and int(p.get("owner_roster", -1)) == k.roster_idx)):
+				continue
 			var pp: Vector3 = p["pos"]
 			var distance := Vector2(k.global_position.x - pp.x, k.global_position.z - pp.z).length()
 			if distance < float(p["radius"]) - 0.9 and k.global_position.y < 1.8:

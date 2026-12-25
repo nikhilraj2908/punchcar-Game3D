@@ -315,7 +315,8 @@ func build_visuals() -> void:
 
 	_spin_ring = Node3D.new()
 	_spin_ring.visible = false
-	_spin_ring.add_child(_make_torus(4.8, 5.4, 1.0, Color("#facc15")))
+	_spin_ring.add_child(_make_torus(4.7, 5.25, 0.45, Color("#fde047")))
+	_spin_ring.add_child(_make_torus(5.55, 5.95, 0.28, Color("#fb923c")))
 	add_child(_spin_ring)
 
 	# Sky-blue Immunity Cover over our car
@@ -695,8 +696,8 @@ func _step_glove(delta: float) -> void:
 				else:
 					_glove_state = 1
 					_glove_timer = 0.0
-					_punch_reach = 9.5 if is_giant else (7.8 if is_spin else 5.4)
-					_active_punch_scale = 2.45 if is_giant else (1.35 if is_spin else 1.0)
+					_punch_reach = 9.5 if is_giant else (8.4 if is_spin else 5.4)
+					_active_punch_scale = 2.45 if is_giant else (1.75 if is_spin else 1.0)
 					Sound3D.play_punch(is_giant or is_spin, Sound3D.gain_for_car(self, false))
 					_trigger_punch_targets(is_giant, is_spin, 0.0)
 			elif _was_punch_held:
@@ -705,8 +706,8 @@ func _step_glove(delta: float) -> void:
 				_punch_charge = 0.0
 				_glove_state = 1
 				_glove_timer = 0.0
-				_punch_reach = (9.5 if is_giant else (7.8 if is_spin else 5.4)) * lerpf(1.0, 1.55, charge)
-				_active_punch_scale = (2.45 if is_giant else (1.35 if is_spin else 1.0)) * lerpf(1.0, 2.35, charge)
+				_punch_reach = (9.5 if is_giant else (8.4 if is_spin else 5.4)) * lerpf(1.0, 1.55, charge)
+				_active_punch_scale = (2.45 if is_giant else (1.75 if is_spin else 1.0)) * lerpf(1.0, 2.35, charge)
 				if charge >= 0.45:
 					var front := global_position + (-global_transform.basis.z) * 2.5 + Vector3(0.0, 1.0, 0.0)
 					shockwave_3d.emit(front, Color("#facc15"), lerpf(6.5, 13.0, charge))
@@ -714,7 +715,7 @@ func _step_glove(delta: float) -> void:
 				_trigger_punch_targets(is_giant, is_spin, charge)
 			else:
 				_glove_ext = 0.0
-				_active_punch_scale = 2.45 if is_giant else (1.35 if is_spin else 1.0)
+				_active_punch_scale = 2.45 if is_giant else (1.55 if is_spin else 1.0)
 		1, 2:
 			_glove_timer += delta
 			_glove_ext = sin(clampf(_glove_timer / 0.22, 0.0, 1.0) * PI) * _punch_reach
@@ -726,9 +727,9 @@ func _step_glove(delta: float) -> void:
 			_glove_timer += delta
 			if _glove_timer >= 0.02:
 				_glove_state = 0
-				_active_punch_scale = 2.45 if is_giant else (1.35 if is_spin else 1.0)
+				_active_punch_scale = 2.45 if is_giant else (1.55 if is_spin else 1.0)
 
-	var gscale := _active_punch_scale if (_glove_state == 1 or _glove_state == 2) else ((2.45 if is_giant else (1.35 if is_spin else 1.0)) * (1.0 + 0.55 * _punch_charge))
+	var gscale := _active_punch_scale if (_glove_state == 1 or _glove_state == 2) else ((2.45 if is_giant else (1.55 if is_spin else 1.0)) * (1.0 + 0.55 * _punch_charge))
 	var gpos := Vector3(0.0, 0.0, -0.97 - _glove_ext - (gscale - 1.0) * 0.40)
 	if is_instance_valid(_glove_mesh):
 		_glove_mesh.scale = Vector3.ONE * gscale

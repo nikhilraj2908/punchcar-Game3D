@@ -380,80 +380,87 @@ func _build_garage_page() -> void:
 	UI.label(_ui_root,String(preset["name"]).to_upper(),Rect2(lw*.22,y+592,lw*.56,49),35,GARAGE.WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
 	GARAGE.rule(_ui_root,Rect2(lw*.29,y+644,lw*.42,3),GARAGE.AMBER)
 	UI.label(_ui_root,"Drag to rotate",Rect2(lw*.25,y+651,lw*.5,35),19,UI.WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
-	# Single clean customization panel, exact section order and groups.
-	UI.panel(_ui_root,Rect2(rx,y+57,rw,541),Color(0.018,0.055,0.083,0.98),Color("#214557"),15,1)
-	GARAGE.section(_ui_root,"KART CHASSIS",Vector2(ix,y+62),iw,23)
-	var gap := 8.0
-	var card_w := (iw-2*gap)/3.0
-	for i in GameConfig.FLEET.size():
-		_garage_card(i,Rect2(ix+(i%3)*(card_w+gap),y+95+int(i/3.0)*97,card_w,89))
-	GARAGE.rule(_ui_root,Rect2(ix,y+294,iw,2))
-	GARAGE.section(_ui_root,"PAINT",Vector2(ix,y+299),iw,21)
-	var sw := 38.0
-	var paint_margin := 48.0
-	var sw_step := (iw-2*paint_margin-sw)/float(GameConfig.PAINTS.size()-1)
+	# Vertical PAINT strip on left edge of live 3D garage preview
+	var px := 16.0
+	var py := y + 76.0
+	var pw := 98.0
+	var ph := 472.0
+	UI.panel(_ui_root, Rect2(px, py, pw, ph), Color(0.018, 0.055, 0.083, 0.88), Color("#214557"), 14, 1)
+	GARAGE.section(_ui_root, "PAINT", Vector2(px + 12.0, py + 10.0), pw - 16.0, 18)
+	var sw := 40.0
+	var sw_x := px + (pw - sw) * 0.5
+	var sw_y0 := py + 50.0
+	var sw_step := (ph - 66.0 - sw) / maxf(1.0, float(GameConfig.PAINTS.size() - 1))
 	for i in GameConfig.PAINTS.size():
 		var p: Dictionary = GameConfig.PAINTS[i]
-		var b := GARAGE.button(_ui_root,"Paint%d"%i,"",Rect2(ix+paint_margin+i*sw_step,y+325,sw,sw),func():
-			GameConfig.paint_index=i
+		var b := GARAGE.button(_ui_root, "Paint%d" % i, "", Rect2(sw_x, sw_y0 + i * sw_step, sw, sw), func():
+			GameConfig.paint_index = i
 			_refresh_preview_kart()
 			_rebuild_ui()
-		,GameConfig.paint_index==i)
+		, GameConfig.paint_index == i)
 		b.tooltip_text = p["name"]
-		GARAGE.swatch(b,p["primary"],GameConfig.paint_index==i)
-	GARAGE.rule(_ui_root,Rect2(ix,y+370,iw,2))
-	var colgap := 16.0
-	var colw := (iw-colgap)/2.0
-	var cx2 := ix+colw+colgap
-	GARAGE.section(_ui_root,"WHEELS",Vector2(ix,y+374),colw,21)
-	GARAGE.section(_ui_root,"GLOVE SKIN",Vector2(cx2,y+374),colw,21)
-	UI.rect(_ui_root,Rect2(cx2-colgap/2,y+380,1,105),Color("#204958"))
-	var bw := (colw-7.0)/2.0
+		GARAGE.swatch(b, p["primary"], GameConfig.paint_index == i)
+
+	# Single clean customization panel using the freed right-side space.
+	UI.panel(_ui_root, Rect2(rx, y + 57, rw, 541), Color(0.018, 0.055, 0.083, 0.98), Color("#214557"), 15, 1)
+	GARAGE.section(_ui_root, "KART CHASSIS", Vector2(ix, y + 63), iw, 23)
+	var gap := 10.0
+	var card_w := (iw - 2.0 * gap) / 3.0
+	for i in GameConfig.FLEET.size():
+		_garage_card(i, Rect2(ix + (i % 3) * (card_w + gap), y + 98 + int(i / 3.0) * 111.0, card_w, 102.0))
+	GARAGE.rule(_ui_root, Rect2(ix, y + 320, iw, 2))
+	var colgap := 18.0
+	var colw := (iw - colgap) / 2.0
+	var cx2 := ix + colw + colgap
+	GARAGE.section(_ui_root, "WHEELS", Vector2(ix, y + 328), colw, 21)
+	GARAGE.section(_ui_root, "GLOVE SKIN", Vector2(cx2, y + 328), colw, 21)
+	UI.rect(_ui_root, Rect2(cx2 - colgap * 0.5, y + 334, 1, 132), Color("#204958"))
+	var bw := (colw - 8.0) / 2.0
 	for i in GameConfig.WHEELS.size():
-		GARAGE.button(_ui_root,"Wheel%d"%i,GameConfig.WHEELS[i]["name"],Rect2(ix+(i%2)*(bw+7),y+404+int(i/2.0)*42,bw,34),func():
-			GameConfig.wheel_index=i
+		GARAGE.button(_ui_root, "Wheel%d" % i, GameConfig.WHEELS[i]["name"], Rect2(ix + (i % 2) * (bw + 8.0), y + 365 + int(i / 2.0) * 49.0, bw, 41.0), func():
+			GameConfig.wheel_index = i
 			_refresh_preview_kart()
 			_rebuild_ui()
-		,GameConfig.wheel_index==i,14)
+		, GameConfig.wheel_index == i, 15)
 	for i in GameConfig.GLOVES.size():
-		GARAGE.button(_ui_root,"Glove%d"%i,GameConfig.GLOVES[i]["name"],Rect2(cx2+(i%2)*(bw+7),y+404+int(i/2.0)*42,bw,34),func():
-			GameConfig.glove_index=i
+		GARAGE.button(_ui_root, "Glove%d" % i, GameConfig.GLOVES[i]["name"], Rect2(cx2 + (i % 2) * (bw + 8.0), y + 365 + int(i / 2.0) * 49.0, bw, 41.0), func():
+			GameConfig.glove_index = i
 			_refresh_preview_kart()
 			_rebuild_ui()
-		,GameConfig.glove_index==i,14)
-	GARAGE.rule(_ui_root,Rect2(ix,y+493,iw,2))
-	GARAGE.section(_ui_root,"NITRO TRAIL",Vector2(ix,y+497),colw,20)
-	GARAGE.section(_ui_root,"TUNING",Vector2(cx2,y+497),colw,20)
+		, GameConfig.glove_index == i, 15)
+	GARAGE.rule(_ui_root, Rect2(ix, y + 472, iw, 2))
+	GARAGE.section(_ui_root, "NITRO TRAIL", Vector2(ix, y + 480), colw, 20)
+	GARAGE.section(_ui_root, "TUNING", Vector2(cx2, y + 480), colw, 20)
 	var rem := GameConfig.get_remaining_upgrade_points()
-	UI.label(_ui_root,"(%d PTS)"%rem,Rect2(cx2+117,y+497,colw-117,30),17,GARAGE.AMBER,true)
-	UI.rect(_ui_root,Rect2(cx2-colgap/2,y+508,1,72),Color("#204958"))
-	var tw := (colw-10.0)/3.0
+	UI.label(_ui_root, "(%d PTS)" % rem, Rect2(cx2 + 117, y + 480, colw - 117, 30), 17, GARAGE.AMBER, true)
+	UI.rect(_ui_root, Rect2(cx2 - colgap * 0.5, y + 490, 1, 96), Color("#204958"))
+	var tw := (colw - 10.0) / 3.0
 	for i in GameConfig.TRAILS.size():
-		GARAGE.button(_ui_root,"Trail%d"%i,GameConfig.TRAILS[i]["name"],Rect2(ix+i*(tw+5),y+532,tw,43),func():
-			GameConfig.trail_index=i
+		GARAGE.button(_ui_root, "Trail%d" % i, GameConfig.TRAILS[i]["name"], Rect2(ix + i * (tw + 5.0), y + 520, tw, 54.0), func():
+			GameConfig.trail_index = i
 			_refresh_preview_kart()
 			_rebuild_ui()
-		,GameConfig.trail_index==i,12)
-	var stats := [["speed","SPD",GameConfig.upg_speed],["punch","PNC",GameConfig.upg_punch],["turn","GRP",GameConfig.upg_turn]]
+		, GameConfig.trail_index == i, 13)
+	var stats := [["speed", "SPD", GameConfig.upg_speed], ["punch", "PNC", GameConfig.upg_punch], ["turn", "GRP", GameConfig.upg_turn]]
 	for i in stats.size():
-		var key: String=stats[i][0]
-		var value: int=stats[i][2]
-		var x := cx2+i*(tw+5.0)
-		UI.panel(_ui_root,Rect2(x,y+531,tw,48),Color("#102431"),GARAGE.OUTLINE,7)
-		var lab := UI.label(_ui_root,"%s %d"%[stats[i][1],value],Rect2(x,y+531,tw,22),14,GARAGE.WHITE,false,HORIZONTAL_ALIGNMENT_CENTER)
-		lab.add_theme_font_override("font",GARAGE.BOLD)
-		var minus := GARAGE.button(_ui_root,"Minus"+key,"−",Rect2(x+5,y+553,(tw-16)/2,22),func():
-			if GameConfig.adjust_upgrade(key,-1): _rebuild_ui()
-		,false,17)
-		minus.disabled=value<=0
-		var plus := GARAGE.button(_ui_root,"Plus"+key,"+",Rect2(x+tw/2+3,y+553,(tw-16)/2,22),func():
-			if GameConfig.adjust_upgrade(key,1): _rebuild_ui()
-		,false,17)
-		plus.disabled=rem<=0 or value>=GameConfig.UPGRADE_MAX
-	GARAGE.button(_ui_root,"NextButton","NEXT: MATCH SETUP  »",Rect2(rx+rw*.12,y+623,rw*.82,60),func():
-		_page=1
+		var key: String = stats[i][0]
+		var value: int = stats[i][2]
+		var x := cx2 + i * (tw + 5.0)
+		UI.panel(_ui_root, Rect2(x, y + 518, tw, 58.0), Color("#102431"), GARAGE.OUTLINE, 7)
+		var lab := UI.label(_ui_root, "%s %d" % [stats[i][1], value], Rect2(x, y + 520, tw, 24), 15, GARAGE.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
+		lab.add_theme_font_override("font", GARAGE.BOLD)
+		var minus := GARAGE.button(_ui_root, "Minus" + key, "−", Rect2(x + 5, y + 546, (tw - 16) / 2, 25), func():
+			if GameConfig.adjust_upgrade(key, -1): _rebuild_ui()
+		, false, 18)
+		minus.disabled = value <= 0
+		var plus := GARAGE.button(_ui_root, "Plus" + key, "+", Rect2(x + tw / 2 + 3, y + 546, (tw - 16) / 2, 25), func():
+			if GameConfig.adjust_upgrade(key, 1): _rebuild_ui()
+		, false, 18)
+		plus.disabled = rem <= 0 or value >= GameConfig.UPGRADE_MAX
+	GARAGE.button(_ui_root, "NextButton", "NEXT: MATCH SETUP  »", Rect2(rx + rw * 0.10, y + 621, rw * 0.84, 62), func():
+		_page = 1
 		_rebuild_ui()
-	,true,28,true)
+	, true, 28, true)
 
 func _match_metrics() -> Dictionary:
 	var w := maxf(1280.0,_canvas.size.x)

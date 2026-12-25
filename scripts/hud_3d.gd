@@ -149,6 +149,15 @@ func _process(delta: float) -> void:
 			_power_bar.visible = true
 			_power_bar.value = (player.power_timer / GameConfig.POWER_DURATION) * 100.0
 			_power_bar_lbl.text = "%s %s (%.1fs)" % [GameConfig.get_power_icon(player.active_power), GameConfig.get_power_name(player.active_power), player.power_timer]
+			var pcol := GameConfig.get_power_color(player.active_power)
+			var pfill := _power_bar.get_theme_stylebox("fill") as StyleBoxFlat
+			if pfill != null:
+				pfill.bg_color = pcol.darkened(0.32)
+				pfill.border_color = pcol.lightened(0.25)
+			var pbg := _power_bar.get_theme_stylebox("background") as StyleBoxFlat
+			if pbg != null:
+				pbg.border_color = pcol
+				pbg.shadow_color = Color(pcol.r, pcol.g, pcol.b, 0.35)
 		else:
 			_power_bar.visible = false
 
@@ -644,9 +653,11 @@ class PlayerMarker extends Control:
 		if hud.player.has_power(GameConfig.PowerType.SPIN_360) and not camera.is_position_behind(hud.player.global_position):
 			var car_pos: Vector3 = hud.player.global_position + Vector3(0.0, 1.15, 0.0)
 			var car_sc := camera.unproject_position(car_pos)
-			var ext_d: float = 4.6 + hud.player._glove_ext * 0.65
+			var ext_d: float = 5.4 + hud.player._glove_ext * 0.65
 			var basis: Basis = hud.player.global_transform.basis
 			var dirs: Array[Vector3] = [-basis.z, basis.z, -basis.x, basis.x]
+			draw_arc(car_sc, 64.0 + hud.player._glove_ext * 4.0, 0.0, TAU, 48, Color(0.98, 0.80, 0.08, 0.32), 6.0, true)
+			draw_arc(car_sc, 64.0 + hud.player._glove_ext * 4.0, 0.0, TAU, 48, Color(1.0, 0.96, 0.72, 0.65), 1.8, true)
 			for d_w in dirs:
 				var tip_w: Vector3 = car_pos + d_w * ext_d
 				if camera.is_position_behind(tip_w):
@@ -654,11 +665,26 @@ class PlayerMarker extends Control:
 				var tip_sc := camera.unproject_position(tip_w)
 				var s_dir := (tip_sc - car_sc).normalized() if tip_sc.distance_to(car_sc) > 2.0 else Vector2.UP
 				var perp := Vector2(-s_dir.y, s_dir.x)
-				draw_line(car_sc + s_dir * 18.0, tip_sc, Color(0.98, 0.80, 0.08, 0.82), 3.5, true)
-				draw_circle(tip_sc, 11.0, Color(0.98, 0.80, 0.08, 0.90))
-				draw_arc(tip_sc, 11.0, 0.0, TAU, 24, Color("#fffbeb"), 2.0, true)
-				var chev := PackedVector2Array([tip_sc + s_dir * 15.0, tip_sc + perp * 6.0, tip_sc - perp * 6.0])
-				draw_colored_polygon(chev, Color("#ef4444"))
+				for idx_c in 2:
+					var c_pt := tip_sc + s_dir * (float(idx_c) * 14.0)
+					var w_c := 15.0 - float(idx_c) * 2.0
+					var h_c := 11.0
+					var poly_outer := PackedVector2Array([
+						c_pt + s_dir * h_c,
+						c_pt - s_dir * 4.0 + perp * w_c,
+						c_pt + perp * (w_c * 0.55),
+						c_pt + s_dir * 3.0,
+						c_pt - perp * (w_c * 0.55),
+						c_pt - s_dir * 4.0 - perp * w_c,
+					])
+					draw_colored_polygon(poly_outer, Color("#fb923c") if idx_c == 0 else Color("#ef4444"))
+					var poly_inner := PackedVector2Array([
+						c_pt + s_dir * (h_c - 2.0),
+						c_pt - s_dir * 2.0 + perp * (w_c - 3.0),
+						c_pt + s_dir * 4.5,
+						c_pt - s_dir * 2.0 - perp * (w_c - 3.0),
+					])
+					draw_colored_polygon(poly_inner, Color("#fde047"))
 
 
 class TouchOverlay extends Control:
@@ -686,7 +712,7 @@ class TouchOverlay extends Control:
 				_update_joy(ev.position)
 
 	func _on_down(idx: int, pos: Vector2) -> void:
-		if pos.distance_to(hud._punch_center) <= 125.0 and _punch_id == -1:
+		if pos.distance_to(hud._punch_center) <= 138.0 and _punch_id == -1:
 			_punch_id = idx
 			hud.punch_held = true
 		elif pos.distance_to(hud._power_center) <= 65.0:
@@ -741,16 +767,30 @@ class TouchOverlay extends Control:
 		var has_gun: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.MACHINE_GUN)
 		var has_spin: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.SPIN_360)
 		var charge: float = hud.player._punch_charge if is_instance_valid(hud.player) else 0.0
-		var tone := Color("#34d399") if has_gun else (Color("#facc15") if has_spin else (Color("#ff6b55") if hud.punch_held else Color("#ff4858")))
-		ART.action_rim(self,punch,108,tone,hud.punch_held)
-		draw_circle(punch,96,Color(0.03,0.22,0.16,0.75) if has_gun else (Color(0.32,0.22,0.03,0.82) if has_spin else Color(0.28,0.035,0.055,0.8)))
+		var tone := Color("#34d399") if has_gun else (Color("#fde047") if has_spin else (Color("#ff6b55") if hud.punch_held else Color("#ff4858")))
 		if has_spin and not has_gun:
+			draw_arc(punch, 116.0, 0.0, TAU, 64, Color(0.99, 0.88, 0.28, 0.35), 9.0, true)
+		ART.action_rim(self,punch,108,tone,hud.punch_held)
+		draw_circle(punch,96,Color(0.03,0.22,0.16,0.75) if has_gun else (Color(0.28,0.19,0.02,0.86) if has_spin else Color(0.28,0.035,0.055,0.8)))
+		if has_spin and not has_gun:
+			draw_arc(punch, 97.0, 0.0, TAU, 64, Color("#fef08a"), 2.6, true)
 			for i in 4:
 				var d4 := Vector2.RIGHT.rotated(float(i) * PI * 0.5)
 				var p4 := Vector2(-d4.y, d4.x)
-				var tip4 := punch + d4 * 124.0
-				var base4 := punch + d4 * 109.0
-				draw_colored_polygon(PackedVector2Array([tip4, base4 + p4 * 10.0, base4 - p4 * 10.0]), Color("#facc15"))
+				var s_base := punch + d4 * 102.0
+				var s_mid := punch + d4 * 119.0
+				var tip4 := punch + d4 * 136.0
+				var arrow_pts := PackedVector2Array([
+					s_base + p4 * 6.0,
+					s_mid + p4 * 6.0,
+					s_mid + p4 * 14.0,
+					tip4,
+					s_mid - p4 * 14.0,
+					s_mid - p4 * 6.0,
+					s_base - p4 * 6.0,
+				])
+				draw_colored_polygon(arrow_pts, Color("#fde047"))
+				draw_polyline(arrow_pts + PackedVector2Array([arrow_pts[0]]), Color("#fffbeb"), 1.8, true)
 		if charge > 0.02 and not has_gun:
 			draw_arc(punch, 102.0, -PI * 0.5, -PI * 0.5 + TAU * charge, 48, Color("#facc15"), 5.0, true)
 		ART.icon(self,ART.MACHINE_GUN if has_gun else ART.PUNCH,punch-Vector2(0,18),144 if not hud.punch_held else 132)

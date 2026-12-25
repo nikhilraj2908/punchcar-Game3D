@@ -179,10 +179,11 @@ func _process(delta: float) -> void:
 			continue
 		var p_pos: Vector3 = p["pos"]
 		var owner_id: int = int(p.get("owner_id", -1))
+		var owner_roster: int = int(p.get("owner_roster", -1))
 		for k in alive_karts:
 			if not is_instance_valid(k) or not k.is_alive or k.is_falling:
 				continue
-			if k.get_instance_id() == owner_id or k.has_power(GameConfig.PowerType.PIT_HOVER):
+			if k.get_instance_id() == owner_id or (owner_roster >= 0 and k.roster_idx == owner_roster) or k.has_power(GameConfig.PowerType.PIT_HOVER):
 				continue
 			var diff := p_pos - k.global_position
 			diff.y = 0.0
@@ -358,8 +359,9 @@ func _on_power_activated(kart: Kart3D, p_type: int) -> void:
 		hud.show_callout("%s %s!" % [GameConfig.get_power_icon(p_type), GameConfig.get_power_name(p_type)], p_col)
 
 	if p_type == GameConfig.PowerType.TRAP_CIRCLE:
-		var side_offset := kart.global_transform.basis.x * 11.5
-		arena.spawn_trap_circle(kart.global_position + side_offset, GameConfig.POWER_DURATION, kart.get_instance_id())
+		var back_dir := Vector3(kart.global_transform.basis.z.x, 0.0, kart.global_transform.basis.z.z)
+		back_dir = back_dir.normalized() if back_dir.length() > 0.01 else Vector3.BACK
+		arena.spawn_trap_circle(kart.global_position + back_dir * 11.5, GameConfig.POWER_DURATION, kart.get_instance_id(), kart.roster_idx)
 	elif p_type == GameConfig.PowerType.TYRE_JAM:
 		_spawn_shockwave(kart.global_position + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 18.0)
 		arena.spawn_tire_jam_elements(kart.global_position, -kart.global_transform.basis.z, GameConfig.POWER_DURATION, kart.get_instance_id())

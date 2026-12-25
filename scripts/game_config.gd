@@ -123,7 +123,7 @@ const POWERS := {
 	PowerType.GIANT_GLOVE: {"name": "Power Gloves", "short": "POWER GLOVES", "icon": "🥊", "color": Color("#fb923c"), "duration": POWER_DURATION, "desc": "Increases glove size and punching power for 5s"},
 	PowerType.SPIN_360: {"name": "360° Punch", "short": "360° PUNCH", "icon": "💫", "color": Color("#facc15"), "duration": POWER_DURATION, "desc": "Delivers powerful punches in all directions for 5s"},
 	PowerType.IRON_SHIELD: {"name": "Punch Immunity", "short": "IMMUNITY", "icon": "🛡️", "color": Color("#38bdf8"), "duration": POWER_DURATION, "desc": "Sky-blue shield cover makes you immune to punches for 5s"},
-	PowerType.TRAP_CIRCLE: {"name": "Black Hole", "short": "BLACK HOLE", "icon": "🌀", "color": Color("#c084fc"), "duration": POWER_DURATION, "desc": "Creates a black hole circle beside your car for 5s"},
+	PowerType.TRAP_CIRCLE: {"name": "Black Hole", "short": "BLACK HOLE", "icon": "🌀", "color": Color("#c084fc"), "duration": POWER_DURATION, "desc": "Creates a black hole circle behind your car for 5s"},
 	PowerType.BULLDOZER: {"name": "Bulldozer Blade", "short": "BULLDOZER", "icon": "🚜", "color": Color("#eab308"), "duration": POWER_DURATION, "desc": "Attaches a bulldozer blade to push rivals away with power for 5s"},
 	PowerType.DRONE_PUNCH: {"name": "Drone Punch", "short": "DRONE BOMB", "icon": "🚁", "color": Color("#ec4899"), "duration": POWER_DURATION, "desc": "Drone flies to rival cars and blasts everyone nearby for 5s"},
 	PowerType.MACHINE_GUN: {"name": "Machine Gun", "short": "MACHINE GUN", "icon": "🔫", "color": Color("#10b981"), "duration": POWER_DURATION, "desc": "Mounts a rapid-fire machine gun on your car for 5s"},
