@@ -65,6 +65,7 @@ var _preview_kart: Kart3D
 var _deck := Node3D.new()
 var _stage_camera := Camera3D.new()
 var _turntable_yaw := 2.32
+var _turntable_goal := -2.32
 var _dragging := false
 var _touch_index := -1
 var _rotate_pause := 4.0
@@ -194,9 +195,10 @@ func _on_resized() -> void:
 func _process(delta: float) -> void:
 	if (_page != 0 and _page != 1) or not is_instance_valid(_preview_kart):
 		return
+	_preview_kart.update_nitro_preview(delta)
 	_rotate_pause = maxf(0.0, _rotate_pause - delta)
 	if _page == 1 and not _dragging and _touch_index == -1 and _rotate_pause <= 0:
-		_turntable_yaw = lerp_angle(_turntable_yaw, -2.32, minf(1.0,delta*3.0))
+		_turntable_yaw = lerp_angle(_turntable_yaw, _turntable_goal, minf(1.0, delta * 4.2))
 		_preview_kart.rotation.y = _turntable_yaw
 
 func _build_3d_stage() -> void:
@@ -331,6 +333,7 @@ func _on_stage_input(event: InputEvent) -> void:
 			_rotate_pause = 2.0
 	elif event is InputEventMouseMotion and _dragging and event.device != InputEvent.DEVICE_ID_EMULATION:
 		_turntable_yaw += event.relative.x * 0.012
+		_turntable_goal = _turntable_yaw
 	elif event is InputEventScreenTouch:
 		if event.pressed and _touch_index == -1:
 			_touch_index = event.index
@@ -339,6 +342,7 @@ func _on_stage_input(event: InputEvent) -> void:
 			_rotate_pause = 2.0
 	elif event is InputEventScreenDrag and event.index == _touch_index and not _dragging:
 		_turntable_yaw += event.relative.x * 0.012
+		_turntable_goal = _turntable_yaw
 	_preview_kart.rotation.y = _turntable_yaw
 
 func _input(event: InputEvent) -> void:
@@ -399,6 +403,7 @@ func _heading(txt: String, x: float, y: float, width: float = 300, color: Color 
 
 func _pick_fleet(i: int) -> void:
 	GameConfig.select_fleet(i)
+	_turntable_goal = -2.32
 	_turntable_yaw = -2.32
 	_rotate_pause = 1.0
 	_refresh_preview_kart()
@@ -480,6 +485,7 @@ func _build_home_page() -> void:
 	BUTTONS.orange_button(_ui_root, "CustomizeButton", "CUSTOMIZE", Rect2(40, y + 282, 248, 62), func():
 		_page = 1
 		_tuning = false
+		_turntable_goal = -2.32
 		_turntable_yaw = -2.32
 		_preview_kart.rotation.y = _turntable_yaw
 		_rebuild_ui()
@@ -538,6 +544,7 @@ func _build_home_page() -> void:
 			_page = 2 if LanManager.is_host() else 1
 			if _page == 1:
 				_tuning = false
+				_turntable_goal = -2.32
 				_turntable_yaw = -2.32
 				_preview_kart.rotation.y = _turntable_yaw
 			_rebuild_ui()
@@ -858,6 +865,7 @@ func _build_lan_modal(w: float, h: float) -> void:
 			_home_modal = ""
 			_page = 1
 			_tuning = false
+			_turntable_goal = -2.32
 			_turntable_yaw = -2.32
 			_preview_kart.rotation.y = _turntable_yaw
 			_rebuild_ui()
@@ -877,6 +885,7 @@ func _build_lan_modal(w: float, h: float) -> void:
 			_home_modal = ""
 			_page = 1
 			_tuning = false
+			_turntable_goal = -2.32
 			_turntable_yaw = -2.32
 			_preview_kart.rotation.y = _turntable_yaw
 			_rebuild_ui()
@@ -940,9 +949,18 @@ func _part_card(kind: String, i: int, r: Rect2) -> void:
 	var active := current == i
 	var b := GARAGE.button(_ui_root, kind+str(i), "", r, func():
 		match kind:
-			"Wheel": GameConfig.wheel_index = i
-			"Glove": GameConfig.glove_index = i
-			"Trail": GameConfig.trail_index = i
+			"Wheel":
+				GameConfig.wheel_index = i
+				_turntable_goal = -2.32
+				_rotate_pause = 0.0
+			"Glove":
+				GameConfig.glove_index = i
+				_turntable_goal = -2.32
+				_rotate_pause = 0.0
+			"Trail":
+				GameConfig.trail_index = i
+				_turntable_goal = 0.56
+				_rotate_pause = 0.0
 		_refresh_preview_kart()
 		_rebuild_ui()
 	, active)
