@@ -2,7 +2,11 @@ extends Control
 ## Actual two-screen menu: live configurable garage, then illustrated match setup.
 const UI := preload("res://scripts/menu_style.gd")
 const GARAGE := preload("res://scripts/garage_skin.gd")
+const BUTTONS := preload("res://scripts/royale_buttons.gd")
+const HOME := preload("res://scripts/home_skin.gd")
 const MATCH_SKIN := preload("res://scripts/match_skin.gd")
+const HOME_BG := preload("res://assets/ui/home/home_garage_bg.png")
+const HOME_LOGO := preload("res://assets/ui/home/home_logo.png")
 const MATCH_HEADER := preload("res://assets/ui/match/heading_banner.png")
 const MATCH_START := preload("res://assets/ui/match/start_button.png")
 const MATCH_BACK := preload("res://assets/ui/match/back_button.png")
@@ -43,14 +47,20 @@ const ARENA_IMAGES := [
 	preload("res://assets/ui/match/hero_skydeck.png"),
 ]
 
+const PARTS := preload("res://assets/ui/garage/equipment.png")
+const EQUIP := preload("res://assets/ui/garage/equip.svg")
+var _tuning := false
 var _page := 0
 var _powers_modal_open := false
+var _home_modal := ""
 var _canvas: Control
 var _ui_root: Control
 var _garage_svc: SubViewportContainer
 var _garage_backdrop: TextureRect
 var _preview_kart: Kart3D
-var _turntable_yaw := 2.25
+var _deck := Node3D.new()
+var _stage_camera := Camera3D.new()
+var _turntable_yaw := 2.32
 var _dragging := false
 var _touch_index := -1
 var _rotate_pause := 4.0
@@ -100,13 +110,24 @@ func _sync_garage_stage_rect() -> void:
 	if not is_instance_valid(_garage_svc):
 		return
 	var m := _garage_metrics()
+	var w: float = m["w"]
 	var left: float = m["left"]
 	var y: float = m["y"]
-	_garage_svc.position = Vector2(0, 49+y)
-	_garage_svc.size = Vector2(left, 535)
-	if is_instance_valid(_garage_backdrop):
-		_garage_backdrop.position = Vector2(0, y+49)
-		_garage_backdrop.size = Vector2(left, 671)
+	if _page == 0:
+		var stage_w := minf(w * 0.54, 720.0)
+		_garage_svc.position = Vector2((w - stage_w) * 0.5 + 32.0, y + 108.0)
+		_garage_svc.size = Vector2(stage_w, 520.0)
+		if is_instance_valid(_garage_backdrop):
+			_garage_backdrop.texture = HOME_BG
+			_garage_backdrop.position = Vector2.ZERO
+			_garage_backdrop.size = Vector2(w, maxf(720.0, float(m["h"])))
+	else:
+		_garage_svc.position = Vector2(25, 65 + y)
+		_garage_svc.size = Vector2(left-25, 535)
+		if is_instance_valid(_garage_backdrop):
+			_garage_backdrop.texture = GARAGE_ART
+			_garage_backdrop.position = Vector2(0, y + 49)
+			_garage_backdrop.size = Vector2(w, 671)
 
 func _update_canvas_fit(rebuild: bool = true) -> void:
 	var area := get_viewport_rect().size
@@ -129,15 +150,15 @@ func _on_resized() -> void:
 	_update_canvas_fit(true)
 
 func _process(delta: float) -> void:
-	if _page != 0 or not is_instance_valid(_preview_kart):
+	if (_page != 0 and _page != 1) or not is_instance_valid(_preview_kart):
 		return
 	_rotate_pause = maxf(0.0, _rotate_pause - delta)
-	if not _dragging and _touch_index == -1 and _rotate_pause <= 0:
-		_turntable_yaw += delta * 0.22
+	if _page == 1 and not _dragging and _touch_index == -1 and _rotate_pause <= 0:
+		_turntable_yaw = lerp_angle(_turntable_yaw, -2.32, minf(1.0,delta*3.0))
 		_preview_kart.rotation.y = _turntable_yaw
 
 func _build_3d_stage() -> void:
-	_garage_backdrop = UI.image_rect(_canvas, GARAGE_ART, Rect2(0,49,678,671), true)
+	_garage_backdrop = UI.image_rect(_canvas, HOME_BG, Rect2(0, 0, 1280, 720), true)
 	_garage_backdrop.name = "GarageEnvironment"
 	_garage_svc = SubViewportContainer.new()
 	_garage_svc.name = "LiveGarage"
@@ -165,7 +186,7 @@ func _build_3d_stage() -> void:
 	var env := WorldEnvironment.new()
 	env.environment = e
 	world.add_child(env)
-	var cam := Camera3D.new()
+	var cam := _stage_camera
 	cam.projection = Camera3D.PROJECTION_PERSPECTIVE
 	cam.fov = 39.0
 	world.add_child(cam)
@@ -175,18 +196,19 @@ func _build_3d_stage() -> void:
 	_light(world, Vector3(-34, 150, 0), Color("#ffc28a"), 1.05, false)
 	_light(world, Vector3(-10, -130, 0), Color("#47dfff"), 0.6, false)
 	# Photo-quality background remains a separate art plate. Render a REAL 3D turntable.
-	_platform_disc(world, 4.55, 4.68, 0.37, -0.35, Color("#13202a"), 0.75)
-	_platform_disc(world, 4.52, 4.55, 0.10, -0.13, Color("#83929e"), 0.9)
-	_platform_disc(world, 4.42, 4.50, 0.12, -0.06, Color("#263641"), 0.72)
-	_platform_ring(world, 4.30, 4.43, 0.035, Color("#00efff"), true)
-	_platform_ring(world, 4.45, 4.49, -0.08, Color("#688797"), false)
+	world.add_child(_deck)
+	_platform_disc(_deck, 4.55, 4.68, 0.37, -0.35, Color("#13202a"), 0.75)
+	_platform_disc(_deck, 4.52, 4.55, 0.10, -0.13, Color("#83929e"), 0.9)
+	_platform_disc(_deck, 4.42, 4.50, 0.12, -0.06, Color("#263641"), 0.72)
+	_platform_ring(_deck, 4.30, 4.43, 0.035, Color("#00efff"), true)
+	_platform_ring(_deck, 4.45, 4.49, -0.08, Color("#688797"), false)
 	# Machined side panels, orange marker lights and fasteners on the platform.
 	for i in range(12):
 		var a := TAU * float(i) / 12.0
 		var bracket := Node3D.new()
 		bracket.position = Vector3(sin(a)*4.51, -0.27, cos(a)*4.51)
 		bracket.rotation.y = a
-		world.add_child(bracket)
+		_deck.add_child(bracket)
 		_box(bracket, Vector3.ZERO, Vector3(0.72,0.22,0.13), Color("#23313e"))
 		if i % 3 == 1:
 			_box(bracket, Vector3(0,-0.015,0.078), Vector3(0.56,0.065,0.025), Color("#ff9727"), true)
@@ -258,7 +280,7 @@ func _refresh_preview_kart() -> void:
 	_preview_kart.rotation.y = _turntable_yaw
 
 func _on_stage_input(event: InputEvent) -> void:
-	if _page != 0 or _powers_modal_open:
+	if (_page != 0 and _page != 1) or _powers_modal_open or not _home_modal.is_empty():
 		return
 	if event is InputEventMouseButton and event.device != InputEvent.DEVICE_ID_EMULATION:
 		if event.button_index == MOUSE_BUTTON_LEFT:
@@ -283,8 +305,9 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and not event.pressed and event.index == _touch_index:
 		_touch_index = -1
 		_rotate_pause = 2.0
-	if _powers_modal_open and event.is_action_pressed("ui_cancel"):
+	if (_powers_modal_open or not _home_modal.is_empty()) and event.is_action_pressed("ui_cancel"):
 		_powers_modal_open = false
+		_home_modal = ""
 		_rebuild_ui()
 		get_viewport().set_input_as_handled()
 
@@ -296,16 +319,27 @@ func _rebuild_ui() -> void:
 	var w := float(m["w"])
 	var h := float(m["h"])
 	_ui_root = Control.new()
-	_ui_root.name = "GaragePage" if _page == 0 else "MatchSetupPage"
+	_ui_root.name = "HomePage" if _page == 0 else ("GaragePage" if _page == 1 else "MatchSetupPage")
 	_ui_root.size = Vector2(w, h)
 	_ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.add_child(_ui_root)
 	_sync_garage_stage_rect()
-	_garage_svc.visible = _page == 0
-	_garage_backdrop.visible = _page == 0
+	var old_shadow := _canvas.get_node_or_null("ContactShadow")
+	if old_shadow:
+		_canvas.remove_child(old_shadow)
+		old_shadow.queue_free()
+	_deck.visible = _page == 1
+	_stage_camera.fov = 35.5 if _page == 0 else 36.5
+	_garage_svc.visible = (_page == 0 or _page == 1)
+	_garage_backdrop.visible = (_page == 0 or _page == 1)
 	_dragging = false
 	_touch_index = -1
 	if _page == 0:
+		_turntable_yaw = 2.32
+		_preview_kart.rotation.y = _turntable_yaw
+		_build_home_page()
+		_upright(_ui_root)
+	elif _page == 1:
 		_build_garage_header()
 		_build_garage_page()
 	else:
@@ -313,6 +347,8 @@ func _rebuild_ui() -> void:
 		_build_match_setup_page()
 	if _powers_modal_open:
 		_build_powers_modal()
+	elif not _home_modal.is_empty():
+		_build_home_modal()
 
 func _heading(txt: String, x: float, y: float, width: float = 300, color: Color = UI.WHITE) -> void:
 	UI.rect(_ui_root, Rect2(x, y + 5, 3, 18), UI.AMBER)
@@ -320,7 +356,7 @@ func _heading(txt: String, x: float, y: float, width: float = 300, color: Color 
 
 func _pick_fleet(i: int) -> void:
 	GameConfig.select_fleet(i)
-	_turntable_yaw = 2.25
+	_turntable_yaw = -2.32
 	_rotate_pause = 1.0
 	_refresh_preview_kart()
 	_rebuild_ui()
@@ -334,31 +370,291 @@ func _card(node_name: String, title: String, tex: Texture2D, r: Rect2, selected:
 	UI.rect(b, Rect2(edge, edge, 3, image_height - 2), accent)
 	UI.label(b, title, Rect2(5, image_height, r.size.x - 10, 23), 13, UI.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER)
 
+func _upright(root: Node) -> void:
+	for n in root.get_children():
+		if n is Label and n.get_theme_font("font") == UI.HEADING:
+			n.add_theme_font_override("font", GARAGE.BOLD)
+		_upright(n)
+
+func _build_home_page() -> void:
+	var m := _garage_metrics()
+	var w: float = m["w"]
+	var y: float = m["y"]
+	# Soft contact shadow on the ring already painted into the garage.
+	var fade := GradientTexture2D.new()
+	fade.fill = GradientTexture2D.FILL_RADIAL
+	fade.fill_from = Vector2(0.5,0.5)
+	fade.fill_to = Vector2(1,0.5)
+	fade.width = 256
+	fade.height = 64
+	fade.gradient = Gradient.new()
+	fade.gradient.colors = PackedColorArray([Color("020915ca"),Color("02091500")])
+	var shadow := UI.image_rect(_ui_root,fade,Rect2(w/2-220,y+412,440,120),false)
+	shadow.stretch_mode = TextureRect.STRETCH_SCALE
+	shadow.reparent(_canvas, false)
+	shadow.name = "ContactShadow"
+	_canvas.move_child(shadow, _garage_svc.get_index())
+	# Subtle dark header gradient strip across top
+	UI.rect(_ui_root, Rect2(0, y, w, 90), Color(0.02, 0.05, 0.11, 0.62))
+	UI.rect(_ui_root, Rect2(0, y + 88, w, 1), Color("#234966"))
+
+	# Top-Left: Hexagonal Level Shield + Player Name + XP Bar
+	HOME.shield_badge(_ui_root, Rect2(20, y + 8, 72, 76), GameConfig.player_level)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(102, y + 14, 240, 28), 21, Color("#ffffff"), true)
+	var xp_bg := UI.panel(_ui_root, Rect2(102, y + 48, 210, 18), Color(0.03, 0.09, 0.16, 0.90), Color("#366b8e"), 5, 1)
+	var xp_ratio := clampf(float(GameConfig.player_xp) / maxf(1.0, float(GameConfig.player_xp_max)), 0.0, 1.0)
+	UI.rect(xp_bg, Rect2(2, 2, maxf(6.0, 206.0 * xp_ratio), 14), Color("#22d3ee"))
+	var xp_lbl := UI.label(_ui_root, "%d / %d XP" % [GameConfig.player_xp, GameConfig.player_xp_max], Rect2(108, y + 46, 200, 22), 12, Color("#f8fafc"), true)
+	xp_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
+	xp_lbl.add_theme_constant_override("shadow_offset_x", 1)
+	xp_lbl.add_theme_constant_override("shadow_offset_y", 1)
+
+	# Top-Center: Metallic PUNCH CAR ROYALE emblem
+	var logo := UI.image_rect(_ui_root, HOME_LOGO, Rect2((w - 300.0) * 0.5, y + 2.0, 300.0, 162.0), false)
+	logo.name = "HomeLogo"
+
+	# Top-Right: Coins Pill + Orange SHOP button + SOUND toggle
+	var rx_edge := w - 22.0
+	var coin_p := HOME.panel(_ui_root, Rect2(rx_edge - 364.0, y + 14, 198.0, 54), 10)
+	HOME.coin_icon(coin_p, Rect2(10, 9, 36, 36))
+	UI.label(coin_p, "%d COINS" % GameConfig.coins, Rect2(54, 6, 138, 24), 19, Color("#ffca50"), true)
+	UI.label(coin_p, "No gems, only coins", Rect2(54, 29, 138, 18), 11, Color("#9bb8ce"), false)
+	BUTTONS.orange_button(_ui_root, "ShopButton", "SHOP", Rect2(rx_edge - 154.0, y + 14, 154.0, 54), func():
+		_home_modal = "shop"
+		_rebuild_ui()
+	, 21)
+	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(rx_edge - 154.0, y + 74, 154.0, 30), func():
+		GameConfig.muted = not GameConfig.muted
+		_rebuild_ui()
+	, 13)
+
+	# Left Column: Player Card + Orange CUSTOMIZE button
+	HOME.panel(_ui_root, Rect2(26, y + 176, 276, 184), 12)
+	HOME.shield_badge(_ui_root, Rect2(42, y + 192, 58, 62), GameConfig.player_level)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(110, y + 192, 180, 28), 20, Color("#ffffff"), true)
+	UI.label(_ui_root, "Level %d" % GameConfig.player_level, Rect2(110, y + 220, 180, 20), 14, Color("#a9c4da"))
+	UI.label(_ui_root, "Points: %d XP" % GameConfig.player_xp, Rect2(110, y + 240, 180, 20), 14, Color("#fbbf24"), true)
+	BUTTONS.orange_button(_ui_root, "CustomizeButton", "CUSTOMIZE", Rect2(40, y + 282, 248, 62), func():
+		_page = 1
+		_tuning = false
+		_turntable_yaw = -2.32
+		_preview_kart.rotation.y = _turntable_yaw
+		_rebuild_ui()
+	, 21)
+
+	# Left Column Bottom: PLAY WITH FRIENDS (Same Network Rooms)
+	HOME.panel(_ui_root, Rect2(26, y + 374, 276, 286), 12)
+	UI.panel(_ui_root, Rect2(28,y+376,272,32), Color("#253f57"),Color.TRANSPARENT,6,0)
+	UI.label(_ui_root, "PLAY WITH FRIENDS", Rect2(42, y + 381, 244, 26), 18, Color("#ffffff"), true)
+	UI.label(_ui_root, "Available Rooms (Same Network)", Rect2(42, y + 410, 244, 18), 12, Color("#9bb8ce"))
+	var rooms := [
+		{"name": "Raptor Arena", "players": "3/4", "ip": "192.168.1.45"},
+		{"name": "Punch Club", "players": "1/4", "ip": "192.168.1.12"},
+		{"name": "Derby Room", "players": "2/4", "ip": "192.168.1.78"},
+	]
+	for i in rooms.size():
+		var rm: Dictionary = rooms[i]
+		var rb := BUTTONS.slate_button(_ui_root, "Room%d" % i, "", Rect2(40, y + 434 + i * 56, 248, 50), func():
+			_home_modal = "join_room"
+			_rebuild_ui()
+		, 14, HORIZONTAL_ALIGNMENT_LEFT)
+		UI.label(rb, String(rm["name"]), Rect2(12, 5, 224, 24), 15, Color("#ffffff"), true)
+		UI.label(rb, "[%s] • %s" % [rm["players"], rm["ip"]], Rect2(12, 25, 224, 20), 12, Color("#93c5fd"))
+	BUTTONS.slate_button(_ui_root, "MoreRoomsButton", "MORE ROOMS  »", Rect2(40, y + 610, 248, 36), func():
+		_home_modal = "rooms"
+		_rebuild_ui()
+	, 15)
+
+	# Center Column: Car Name above turntable + Orange PLAY + CREATE / JOIN ROOM
+	var cx := w * 0.5
+	var preset: Dictionary = GameConfig.FLEET[GameConfig.fleet_index]
+	var car_lbl := UI.label(_ui_root, String(preset["name"]).to_upper(), Rect2(cx - 220, y + 188, 440, 36), 27, Color("#ffffff"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	car_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
+	car_lbl.add_theme_constant_override("shadow_offset_x", 2)
+	car_lbl.add_theme_constant_override("shadow_offset_y", 2)
+	BUTTONS.orange_button(_ui_root, "PlayButton", "PLAY", Rect2(cx - 160, y + 550, 320, 80), func():
+		_page = 2
+		_rebuild_ui()
+	, 30)
+	BUTTONS.slate_button(_ui_root, "CreateRoomButton", "CREATE ROOM", Rect2(cx - 160, y + 644, 152, 42), func():
+		_home_modal = "create_room"
+		_rebuild_ui()
+	, 14)
+	BUTTONS.slate_button(_ui_root, "JoinRoomButton", "JOIN ROOM", Rect2(cx + 8, y + 644, 152, 42), func():
+		_home_modal = "join_room"
+		_rebuild_ui()
+	, 14)
+
+	# Right Vertical Sidebar: Daily Rewards, Leaderboard, Settings, Discord
+	var side_items := [
+		{"id": "daily", "name": "DailyButton", "title": "DAILY\nREWARDS", "glyph": "gift"},
+		{"id": "leaderboard", "name": "LeaderboardButton", "title": "LEADERBOARD", "glyph": "podium"},
+		{"id": "settings", "name": "SettingsButton", "title": "SETTINGS", "glyph": "gear"},
+		{"id": "discord", "name": "DiscordButton", "title": "DISCORD", "glyph": "discord"},
+	]
+	var sx := w - 114.0
+	for i in side_items.size():
+		var item: Dictionary = side_items[i]
+		var sy := y + 186.0 + float(i) * 92.0
+		var b := BUTTONS.slate_button(_ui_root, String(item["name"]), "", Rect2(sx, sy, 92.0, 82.0), func():
+			_home_modal = String(item["id"])
+			_rebuild_ui()
+		, 11)
+		BUTTONS.symbol(b, String(item["glyph"]))
+		var area := Rect2(4,43,b.size.x-8,34) if i == 0 else Rect2(4,48,b.size.x-8,25)
+		BUTTONS.caption(b,String(item["title"]),area,11 if i == 0 else 12)
+
+
+func _build_home_modal() -> void:
+	for child in _ui_root.get_children():
+		if child is Button:
+			(child as Button).focus_mode = Control.FOCUS_NONE
+			(child as Button).disabled = true
+	var lm := _layout_metrics()
+	var w := float(lm["w"])
+	var h := float(lm["h"])
+	var dim := UI.rect(_ui_root, Rect2(0, 0, w, h), Color(0.015, 0.025, 0.05, 0.84))
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	var mw := 520.0
+	var mh := 360.0
+	var mx := (w - mw) * 0.5
+	var my := (h - mh) * 0.5
+	UI.panel(_ui_root, Rect2(mx, my, mw, mh), Color("#0d1b2c"), Color("#38bdf8"), 12, 2)
+	var title := ""
+	var body := ""
+	match _home_modal:
+		"shop":
+			title = "COIN SHOP  (%d COINS)" % GameConfig.coins
+			body = "You have %d Coins (no gems, only coins!).\nWin matches and earn KOs to stack more Coins and XP!" % GameConfig.coins
+		"daily":
+			title = "DAILY REWARDS"
+			if not GameConfig.daily_claimed:
+				body = "Welcome back, %s!\nClaim your daily +100 Coins bonus right now." % GameConfig.player_name
+			else:
+				body = "Daily +100 Coins already claimed today!\nPlay matches to earn even more coins."
+		"leaderboard":
+			title = "ARENA LEADERBOARD"
+			body = "#1  %s   •   Level %d (%d XP)\n#2  VortexKing   •   Level 11 (1,890 XP)\n#3  NitroRex   •   Level 10 (1,540 XP)" % [GameConfig.player_name, GameConfig.player_level, GameConfig.player_xp]
+		"settings":
+			title = "GAME SETTINGS"
+			body = "Adjust sound, auto-drive, and camera preferences."
+		"discord":
+			title = "COMMUNITY & DISCORD"
+			body = "Challenge friends on your local network or jump straight into Match Setup!"
+		"create_room":
+			title = "CREATE LAN ROOM"
+			body = "Local Arena Room ready for %s!\nLaunch Match Setup to choose arena, mode, and bots." % GameConfig.player_name
+		"join_room", "rooms":
+			title = "SAME-NETWORK ROOMS"
+			body = "Available Rooms:\n• Raptor Arena [3/4]  192.168.1.45\n• Punch Club [1/4]  192.168.1.12\n• Derby Room [2/4]  192.168.1.78"
+	_heading(title, mx + 24.0, my + 22.0, mw - 48.0, UI.CYAN)
+	var msg := UI.label(_ui_root, body, Rect2(mx + 26.0, my + 66.0, mw - 52.0, 150.0), 16, UI.WHITE, false)
+	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	msg.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+	msg.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+
+	if _home_modal == "daily" and not GameConfig.daily_claimed:
+		BUTTONS.orange_button(_ui_root, "ClaimDailyButton", "CLAIM +100 COINS", Rect2(mx + 40.0, my + 286.0, 220.0, 48.0), func():
+			GameConfig.daily_claimed = true
+			GameConfig.coins += 100
+			Sound3D.play_pickup()
+			_home_modal = ""
+			_rebuild_ui()
+		, 17)
+	elif _home_modal == "settings":
+		BUTTONS.slate_button(_ui_root, "ModalSoundToggle", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(mx + 26.0, my + 160.0, 224.0, 44.0), func():
+			GameConfig.muted = not GameConfig.muted
+			_rebuild_ui()
+		, 15)
+		BUTTONS.slate_button(_ui_root, "ModalAutoToggle", "AUTO-DRIVE: " + ("ON" if GameConfig.auto_accelerate else "OFF"), Rect2(mx + 270.0, my + 160.0, 224.0, 44.0), func():
+			GameConfig.auto_accelerate = not GameConfig.auto_accelerate
+			_rebuild_ui()
+		, 15)
+	elif _home_modal in ["create_room", "join_room", "rooms"]:
+		BUTTONS.orange_button(_ui_root, "ModalPlayButton", "GO TO MATCH SETUP", Rect2(mx + 34.0, my + 286.0, 236.0, 48.0), func():
+			_home_modal = ""
+			_page = 2
+			_rebuild_ui()
+		, 17)
+	var close_x := mx + mw - 190.0 if (_home_modal == "daily" and not GameConfig.daily_claimed) or _home_modal in ["create_room", "join_room", "rooms"] else mx + (mw - 180.0) * 0.5
+	var close := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CLOSE", Rect2(close_x, my + 286.0, 160.0, 48.0), func():
+		_home_modal = ""
+		_rebuild_ui()
+	, 17)
+	close.grab_focus()
+
+
 func _build_garage_header() -> void:
 	var m := _garage_metrics()
 	var w: float = m["w"]
 	var y: float = m["y"]
-	UI.rect(_ui_root, Rect2(0,y,w,50),Color("#06121d"))
-	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(0,y),Vector2(w*.52,y),Vector2(w*.493,y+50),Vector2(0,y+50)]), Color("#0d202c"))
-	GARAGE.rule(_ui_root,Rect2(10,y+48,w*.49,2),Color("#19d6ef"))
-	for x in [22.0, 37.0]:
-		GARAGE.polygon(_ui_root,PackedVector2Array([Vector2(x+7,y+14),Vector2(x+17,y+14),Vector2(x+4,y+32),Vector2(x-6,y+32)]),GARAGE.AMBER)
-	UI.label(_ui_root,"PUNCH CAR ROYALE",Rect2(60,y+3,288,44),22,GARAGE.WHITE,true)
-	GARAGE.polygon(_ui_root,PackedVector2Array([Vector2(321,y+7),Vector2(325,y+7),Vector2(307,y+43),Vector2(304,y+43)]),GARAGE.AMBER)
-	UI.label(_ui_root,"GARAGE",Rect2(356,y+1,280,47),32,GARAGE.WHITE,true)
-	GARAGE.button(_ui_root,"SoundButton","SOUND: "+("OFF" if GameConfig.muted else "ON"),Rect2(w-168,y+7,155,36),func():
-		GameConfig.muted = not GameConfig.muted
+	UI.rect(_ui_root, Rect2(0, y, w, 52), Color("#071320"))
+	GARAGE.rule(_ui_root, Rect2(0, y + 50, w, 2), Color("#1b8eb0"))
+	BUTTONS.slate_button(_ui_root, "BackToLobbyButton", "«  BACK TO LOBBY", Rect2(18, y + 8, 176, 36), func():
+		_page = 0
 		_rebuild_ui()
-	,false,16)
+	, 14)
+	var cx := w * 0.5
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 255, y), Vector2(cx + 255, y), Vector2(cx + 225, y + 50), Vector2(cx - 225, y + 50)]), Color("#0f2334"))
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 255, y), Vector2(cx - 249, y), Vector2(cx - 220, y + 50), Vector2(cx - 226, y + 50)]), GARAGE.AMBER)
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx + 249, y), Vector2(cx + 255, y), Vector2(cx + 226, y + 50), Vector2(cx + 220, y + 50)]), GARAGE.AMBER)
+	UI.label(_ui_root, "PUNCH CAR ROYALE /", Rect2(cx - 224, y + 4, 263, 42), 21, GARAGE.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.label(_ui_root, "CUSTOMIZE", Rect2(cx + 46, y + 4, 174, 42), 21, GARAGE.AMBER, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var coin_p := HOME.panel(_ui_root, Rect2(w - 190, y + 8, 172, 36), 8)
+	UI.image_rect(coin_p, _part(11), Rect2(8, 4, 28, 28),false)
+	UI.label(coin_p, "%d COINS" % GameConfig.coins, Rect2(40, 4, 126, 28), 16, Color("#fbbf24"), true)
 
 func _garage_card(i: int, r: Rect2) -> void:
 	var selected := GameConfig.fleet_index == i
 	var f: Dictionary = GameConfig.FLEET[i]
 	var b := GARAGE.button(_ui_root,"Fleet%d"%i,"",r,func(): _pick_fleet(i),selected)
 	UI.image_rect(b,GARAGE_CARD_IMAGES[i],Rect2(5,4,r.size.x-10,r.size.y-27),false)
+	if selected:
+		UI.panel(b, Rect2(7, 7, 74, 18), Color("#1ae0f6"), Color("#67e8f9"), 4, 1)
+		UI.label(b, "EQUIPPED", Rect2(7, 6, 74, 19), 10, Color("#062334"), true, HORIZONTAL_ALIGNMENT_CENTER)
 	var lab := UI.label(b,String(f["name"]),Rect2(4,r.size.y-23,r.size.x-8,21),14,GARAGE.WHITE,false,HORIZONTAL_ALIGNMENT_CENTER)
 	lab.add_theme_font_override("font",GARAGE.BOLD)
 	b.tooltip_text = String(f["name"])
+
+func _part(index: int) -> AtlasTexture:
+	var atlas := AtlasTexture.new()
+	atlas.atlas = PARTS
+	var row := floori(index / 4.0)
+	var col := index % 4
+	var top := [0,390,704]
+	var bottom := [384,692,1086]
+	atlas.region = Rect2(col*362,top[row],362,bottom[row]-top[row])
+	atlas.filter_clip = true
+	return atlas
+
+func _part_card(kind: String, i: int, r: Rect2) -> void:
+	var wheel := kind == "Wheel"
+	var glove := kind == "Glove"
+	var data: Dictionary = GameConfig.WHEELS[i] if wheel else (GameConfig.GLOVES[i] if glove else GameConfig.TRAILS[i])
+	var current: int = GameConfig.wheel_index if wheel else (GameConfig.glove_index if glove else GameConfig.trail_index)
+	var active := current == i
+	var b := GARAGE.button(_ui_root, kind+str(i), "", r, func():
+		match kind:
+			"Wheel": GameConfig.wheel_index = i
+			"Glove": GameConfig.glove_index = i
+			"Trail": GameConfig.trail_index = i
+		_refresh_preview_kart()
+		_rebuild_ui()
+	, active)
+	b.tooltip_text = data["name"]
+	var art := UI.image_rect(b,_part(i+(0 if wheel else (4 if glove else 8))),Rect2(3,3,r.size.x-6,r.size.y-22),false)
+	if kind == "Trail":
+		art.position.x = r.size.x*0.18
+		art.size.x = r.size.x*0.64
+		art.stretch_mode = TextureRect.STRETCH_SCALE
+	if active and glove:
+		UI.panel(b,Rect2(5,5,63,15),Color("#20deef"),Color.TRANSPARENT,3,0)
+		var tag := UI.label(b,"EQUIPPED",Rect2(5,4,63,16),10,Color("#071827"),false,HORIZONTAL_ALIGNMENT_CENTER)
+		tag.add_theme_font_override("font",GARAGE.BOLD)
+	var pt := 13
+	while UI.REGULAR.get_string_size(data["name"],HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x > r.size.x-4 and pt > 9:
+		pt -= 1
+	UI.label(b,data["name"],Rect2(1,r.size.y-20,r.size.x-2,18),pt,UI.WHITE,false,HORIZONTAL_ALIGNMENT_CENTER)
 
 func _build_garage_page() -> void:
 	var m := _garage_metrics()
@@ -379,15 +675,15 @@ func _build_garage_page() -> void:
 	,false,42)
 	UI.label(_ui_root,String(preset["name"]).to_upper(),Rect2(lw*.22,y+592,lw*.56,49),35,GARAGE.WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
 	GARAGE.rule(_ui_root,Rect2(lw*.29,y+644,lw*.42,3),GARAGE.AMBER)
-	UI.label(_ui_root,"Drag to rotate",Rect2(lw*.25,y+651,lw*.5,35),19,UI.WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
+	UI.label(_ui_root,"Drag to rotate",Rect2(lw*.25,y+651,lw*.5,35),17,UI.WHITE,false,HORIZONTAL_ALIGNMENT_CENTER)
 	# Vertical PAINT strip on left edge of live 3D garage preview
 	var px := 16.0
-	var py := y + 76.0
+	var py := y + 115.0
 	var pw := 98.0
-	var ph := 472.0
+	var ph := 436.0
 	UI.panel(_ui_root, Rect2(px, py, pw, ph), Color(0.018, 0.055, 0.083, 0.88), Color("#214557"), 14, 1)
-	GARAGE.section(_ui_root, "PAINT", Vector2(px + 12.0, py + 10.0), pw - 16.0, 18)
-	var sw := 40.0
+	GARAGE.section(_ui_root, "PAINT", Vector2(px + 12.0, py + 10.0), pw - 16.0, 16)
+	var sw := 37.0
 	var sw_x := px + (pw - sw) * 0.5
 	var sw_y0 := py + 50.0
 	var sw_step := (ph - 66.0 - sw) / maxf(1.0, float(GameConfig.PAINTS.size() - 1))
@@ -402,65 +698,76 @@ func _build_garage_page() -> void:
 		GARAGE.swatch(b, p["primary"], GameConfig.paint_index == i)
 
 	# Single clean customization panel using the freed right-side space.
-	UI.panel(_ui_root, Rect2(rx, y + 57, rw, 541), Color(0.018, 0.055, 0.083, 0.98), Color("#214557"), 15, 1)
-	GARAGE.section(_ui_root, "KART CHASSIS", Vector2(ix, y + 63), iw, 23)
+	UI.panel(_ui_root, Rect2(rx, y + 76, rw, 645), Color(0.018, 0.055, 0.083, 0.98), Color("#214557"), 15, 1)
+	GARAGE.section(_ui_root, "GARAGE CUSTOMIZATION", Vector2(ix, y + 81), iw - 155.0, 20)
+	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(ix + iw - 144.0, y + 81, 144.0, 28), func():
+		GameConfig.muted = not GameConfig.muted
+		_rebuild_ui()
+	, 12)
+	GARAGE.rule(_ui_root, Rect2(ix, y + 116, iw, 1))
+	GARAGE.section(_ui_root, "KART CHASSIS", Vector2(ix, y + 121), iw, 20)
 	var gap := 10.0
 	var card_w := (iw - 2.0 * gap) / 3.0
 	for i in GameConfig.FLEET.size():
-		_garage_card(i, Rect2(ix + (i % 3) * (card_w + gap), y + 98 + int(i / 3.0) * 111.0, card_w, 102.0))
-	GARAGE.rule(_ui_root, Rect2(ix, y + 320, iw, 2))
+		_garage_card(i, Rect2(ix + (i % 3) * (card_w + gap), y + 155 + int(i / 3.0) * 101.0, card_w, 94.0))
+	GARAGE.rule(_ui_root, Rect2(ix, y + 359, iw, 2))
 	var colgap := 18.0
 	var colw := (iw - colgap) / 2.0
 	var cx2 := ix + colw + colgap
-	GARAGE.section(_ui_root, "WHEELS", Vector2(ix, y + 328), colw, 21)
-	GARAGE.section(_ui_root, "GLOVE SKIN", Vector2(cx2, y + 328), colw, 21)
-	UI.rect(_ui_root, Rect2(cx2 - colgap * 0.5, y + 334, 1, 132), Color("#204958"))
-	var bw := (colw - 8.0) / 2.0
-	for i in GameConfig.WHEELS.size():
-		GARAGE.button(_ui_root, "Wheel%d" % i, GameConfig.WHEELS[i]["name"], Rect2(ix + (i % 2) * (bw + 8.0), y + 365 + int(i / 2.0) * 49.0, bw, 41.0), func():
-			GameConfig.wheel_index = i
-			_refresh_preview_kart()
-			_rebuild_ui()
-		, GameConfig.wheel_index == i, 15)
-	for i in GameConfig.GLOVES.size():
-		GARAGE.button(_ui_root, "Glove%d" % i, GameConfig.GLOVES[i]["name"], Rect2(cx2 + (i % 2) * (bw + 8.0), y + 365 + int(i / 2.0) * 49.0, bw, 41.0), func():
-			GameConfig.glove_index = i
-			_refresh_preview_kart()
-			_rebuild_ui()
-		, GameConfig.glove_index == i, 15)
-	GARAGE.rule(_ui_root, Rect2(ix, y + 472, iw, 2))
-	GARAGE.section(_ui_root, "NITRO TRAIL", Vector2(ix, y + 480), colw, 20)
-	GARAGE.section(_ui_root, "TUNING", Vector2(cx2, y + 480), colw, 20)
+	if _tuning:
+		_tuning_panel(ix,y,iw)
+	else:
+		GARAGE.section(_ui_root,"WHEELS",Vector2(ix,y+367),colw,18)
+		GARAGE.section(_ui_root,"GLOVE SKIN",Vector2(cx2,y+367),colw,18)
+		GARAGE.section(_ui_root,"NITRO TRAIL",Vector2(ix,y+492),colw,18)
+		UI.rect(_ui_root,Rect2(cx2-9,y+380,1,220),Color("#264458"))
+		var ww := (colw-15)/4
+		var gw := (colw-8)/2
+		var tw := (colw-12)/3
+		for i in 4:
+			_part_card("Wheel",i,Rect2(ix+i*(ww+5),y+401,ww,84))
+			_part_card("Glove",i,Rect2(cx2+(i%2)*(gw+8),y+401+floori(i/2.0)*106,gw,98))
+		for i in 3:
+			_part_card("Trail",i,Rect2(ix+i*(tw+6),y+526,tw,79))
+	UI.panel(_ui_root,Rect2(rx+1,y+620,rw-2,100),Color("#112537"),Color("#294964"),3,1)
+	GARAGE.button(_ui_root,"TuningButton","PARTS" if _tuning else "TUNING",Rect2(ix,y+649,90,40),func():
+		_tuning = not _tuning
+		_rebuild_ui()
+	,false,14)
+	var apply := GARAGE.button(_ui_root,"NextButton","APPLY & EQUIP  »",Rect2(rx+rw/2-170,y+641,340,55),func():
+		_page = 0
+		_rebuild_ui()
+	,false,21,true)
+	for state in ["normal","hover","pressed","hover_pressed"]:
+		var style := StyleBoxTexture.new()
+		style.texture = EQUIP
+		var light := 1.15 if state=="hover" else (1.0 if state=="normal" else 0.85)
+		style.modulate_color = Color(light,light,light)
+		apply.add_theme_stylebox_override(state,style)
+	for child in _ui_root.get_children():
+		if child is Label and child.text in ["PAINT","GARAGE CUSTOMIZATION","KART CHASSIS","WHEELS","GLOVE SKIN","NITRO TRAIL"]:
+			child.add_theme_font_override("font",GARAGE.BOLD)
+
+func _tuning_panel(ix: float, y: float, iw: float) -> void:
+	var tw := (iw-10)/3
 	var rem := GameConfig.get_remaining_upgrade_points()
-	UI.label(_ui_root, "(%d PTS)" % rem, Rect2(cx2 + 117, y + 480, colw - 117, 30), 17, GARAGE.AMBER, true)
-	UI.rect(_ui_root, Rect2(cx2 - colgap * 0.5, y + 490, 1, 96), Color("#204958"))
-	var tw := (colw - 10.0) / 3.0
-	for i in GameConfig.TRAILS.size():
-		GARAGE.button(_ui_root, "Trail%d" % i, GameConfig.TRAILS[i]["name"], Rect2(ix + i * (tw + 5.0), y + 520, tw, 54.0), func():
-			GameConfig.trail_index = i
-			_refresh_preview_kart()
-			_rebuild_ui()
-		, GameConfig.trail_index == i, 13)
+	GARAGE.section(_ui_root,"TUNING   /   %d PTS AVAILABLE" % rem,Vector2(ix,y+390),iw,18)
 	var stats := [["speed", "SPD", GameConfig.upg_speed], ["punch", "PNC", GameConfig.upg_punch], ["turn", "GRP", GameConfig.upg_turn]]
 	for i in stats.size():
 		var key: String = stats[i][0]
 		var value: int = stats[i][2]
-		var x := cx2 + i * (tw + 5.0)
-		UI.panel(_ui_root, Rect2(x, y + 518, tw, 58.0), Color("#102431"), GARAGE.OUTLINE, 7)
-		var lab := UI.label(_ui_root, "%s %d" % [stats[i][1], value], Rect2(x, y + 520, tw, 24), 15, GARAGE.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
+		var x := ix + i * (tw + 5.0)
+		UI.panel(_ui_root, Rect2(x, y + 462, tw, 58.0), Color("#102431"), GARAGE.OUTLINE, 7)
+		var lab := UI.label(_ui_root, "%s %d" % [stats[i][1], value], Rect2(x, y + 464, tw, 24), 15, GARAGE.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
 		lab.add_theme_font_override("font", GARAGE.BOLD)
-		var minus := GARAGE.button(_ui_root, "Minus" + key, "−", Rect2(x + 5, y + 546, (tw - 16) / 2, 25), func():
+		var minus := GARAGE.button(_ui_root, "Minus" + key, "−", Rect2(x + 5, y + 490, (tw - 16) / 2, 25), func():
 			if GameConfig.adjust_upgrade(key, -1): _rebuild_ui()
 		, false, 18)
 		minus.disabled = value <= 0
-		var plus := GARAGE.button(_ui_root, "Plus" + key, "+", Rect2(x + tw / 2 + 3, y + 546, (tw - 16) / 2, 25), func():
+		var plus := GARAGE.button(_ui_root, "Plus" + key, "+", Rect2(x + tw / 2 + 3, y + 490, (tw - 16) / 2, 25), func():
 			if GameConfig.adjust_upgrade(key, 1): _rebuild_ui()
 		, false, 18)
 		plus.disabled = rem <= 0 or value >= GameConfig.UPGRADE_MAX
-	GARAGE.button(_ui_root, "NextButton", "NEXT: MATCH SETUP  »", Rect2(rx + rw * 0.10, y + 621, rw * 0.84, 62), func():
-		_page = 1
-		_rebuild_ui()
-	, true, 28, true)
 
 func _match_metrics() -> Dictionary:
 	var w := maxf(1280.0,_canvas.size.x)
@@ -481,7 +788,7 @@ func _build_match_header() -> void:
 	banner.name="MatchTitleArt"
 	banner.stretch_mode=TextureRect.STRETCH_SCALE
 	MATCH_SKIN.rule(_ui_root,Rect2(670,y+11,w-860,2))
-	var snd := MATCH_SKIN.button(_ui_root,"SoundButton","     SOUND: "+("OFF" if GameConfig.muted else "ON"),Rect2(w-171,y+8,153,35),func():
+	var snd := MATCH_SKIN.button(_ui_root,"SoundButton"," SOUND: "+("OFF" if GameConfig.muted else "ON"),Rect2(w-171,y+8,153,35),func():
 		GameConfig.muted=not GameConfig.muted
 		_rebuild_ui()
 	,false,14)

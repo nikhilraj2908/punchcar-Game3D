@@ -1,0 +1,5 @@
+res://scripts/game_config.gd
+res://scripts/lobby_3d.gd
+res://scripts/match_3d.gd
+res://scripts/royale_buttons.gd
+res://scripts/kart_3d.gd

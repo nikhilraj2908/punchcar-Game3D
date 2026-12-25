@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="112" viewBox="0 0 360 56">
+<defs><linearGradient id="a"><stop stop-color="#00d6ef"/><stop offset=".34" stop-color="#53f4ff"/><stop offset="1" stop-color="#ffad3c"/></linearGradient><linearGradient id="b" x2="0" y2="1"><stop stop-color="white" stop-opacity=".4"/><stop offset=".45" stop-color="white" stop-opacity="0"/><stop offset="1" stop-color="#00324a" stop-opacity=".21"/></linearGradient></defs>
+<path id="plate" d="M19 3H350Q357 3 354 11L343 48Q342 53 336 53H9Q2 53 5 45L16 7Z" fill="url(#a)" stroke="#93faff" stroke-width="2"/>
+<path d="M19 5H352L339 51H6Z" fill="url(#b)"/>
+<path d="M43 10L27 28L37 46M59 10L43 28L53 46M311 10L321 28L305 46M327 10L337 28L321 46" fill="none" stroke="white" stroke-opacity=".28" stroke-width="6"/>
+</svg>
