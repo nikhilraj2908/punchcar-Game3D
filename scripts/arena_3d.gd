@@ -11,6 +11,8 @@ signal boost_pad_hit(kart: Node3D)
 signal tire_bounced(kart: Node3D, away_dir: Vector3)
 signal crate_smashed(kart: Node3D, crate_pos: Vector3)
 signal tire_jam_triggered(kart: Node3D, trap_pos: Vector3)
+signal mystery_state_changed(idx: int, active: bool, power_type: int)
+signal crate_state_changed(idx: int, active: bool)
 
 const VISUALS := preload("res://scripts/arena_visuals.gd")
 const GIFT_TEXTURES := {
@@ -43,6 +45,7 @@ var gate_yaws: Array[float] = []
 var gate_shutters: Array[Dictionary] = []
 var frenzy_mode: bool = false
 var match_active := false
+var network_authoritative := true
 
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
@@ -86,7 +89,8 @@ func _process(delta: float) -> void:
 				shutter.position.y = lerpf(2.8, 7.8, open_amt)
 
 	# Animate & respawn Mystery Boxes
-	for m in mystery_boxes:
+	for mi in mystery_boxes.size():
+		var m: Dictionary = mystery_boxes[mi]
 		var node: Node3D = m["node"]
 		if m["active"]:
 			if is_instance_valid(node):
@@ -101,24 +105,29 @@ func _process(delta: float) -> void:
 		else:
 			if is_instance_valid(node):
 				node.visible = false
-			m["respawn"] = float(m["respawn"]) - delta
-			if float(m["respawn"]) <= 0.0:
-				m["active"] = true
-				m["power"] = GameConfig.POWER_ORDER[_rng.randi_range(0, GameConfig.POWER_ORDER.size() - 1)]
-				_style_mystery(m)
+			if network_authoritative:
+				m["respawn"] = float(m["respawn"]) - delta
+				if float(m["respawn"]) <= 0.0:
+					m["active"] = true
+					m["power"] = GameConfig.POWER_ORDER[_rng.randi_range(0, GameConfig.POWER_ORDER.size() - 1)]
+					_style_mystery(m)
+					mystery_state_changed.emit(mi, true, int(m["power"]))
 
 	# Respawn Breakable Crates
-	for c in breakable_crates:
-		if not c["active"]:
-			c["respawn"] = float(c["respawn"]) - delta
-			if float(c["respawn"]) <= 0.0:
-				c["active"] = true
-				var node: Node3D = c["node"]
-				if is_instance_valid(node):
-					node.visible = true
-					var col: CollisionShape3D = c["col"]
-					if is_instance_valid(col):
-						col.set_deferred("disabled", false)
+	if network_authoritative:
+		for ci in breakable_crates.size():
+			var c: Dictionary = breakable_crates[ci]
+			if not c["active"]:
+				c["respawn"] = float(c["respawn"]) - delta
+				if float(c["respawn"]) <= 0.0:
+					c["active"] = true
+					var node: Node3D = c["node"]
+					if is_instance_valid(node):
+						node.visible = true
+						var col: CollisionShape3D = c["col"]
+						if is_instance_valid(col):
+							col.set_deferred("disabled", false)
+					crate_state_changed.emit(ci, true)
 
 	# Animate Pits & Trap Circles
 	for i in range(pits.size() - 1, -1, -1):
@@ -623,7 +632,7 @@ func _build_tire_stacks() -> void:
 			area.add_child(tire)
 
 		area.body_entered.connect(func(body: Node3D):
-			if body.get("is_alive"):
+			if match_active and network_authoritative and body.get("is_alive"):
 				var away := body.global_position - pos
 				away.y = 0.0
 				if away.length() < 0.05:
@@ -674,7 +683,7 @@ func _build_boost_pads() -> void:
 				VISUALS.box(area,"BoostChevron",Vector3(sign_dir*1.35,0.14,-3.8+row*3.3),Vector3(3.1,0.12,0.58),pad_mat,sign_dir*0.52)
 
 		area.body_entered.connect(func(body: Node3D):
-			if body.get("is_alive"):
+			if match_active and network_authoritative and body.get("is_alive"):
 				boost_pad_hit.emit(body)
 		)
 
@@ -692,7 +701,11 @@ func spawn_trap_circle(pos: Vector3, duration: float, owner_id: int = -1, owner_
 	_create_pit(p, 9.6, Color("#a855f7"), duration, owner_id, true, owner_roster)
 
 
-func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: float, owner_id: int) -> void:
+func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: float, owner_id: int, p_seed: int = -1) -> void:
+	var rng := _rng
+	if p_seed >= 0:
+		rng = RandomNumberGenerator.new()
+		rng.seed = p_seed
 	var base_dir := Vector3(forward_dir.x, 0.0, forward_dir.z)
 	if base_dir.length() < 0.05:
 		base_dir = Vector3.FORWARD
@@ -706,8 +719,8 @@ func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: fl
 	ice_mat.emission = Color("#38bdf8")
 	ice_mat.emission_energy_multiplier = 2.0
 	for idx in 6:
-		var angle := (TAU * float(idx) / 6.0) + _rng.randf_range(-0.22, 0.22)
-		var dist := _rng.randf_range(8.5, 16.0)
+		var angle := (TAU * float(idx) / 6.0) + rng.randf_range(-0.22, 0.22)
+		var dist := rng.randf_range(8.5, 16.0)
 		var offset := Vector3(sin(angle) * dist, 0.0, cos(angle) * dist) + base_dir * 4.0
 		var target := Vector3(
 			clampf(origin.x + offset.x, -HALF_W + 8.0, HALF_W - 8.0),
@@ -899,7 +912,7 @@ func _build_breakable_crates() -> void:
 
 
 func smash_crate(entry: Dictionary, kart: Node3D) -> void:
-	if not entry["active"]:
+	if not entry["active"] or not network_authoritative:
 		return
 	entry["active"] = false
 	entry["respawn"] = 12.0
@@ -909,7 +922,50 @@ func smash_crate(entry: Dictionary, kart: Node3D) -> void:
 	var col: CollisionShape3D = entry["col"]
 	if is_instance_valid(col):
 		col.set_deferred("disabled", true)
+	var c_idx := breakable_crates.find(entry)
+	if c_idx >= 0:
+		crate_state_changed.emit(c_idx, false)
 	crate_smashed.emit(kart, entry["pos"])
+
+
+func get_all_mystery_powers() -> Array[int]:
+	var out: Array[int] = []
+	for m in mystery_boxes:
+		out.append(int(m["power"]))
+	return out
+
+
+func apply_all_mystery_powers(powers: Array) -> void:
+	for i in mini(powers.size(), mystery_boxes.size()):
+		set_mystery_box_state(i, true, int(powers[i]))
+
+
+func set_crate_state(idx: int, is_active: bool) -> void:
+	if idx < 0 or idx >= breakable_crates.size():
+		return
+	var entry: Dictionary = breakable_crates[idx]
+	entry["active"] = is_active
+	entry["respawn"] = 0.0 if is_active else 12.0
+	var node: Node3D = entry["node"]
+	if is_instance_valid(node):
+		node.visible = is_active
+	var col: CollisionShape3D = entry["col"]
+	if is_instance_valid(col):
+		col.set_deferred("disabled", not is_active)
+
+
+func set_mystery_box_state(idx: int, is_active: bool, p_type: int) -> void:
+	if idx < 0 or idx >= mystery_boxes.size():
+		return
+	var entry: Dictionary = mystery_boxes[idx]
+	entry["active"] = is_active
+	entry["power"] = p_type
+	entry["respawn"] = 0.0 if is_active else (3.75 if frenzy_mode else 7.5)
+	if is_active:
+		_style_mystery(entry)
+	var node: Node3D = entry["node"]
+	if is_instance_valid(node):
+		node.visible = is_active
 
 
 func _build_mystery_boxes() -> void:
@@ -1021,7 +1077,7 @@ func reset_round() -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	if not match_active:
+	if not match_active or not network_authoritative:
 		return
 	var karts := get_parent().get_node_or_null("Karts")
 	if karts == null:
@@ -1054,7 +1110,8 @@ func _physics_process(_delta: float) -> void:
 				tire_jam_triggered.emit(k, hp)
 		if k.is_falling:
 			continue
-		for m in mystery_boxes:
+		for mi in mystery_boxes.size():
+			var m: Dictionary = mystery_boxes[mi]
 			if not m["active"]:
 				continue
 			var mp: Vector3 = m["pos"]
@@ -1067,6 +1124,7 @@ func _physics_process(_delta: float) -> void:
 				m["active"] = false
 				m["respawn"] = 3.75 if frenzy_mode else 7.5
 				m["node"].visible = false
+				mystery_state_changed.emit(mi, false, int(m["power"]))
 				mystery_collected.emit(k, int(m["power"]))
 				break
 

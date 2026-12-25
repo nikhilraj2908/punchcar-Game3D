@@ -23,6 +23,8 @@ var roster_kills: Array[int] = []
 var roster_streaks: Array[int] = []
 var roster_names: Array[String] = []
 var roster_paints: Array[int] = []
+var roster_profiles: Array[Dictionary] = []
+var local_roster_idx := 0
 var alive_karts: Array[Kart3D] = []
 var player_kart: Kart3D = null
 
@@ -36,6 +38,9 @@ var _power_block_hint_at := -10.0
 var _last_leaderboard := ""
 var _camera_initialized := false
 var _survival_player_rank := 0
+var _net_sync_timer := 0.0
+var _waiting_for_peers := false
+var _online_round_started := false
 
 @onready var arena: Arena3D = $Arena3D
 @onready var karts_root: Node3D = $Karts
@@ -53,10 +58,65 @@ func _ready() -> void:
 	arena.tire_bounced.connect(_on_tire_bounced)
 	arena.crate_smashed.connect(_on_crate_smashed)
 	arena.tire_jam_triggered.connect(_on_tire_jam_triggered)
-	hud.exit_requested.connect(func(): get_tree().change_scene_to_file(LOBBY_PATH))
-	hud.replay_requested.connect(start_match)
+	arena.mystery_state_changed.connect(_on_mystery_state_changed)
+	arena.crate_state_changed.connect(_on_crate_state_changed)
+	hud.exit_requested.connect(_on_exit_to_lobby)
+	hud.replay_requested.connect(_on_replay_requested)
 	hud.camera_cycle_requested.connect(_cycle_camera)
+	hud.use_power_requested.connect(_on_local_use_power)
+
+	if LanManager.is_online():
+		arena.network_authoritative = LanManager.is_host()
+		LanManager.peer_left_match.connect(_on_peer_left_match)
+		if LanManager.is_host():
+			_waiting_for_peers = true
+			_online_round_started = false
+			hud.show_callout("WAITING FOR LAN PLAYERS...", Color("#38bdf8"), 4.0, 26)
+			LanManager.all_match_peers_ready.connect(_on_all_match_peers_ready, CONNECT_ONE_SHOT)
+			LanManager.notify_match_scene_loaded()
+			if not _online_round_started:
+				var grace := get_tree().create_timer(3.5)
+				grace.timeout.connect(func():
+					if is_inside_tree() and _waiting_for_peers and not _online_round_started:
+						_host_start_online_round()
+				)
+		else:
+			playing = false
+			hud.show_callout("SYNCING WITH HOST...", Color("#38bdf8"), 4.0, 26)
+			LanManager.notify_match_scene_loaded()
+	else:
+		arena.network_authoritative = true
+		start_match()
+
+
+func _on_exit_to_lobby() -> void:
+	if LanManager.is_online():
+		LanManager.leave_room()
+	get_tree().change_scene_to_file(LOBBY_PATH)
+
+
+func _on_replay_requested() -> void:
+	if LanManager.is_online():
+		if LanManager.is_host():
+			_host_start_online_round()
+	else:
+		start_match()
+
+
+func _on_all_match_peers_ready() -> void:
+	if is_inside_tree() and _waiting_for_peers and not _online_round_started:
+		_host_start_online_round()
+
+
+func _host_start_online_round() -> void:
+	if not LanManager.is_host():
+		return
+	LanManager.refresh_match_roster()
+	_waiting_for_peers = false
+	_online_round_started = true
 	start_match()
+	if multiplayer.multiplayer_peer != null:
+		_rpc_client_begin_round.rpc(LanManager.pending_roster, arena.get_all_mystery_powers(), time_left, countdown_timer)
 
 
 func start_match() -> void:
@@ -86,57 +146,118 @@ func start_match() -> void:
 	arena.set_survival_ring(survival_ring_radius, false)
 	playing = true
 
-	var total := 1 + GameConfig.bot_count
 	roster_kills.clear()
 	roster_streaks.clear()
 	roster_names.clear()
 	roster_paints.clear()
-	for i in total:
-		roster_kills.append(0)
-		roster_streaks.append(0)
-		if i == 0:
-			roster_names.append("YOU")
-			roster_paints.append(GameConfig.paint_index)
-		else:
-			roster_names.append(BOT_NAMES[(i - 1) % BOT_NAMES.size()])
-			roster_paints.append((i + 2) % GameConfig.PAINTS.size())
-		_spawn_kart(i)
+	roster_profiles.clear()
+
+	if LanManager.is_online() and not LanManager.pending_roster.is_empty():
+		var my_id := LanManager.local_peer_id()
+		local_roster_idx = 0
+		for i in LanManager.pending_roster.size():
+			var p: Dictionary = LanManager.pending_roster[i]
+			roster_profiles.append(p)
+			roster_kills.append(0)
+			roster_streaks.append(0)
+			roster_names.append(String(p.get("name", "Player")))
+			roster_paints.append(int(p.get("paint", 0)))
+			if int(p.get("peer_id", 0)) == my_id:
+				local_roster_idx = i
+		for i in roster_profiles.size():
+			_spawn_kart(i)
+	else:
+		local_roster_idx = 0
+		var total := 1 + GameConfig.bot_count
+		for i in total:
+			roster_kills.append(0)
+			roster_streaks.append(0)
+			if i == 0:
+				roster_names.append("YOU")
+				roster_paints.append(GameConfig.paint_index)
+			else:
+				roster_names.append(BOT_NAMES[(i - 1) % BOT_NAMES.size()])
+				roster_paints.append((i + 2) % GameConfig.PAINTS.size())
+			_spawn_kart(i)
 
 
 func _spawn_kart(roster_idx: int) -> void:
 	var k := KART_SCENE.instantiate() as Kart3D
 	# Same south-centre Gate 07 slot as the web reference (index 7).
-	var gate_idx := 7 if roster_idx == 0 else (roster_idx - 1 if roster_idx <= 7 else roster_idx)
-	gate_idx %= maxi(1, arena.gate_positions.size())
+	var gate_idx := (7 + roster_idx) % maxi(1, arena.gate_positions.size())
 	var pos: Vector3 = arena.gate_positions[gate_idx] if not arena.gate_positions.is_empty() else Vector3(0, 1, 20)
 	arena.open_gate(gate_idx)
 	karts_root.add_child(k)
 	k.look_at_from_position(pos, Vector3.ZERO, Vector3.UP)
 
-	if roster_idx == 0:
-		k.setup_kart("YOU", true, 0, GameConfig.body_index, GameConfig.paint_index, GameConfig.wheel_index, GameConfig.glove_index, GameConfig.trail_index)
+	var is_net := LanManager.is_online() and roster_idx < roster_profiles.size()
+	var is_local_kart := (roster_idx == local_roster_idx) if is_net else (roster_idx == 0)
+	if is_net:
+		var prof: Dictionary = roster_profiles[roster_idx]
+		var pid := int(prof.get("peer_id", 0))
+		k.setup_kart(
+			String(prof.get("name", "Player")), is_local_kart, roster_idx,
+			int(prof.get("body", 1)), int(prof.get("paint", 0)),
+			int(prof.get("wheel", 0)), int(prof.get("glove", 0)), int(prof.get("trail", 0)),
+			pid, int(prof.get("upg_speed", 1)), int(prof.get("upg_punch", 0)), int(prof.get("upg_turn", 1))
+		)
+		if LanManager.is_host():
+			k.is_human_remote = (pid > 1)
+		else:
+			k.remote_controlled = true
+	else:
+		if roster_idx == 0:
+			k.setup_kart("YOU", true, 0, GameConfig.body_index, GameConfig.paint_index, GameConfig.wheel_index, GameConfig.glove_index, GameConfig.trail_index)
+		else:
+			var b_name: String = roster_names[roster_idx]
+			var b_paint: int = roster_paints[roster_idx]
+			k.setup_kart(b_name, false, roster_idx, roster_idx % 4, b_paint, roster_idx % 4, roster_idx % 4, roster_idx % 3)
+
+	if is_local_kart:
 		player_kart = k
 		_last_cam_target = pos
 		_last_cam_yaw = k.rotation.y
 		hud.bind_match(player_kart, arena)
-	else:
-		var b_name: String = roster_names[roster_idx]
-		var b_paint: int = roster_paints[roster_idx]
-		k.setup_kart(b_name, false, roster_idx, roster_idx % 4, b_paint, roster_idx % 4, roster_idx % 4, roster_idx % 3)
+		k.power_use_requested.connect(_on_local_use_power)
 
 	k.kills = roster_kills[roster_idx]
 	k.streak = roster_streaks[roster_idx]
 	k.boost_timer = 0.65
 	k.speed = 12.0
 	k.input_enabled = countdown_timer <= 0.0
-	k.set_physics_process(k.input_enabled)
-	k.eliminated_3d.connect(_on_kart_eliminated)
-	k.power_activated_3d.connect(_on_power_activated)
-	k.hit_landed_3d.connect(_on_hit_landed)
-	k.shockwave_3d.connect(_spawn_shockwave)
-	k.gun_fired_3d.connect(_on_gun_fired)
-	k.drone_bomb_requested.connect(_on_drone_bomb_requested)
+	k.set_physics_process(k.remote_controlled or k.input_enabled)
+	if not is_net or LanManager.is_host():
+		k.eliminated_3d.connect(_on_kart_eliminated)
+		k.power_activated_3d.connect(_on_power_activated)
+		k.hit_landed_3d.connect(_on_hit_landed)
+		k.shockwave_3d.connect(_spawn_shockwave)
+		k.gun_fired_3d.connect(_on_gun_fired)
+		k.drone_bomb_requested.connect(_on_drone_bomb_requested)
+		k.punch_fired_3d.connect(_on_kart_punch_fired)
 	alive_karts.append(k)
+
+
+func _find_kart_by_roster(r_idx: int) -> Kart3D:
+	for k in alive_karts:
+		if is_instance_valid(k) and k.roster_idx == r_idx:
+			return k
+	return null
+
+
+func _find_kart_by_peer(pid: int) -> Kart3D:
+	for k in alive_karts:
+		if is_instance_valid(k) and k.peer_id == pid:
+			return k
+	return null
+
+
+func _on_local_use_power() -> void:
+	if not playing or countdown_timer > 0.0 or not is_instance_valid(player_kart):
+		return
+	if LanManager.is_online() and not LanManager.is_host():
+		_rpc_request_use_power.rpc_id(1)
+	else:
+		player_kart.use_power_3d()
 
 
 func _process(delta: float) -> void:
@@ -149,6 +270,14 @@ func _process(delta: float) -> void:
 	if not playing:
 		return
 
+	if LanManager.is_online() and not LanManager.is_host():
+		if is_instance_valid(player_kart) and player_kart.input_enabled and player_kart.is_alive and not player_kart.is_falling:
+			_net_sync_timer += delta
+			if _net_sync_timer >= 0.032:
+				_net_sync_timer = 0.0
+				_rpc_submit_input.rpc_id(1, player_kart.throttle_input, player_kart.turn_axis, player_kart.reverse_held, player_kart.punch_held, player_kart.steer_input, player_kart._remote_iso_steer)
+		return
+
 	if countdown_timer > 0.0:
 		countdown_timer -= delta
 		var num := ceili(countdown_timer)
@@ -156,10 +285,14 @@ func _process(delta: float) -> void:
 			_last_cd_num = num
 			Sound3D.play_countdown(false)
 			hud.show_countdown(str(num))
+			if LanManager.is_online() and multiplayer.multiplayer_peer != null:
+				_rpc_countdown_step.rpc(str(num), false)
 		elif countdown_timer <= 0.0:
 			Sound3D.play_countdown(true)
 			arena.match_active = true
 			hud.show_countdown("FIGHT!")
+			if LanManager.is_online() and multiplayer.multiplayer_peer != null:
+				_rpc_countdown_step.rpc("FIGHT!", true)
 		for k in alive_karts:
 			if is_instance_valid(k):
 				k.set_physics_process(false)
@@ -213,6 +346,8 @@ func _process(delta: float) -> void:
 		_frenzy_announced = true
 		arena.frenzy_mode = true
 		hud.show_callout("⚡ FRENZY MODE! 2X POWER BOXES!", Color("#fb923c"))
+		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+			_rpc_frenzy_started.rpc()
 
 	# Update Leader Crown
 	var top_k := -1
@@ -226,12 +361,22 @@ func _process(delta: float) -> void:
 			k.is_leader = (top_val > 0 and k.roster_idx == top_k)
 
 	var shown_time := time_left
-	var p_kos := roster_kills[0] if not roster_kills.is_empty() else 0
-	hud.update_match_hud(shown_time, alive_karts.size(), p_kos, arena.frenzy_mode)
+	var p_kos := roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
+	hud.update_match_hud(shown_time, alive_karts.size(), p_kos, arena.frenzy_mode, roster_names.size())
 	var board_key := str(roster_kills)
 	if board_key != _last_leaderboard:
 		_last_leaderboard = board_key
-		hud.update_leaderboard(roster_names, roster_kills, roster_paints)
+		hud.update_leaderboard(roster_names, roster_kills, roster_paints, local_roster_idx)
+
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_net_sync_timer += delta
+		if _net_sync_timer >= 0.032:
+			_net_sync_timer = 0.0
+			var snaps: Array = []
+			for k in alive_karts:
+				if is_instance_valid(k):
+					snaps.append(k.get_network_snapshot())
+			_rpc_world_snapshot.rpc(time_left, survival_ring_radius if is_surv and time_left < 180.0 else -1.0, snaps)
 
 	if time_left <= 0.0:
 		_finish_match()
@@ -284,9 +429,35 @@ func _cycle_camera() -> void:
 	GameConfig.camera_style = (GameConfig.camera_style + 1) % 3
 
 
+func _on_peer_left_match(pid: int) -> void:
+	if not LanManager.is_host():
+		return
+	var k := _find_kart_by_peer(pid)
+	if is_instance_valid(k):
+		var r_idx := k.roster_idx
+		alive_karts.erase(k)
+		k.queue_free()
+		hud.add_feed("%s left the match" % k.kart_name)
+		if multiplayer.multiplayer_peer != null:
+			_rpc_peer_despawn.rpc(r_idx)
+
+
 func _on_pit_entered(kart: Node3D, pit_pos: Vector3, owner_id: int) -> void:
 	if playing and countdown_timer <= 0.0 and kart is Kart3D:
-		(kart as Kart3D).fall_into_pit_3d(pit_pos, owner_id)
+		var k := kart as Kart3D
+		if not k.is_falling and LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+			_rpc_pit_fall.rpc(k.roster_idx, pit_pos)
+		k.fall_into_pit_3d(pit_pos, owner_id)
+
+
+func _on_mystery_state_changed(idx: int, is_active: bool, p_type: int) -> void:
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_box_state.rpc(idx, is_active, p_type)
+
+
+func _on_crate_state_changed(idx: int, is_active: bool) -> void:
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_crate_state.rpc(idx, is_active)
 
 
 func _on_mystery_collected(kart: Node3D, power_type: int) -> void:
@@ -296,15 +467,21 @@ func _on_mystery_collected(kart: Node3D, power_type: int) -> void:
 		if k == player_kart:
 			hud.show_callout(GameConfig.get_power_name(power_type) + " COLLECTED", GameConfig.get_power_color(power_type), 1.25, 22)
 		_spawn_sparks(k.global_position + Vector3(0.0, 1.5, 0.0), GameConfig.get_power_color(power_type), 10)
+		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+			_rpc_mystery_pickup_fx.rpc(k.roster_idx, power_type)
 
 
 func _on_mystery_blocked(kart: Node3D) -> void:
-	if not playing or countdown_timer > 0.0 or kart != player_kart:
+	if not playing or countdown_timer > 0.0 or not (kart is Kart3D):
 		return
-	var now := Time.get_ticks_msec() / 1000.0
-	if now - _power_block_hint_at >= 2.2:
-		_power_block_hint_at = now
-		hud.show_callout("USE HELD POWER [E] FIRST!", Color("#fb923c"), 1.2, 22)
+	var k := kart as Kart3D
+	if k == player_kart:
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - _power_block_hint_at >= 2.2:
+			_power_block_hint_at = now
+			hud.show_callout("USE HELD POWER [E] FIRST!", Color("#fb923c"), 1.2, 22)
+	elif LanManager.is_online() and LanManager.is_host() and k.peer_id > 1 and multiplayer.multiplayer_peer != null:
+		_rpc_mystery_blocked.rpc_id(k.peer_id)
 
 
 func _on_boost_pad_hit(kart: Node3D) -> void:
@@ -314,6 +491,8 @@ func _on_boost_pad_hit(kart: Node3D) -> void:
 		k.speed = maxf(k.speed, 28.0)
 		Sound3D.play_boost_pad(Sound3D.gain_for_arena(k.global_position, true))
 		_spawn_sparks(k.global_position + Vector3(0.0, 0.6, 0.0), Color("#34d399"), 8)
+		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+			_rpc_arena_fx.rpc(0, k.roster_idx, k.global_position)
 
 
 func _on_tire_bounced(kart: Node3D, away_dir: Vector3) -> void:
@@ -323,6 +502,8 @@ func _on_tire_bounced(kart: Node3D, away_dir: Vector3) -> void:
 		k.wobble_timer = 0.45
 		Sound3D.play_bounce(Sound3D.gain_for_arena(k.global_position, true))
 		_spawn_sparks(k.global_position + Vector3(0.0, 1.0, 0.0), Color("#ef4444"), 8)
+		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+			_rpc_arena_fx.rpc(1, k.roster_idx, k.global_position)
 
 
 func _on_crate_smashed(kart: Node3D, crate_pos: Vector3) -> void:
@@ -331,9 +512,26 @@ func _on_crate_smashed(kart: Node3D, crate_pos: Vector3) -> void:
 		k.boost_timer = 1.2
 		Sound3D.play_crate_smash(Sound3D.gain_for_arena(crate_pos, true))
 		_spawn_sparks(crate_pos, Color("#fb923c"), 14)
+		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+			_rpc_arena_fx.rpc(2, k.roster_idx, crate_pos)
+
+
+func _on_kart_punch_fired(kart: Kart3D, is_mega: bool, charge: float, front_pos: Vector3) -> void:
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_punch_fx.rpc(kart.roster_idx, is_mega, charge, front_pos)
 
 
 func _on_hit_landed(attacker: Kart3D, victim: Kart3D, is_mega: bool, is_blocked: bool) -> void:
+	_apply_hit_vfx(attacker, victim, is_mega, is_blocked)
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		var atk_r := attacker.roster_idx if is_instance_valid(attacker) else -1
+		var vic_r := victim.roster_idx if is_instance_valid(victim) else -1
+		_rpc_hit_landed_fx.rpc(atk_r, vic_r, is_mega, is_blocked)
+
+
+func _apply_hit_vfx(attacker: Kart3D, victim: Kart3D, is_mega: bool, is_blocked: bool) -> void:
+	if not is_instance_valid(victim):
+		return
 	if is_blocked:
 		_spawn_shockwave(victim.global_position + Vector3(0.0, 1.2, 0.0), Color("#22d3ee"), 6.0)
 		if attacker == player_kart or victim == player_kart:
@@ -358,13 +556,16 @@ func _on_power_activated(kart: Kart3D, p_type: int) -> void:
 	if kart == player_kart:
 		hud.show_callout("%s %s!" % [GameConfig.get_power_icon(p_type), GameConfig.get_power_name(p_type)], p_col)
 
+	var back_dir := Vector3(kart.global_transform.basis.z.x, 0.0, kart.global_transform.basis.z.z)
+	back_dir = back_dir.normalized() if back_dir.length() > 0.01 else Vector3.BACK
+	var fwd_dir := -kart.global_transform.basis.z
+	var seed_val := _rng.randi() & 0x7fffffff
+
 	if p_type == GameConfig.PowerType.TRAP_CIRCLE:
-		var back_dir := Vector3(kart.global_transform.basis.z.x, 0.0, kart.global_transform.basis.z.z)
-		back_dir = back_dir.normalized() if back_dir.length() > 0.01 else Vector3.BACK
 		arena.spawn_trap_circle(kart.global_position + back_dir * 11.5, GameConfig.POWER_DURATION, kart.get_instance_id(), kart.roster_idx)
 	elif p_type == GameConfig.PowerType.TYRE_JAM:
 		_spawn_shockwave(kart.global_position + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 18.0)
-		arena.spawn_tire_jam_elements(kart.global_position, -kart.global_transform.basis.z, GameConfig.POWER_DURATION, kart.get_instance_id())
+		arena.spawn_tire_jam_elements(kart.global_position, fwd_dir, GameConfig.POWER_DURATION, kart.get_instance_id(), seed_val)
 		for other in alive_karts:
 			if is_instance_valid(other) and other != kart and kart.global_position.distance_to(other.global_position) <= 10.0:
 				other.tyre_jam_timer = GameConfig.POWER_DURATION
@@ -373,6 +574,9 @@ func _on_power_activated(kart: Kart3D, p_type: int) -> void:
 		for other in alive_karts:
 			if is_instance_valid(other) and other != kart and kart.global_position.distance_to(other.global_position) <= 56.0:
 				other.punch_lock_timer = GameConfig.POWER_DURATION
+
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_power_activated_fx.rpc(kart.roster_idx, p_type, kart.global_position, back_dir, fwd_dir, seed_val)
 
 
 func _on_tire_jam_triggered(kart: Node3D, trap_pos: Vector3) -> void:
@@ -383,11 +587,19 @@ func _on_tire_jam_triggered(kart: Node3D, trap_pos: Vector3) -> void:
 		_spawn_sparks(trap_pos + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 12)
 		if k == player_kart:
 			hud.show_callout("🧊 TIRES JAMMED!", Color("#38bdf8"), 1.2, 22)
+		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+			_rpc_arena_fx.rpc(3, k.roster_idx, trap_pos)
 
 
 func _on_gun_fired(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3) -> void:
 	if not playing:
 		return
+	_spawn_bullet_fx(shooter, muzzle_pos, fire_dir)
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_gun_bullet_fx.rpc(muzzle_pos, fire_dir)
+
+
+func _spawn_bullet_fx(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3) -> void:
 	var b := MeshInstance3D.new()
 	var sm := SphereMesh.new()
 	sm.radius = 0.28
@@ -424,6 +636,14 @@ func _on_drone_bomb_requested(shooter: Kart3D) -> void:
 			best_d = d
 			target = k
 	var fallback := shooter.global_position + (-shooter.global_transform.basis.z) * 22.0
+	_spawn_drone_bomb_fx(shooter, target, fallback)
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_drone_fx.rpc(shooter.roster_idx, target.roster_idx if is_instance_valid(target) else -1, fallback)
+
+
+func _spawn_drone_bomb_fx(shooter: Kart3D, target: Kart3D, fallback: Vector3) -> void:
+	if not is_instance_valid(shooter):
+		return
 	var drone := Node3D.new()
 	drone.position = shooter.global_position + Vector3(0.0, 4.4, 0.0)
 	var dmat := StandardMaterial3D.new()
@@ -464,39 +684,21 @@ func _on_drone_bomb_requested(shooter: Kart3D) -> void:
 
 
 func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
-	alive_karts.erase(kart)
+	var k_pos := kart.global_position
 	var r_idx := kart.roster_idx
-	if r_idx < roster_streaks.size():
-		roster_streaks[r_idx] = 0
+	var k_r_idx := killer.roster_idx if is_instance_valid(killer) else -1
+	_handle_elimination_common(kart, killer, k_pos)
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_kart_eliminated.rpc(r_idx, k_r_idx, k_pos)
 
-	_spawn_sparks(kart.global_position + Vector3(0.0, 1.5, 0.0), Color("#f97316"), 20)
-	_cam_shake = maxf(_cam_shake, 0.95)
-
-	if is_instance_valid(killer) and killer.roster_idx < roster_kills.size():
-		roster_kills[killer.roster_idx] += 1
-		roster_streaks[killer.roster_idx] += 1
-		killer.kills = roster_kills[killer.roster_idx]
-		killer.streak = roster_streaks[killer.roster_idx]
-		hud.add_feed("%s KO'd %s!" % [killer.kart_name, kart.kart_name])
-		if killer == player_kart and killer.streak >= 2:
-			hud.show_callout("🔥 %dx STREAK!" % killer.streak, Color("#facc15"))
-		if GameConfig.mode_index == GameConfig.GameMode.KILL_RACE_10 and roster_kills[killer.roster_idx] >= 10:
-			_finish_match()
-			return
-	else:
-		hud.add_feed("%s Ring Out!" % kart.kart_name)
-
+	if GameConfig.mode_index == GameConfig.GameMode.KILL_RACE_10 and k_r_idx >= 0 and k_r_idx < roster_kills.size() and roster_kills[k_r_idx] >= 10:
+		_finish_match()
+		return
 	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
-		if kart == player_kart:
-			_survival_player_rank = alive_karts.size() + 1
 		if alive_karts.size() <= 1:
 			_finish_match()
-		elif kart == player_kart:
-			hud.show_callout("RING OUT — SPECTATING", Color("#fb923c"), 3.0, 25)
 		return
 
-	if kart == player_kart:
-		hud.show_callout("RING OUT — RESPAWNING", Color("#fb923c"), 2.5, 25)
 	var round_id := _round_generation
 	var respawn_timer := Timer.new()
 	respawn_timer.one_shot = true
@@ -505,9 +707,43 @@ func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
 	respawn_timer.timeout.connect(func():
 		if playing and round_id == _round_generation:
 			_spawn_kart(r_idx)
+			if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+				_rpc_respawn_kart.rpc(r_idx)
 		respawn_timer.queue_free()
 	)
 	respawn_timer.start()
+
+
+func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) -> void:
+	if is_instance_valid(kart):
+		alive_karts.erase(kart)
+	var r_idx := kart.roster_idx if is_instance_valid(kart) else -1
+	if r_idx >= 0 and r_idx < roster_streaks.size():
+		roster_streaks[r_idx] = 0
+
+	_spawn_sparks(k_pos + Vector3(0.0, 1.5, 0.0), Color("#f97316"), 20)
+	_cam_shake = maxf(_cam_shake, 0.95)
+
+	if is_instance_valid(killer) and killer.roster_idx < roster_kills.size():
+		roster_kills[killer.roster_idx] += 1
+		roster_streaks[killer.roster_idx] += 1
+		killer.kills = roster_kills[killer.roster_idx]
+		killer.streak = roster_streaks[killer.roster_idx]
+		var victim_name := kart.kart_name if is_instance_valid(kart) else "Rival"
+		hud.add_feed("%s KO'd %s!" % [killer.kart_name, victim_name])
+		if killer == player_kart and killer.streak >= 2:
+			hud.show_callout("🔥 %dx STREAK!" % killer.streak, Color("#facc15"))
+	elif is_instance_valid(kart):
+		hud.add_feed("%s Ring Out!" % kart.kart_name)
+
+	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
+		if kart == player_kart:
+			_survival_player_rank = alive_karts.size() + 1
+			hud.show_callout("RING OUT — SPECTATING", Color("#fb923c"), 3.0, 25)
+		return
+
+	if kart == player_kart:
+		hud.show_callout("RING OUT — RESPAWNING", Color("#fb923c"), 2.5, 25)
 
 
 func _spawn_sparks(pos: Vector3, col: Color, count: int) -> void:
@@ -559,6 +795,7 @@ func _step_fx(delta: float) -> void:
 			node.position += vel * delta
 			var shooter: Kart3D = fx["shooter"] if is_instance_valid(fx["shooter"]) else null
 			var hit_target: Kart3D = null
+			var is_client_remote := LanManager.is_online() and not LanManager.is_host()
 			for k in alive_karts:
 				if not is_instance_valid(k) or k == shooter or not k.is_alive or k.is_falling or k.spawn_shield_timer > 0.0:
 					continue
@@ -568,8 +805,11 @@ func _step_fx(delta: float) -> void:
 			var out_of_bounds := absf(node.position.x) > Arena3D.HALF_W or absf(node.position.z) > Arena3D.HALF_H
 			if hit_target != null or out_of_bounds or float(fx["ttl"]) <= 0.0:
 				if hit_target != null:
-					var dir := Vector3(vel.x, 0.0, vel.z).normalized()
-					hit_target.apply_hit_3d(shooter, dir * 18.0 + Vector3(0.0, 3.0, 0.0), 8.0, false, false)
+					if not is_client_remote:
+						var dir := Vector3(vel.x, 0.0, vel.z).normalized()
+						hit_target.apply_hit_3d(shooter, dir * 18.0 + Vector3(0.0, 3.0, 0.0), 8.0, false, false)
+						if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+							_rpc_hit_landed_fx.rpc(shooter.roster_idx if is_instance_valid(shooter) else -1, hit_target.roster_idx, false, false)
 					_spawn_sparks(node.position, Color("#10b981"), 6)
 					if shooter == player_kart:
 						_cam_shake = maxf(_cam_shake, 0.45)
@@ -590,7 +830,8 @@ func _step_fx(delta: float) -> void:
 			node.position = cur_pos
 			node.rotation.y += delta * 9.0
 			if float(fx["ttl"]) <= 0.0 or cur_pos.distance_to(dest) < 2.4:
-				_detonate_drone_bomb(dest, fx["shooter"] if is_instance_valid(fx["shooter"]) else null)
+				if not (LanManager.is_online() and not LanManager.is_host()):
+					_detonate_drone_bomb(dest, fx["shooter"] if is_instance_valid(fx["shooter"]) else null)
 				node.queue_free()
 				_fx_items.remove_at(i)
 			continue
@@ -613,6 +854,29 @@ func _step_fx(delta: float) -> void:
 
 
 func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
+	_play_drone_blast_fx(blast_pos, shooter)
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_drone_blast_fx.rpc(blast_pos, shooter.roster_idx if is_instance_valid(shooter) else -1)
+	for k in alive_karts:
+		if not is_instance_valid(k) or k == shooter or not k.is_alive or k.is_falling or k.spawn_shield_timer > 0.0:
+			continue
+		var diff := k.global_position - blast_pos
+		diff.y = 0.0
+		var dist := diff.length()
+		if dist <= 16.0:
+			var dir := diff.normalized() if dist > 0.05 else Vector3.FORWARD
+			k.apply_hit_3d(shooter, dir * 64.0 + Vector3(0.0, 13.0, 0.0), 19.0, true, false)
+			if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+				_rpc_hit_landed_fx.rpc(shooter.roster_idx if is_instance_valid(shooter) else -1, k.roster_idx, true, false)
+			if shooter == player_kart:
+				_cam_shake = maxf(_cam_shake, 1.35)
+				hud.trigger_hit_feedback(true, true, false)
+			elif k == player_kart:
+				_cam_shake = maxf(_cam_shake, 1.35)
+				hud.trigger_hit_feedback(false, true, false)
+
+
+func _play_drone_blast_fx(blast_pos: Vector3, shooter: Kart3D) -> void:
 	var exp_gain := Sound3D.GAIN_PLAYER if (is_instance_valid(shooter) and shooter.is_player) else Sound3D.gain_for_arena(blast_pos, true)
 	if not (is_instance_valid(shooter) and shooter.is_player) and Sound3D.listener_valid:
 		var d := Sound3D.listener_pos.distance_to(blast_pos)
@@ -624,24 +888,17 @@ func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
 	_spawn_sparks(blast_pos, Color("#facc15"), 22)
 	if is_instance_valid(player_kart) and player_kart.global_position.distance_to(blast_pos) <= 35.0:
 		_cam_shake = maxf(_cam_shake, 0.85)
-	for k in alive_karts:
-		if not is_instance_valid(k) or k == shooter or not k.is_alive or k.is_falling or k.spawn_shield_timer > 0.0:
-			continue
-		var diff := k.global_position - blast_pos
-		diff.y = 0.0
-		var dist := diff.length()
-		if dist <= 16.0:
-			var dir := diff.normalized() if dist > 0.05 else Vector3.FORWARD
-			k.apply_hit_3d(shooter, dir * 64.0 + Vector3(0.0, 13.0, 0.0), 19.0, true, false)
-			if shooter == player_kart:
-				_cam_shake = maxf(_cam_shake, 1.35)
-				hud.trigger_hit_feedback(true, true, false)
-			elif k == player_kart:
-				_cam_shake = maxf(_cam_shake, 1.35)
-				hud.trigger_hit_feedback(false, true, false)
 
 
 func _finish_match() -> void:
+	if not playing:
+		return
+	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
+		_rpc_match_finished.rpc(roster_kills.duplicate())
+	_present_match_results()
+
+
+func _present_match_results() -> void:
 	if not playing:
 		return
 	playing = false
@@ -650,7 +907,7 @@ func _finish_match() -> void:
 		if is_instance_valid(k):
 			k.input_enabled = false
 			k.set_physics_process(false)
-	var p_kos := roster_kills[0] if not roster_kills.is_empty() else 0
+	var p_kos := roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
 	var rank := 1
 	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
 		if is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
@@ -658,8 +915,8 @@ func _finish_match() -> void:
 		else:
 			rank = maxi(2, _survival_player_rank)
 	else:
-		for i in range(1, roster_kills.size()):
-			if roster_kills[i] > p_kos:
+		for i in roster_kills.size():
+			if i != local_roster_idx and roster_kills[i] > p_kos:
 				rank += 1
 	if rank == 1:
 		Sound3D.play_victory()
@@ -670,3 +927,261 @@ func _finish_match() -> void:
 		GameConfig.player_level += 1
 		GameConfig.player_xp_max += 250
 	hud.show_results(rank == 1, rank, roster_kills.size(), p_kos, roster_names, roster_kills)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_client_begin_round(roster: Array, box_powers: Array, p_time_left: float, p_cd: float) -> void:
+	if LanManager.is_host():
+		return
+	LanManager.pending_roster.clear()
+	for entry in roster:
+		if entry is Dictionary:
+			LanManager.pending_roster.append(entry)
+	start_match()
+	time_left = p_time_left
+	countdown_timer = p_cd
+	arena.apply_all_mystery_powers(box_powers)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _rpc_submit_input(p_throttle: float, p_turn: float, p_rev: bool, p_punch: bool, p_steer: Vector2, p_iso: bool) -> void:
+	if not LanManager.is_host():
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	var k := _find_kart_by_peer(sender)
+	if is_instance_valid(k):
+		k.apply_remote_input(p_throttle, p_turn, p_rev, p_punch, p_steer, p_iso)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _rpc_request_use_power() -> void:
+	if not LanManager.is_host() or not playing or countdown_timer > 0.0:
+		return
+	var sender := multiplayer.get_remote_sender_id()
+	var k := _find_kart_by_peer(sender)
+	if is_instance_valid(k):
+		k.use_power_3d()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_countdown_step(txt: String, is_fight: bool) -> void:
+	if LanManager.is_host():
+		return
+	Sound3D.play_countdown(is_fight)
+	hud.show_countdown(txt)
+	if is_fight:
+		countdown_timer = 0.0
+		arena.match_active = true
+		for k in alive_karts:
+			if is_instance_valid(k):
+				k.input_enabled = true
+				k.set_physics_process(true)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_frenzy_started() -> void:
+	if LanManager.is_host():
+		return
+	arena.frenzy_mode = true
+	hud.show_callout("⚡ FRENZY MODE! 2X POWER BOXES!", Color("#fb923c"))
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _rpc_world_snapshot(p_time: float, p_surv_r: float, snaps: Array) -> void:
+	if LanManager.is_host() or not playing:
+		return
+	time_left = p_time
+	if p_surv_r > 0.0:
+		survival_ring_radius = p_surv_r
+		arena.set_survival_ring(survival_ring_radius, true)
+	for entry in snaps:
+		if not (entry is Array) or entry.is_empty():
+			continue
+		var k := _find_kart_by_roster(int(entry[0]))
+		if is_instance_valid(k):
+			k.apply_network_snapshot(entry)
+	var p_kos := roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
+	hud.update_match_hud(time_left, alive_karts.size(), p_kos, arena.frenzy_mode, roster_names.size())
+	hud.update_leaderboard(roster_names, roster_kills, roster_paints, local_roster_idx)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_box_state(idx: int, is_active: bool, p_type: int) -> void:
+	if not LanManager.is_host():
+		arena.set_mystery_box_state(idx, is_active, p_type)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_crate_state(idx: int, is_active: bool) -> void:
+	if not LanManager.is_host():
+		arena.set_crate_state(idx, is_active)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_mystery_pickup_fx(r_idx: int, p_type: int) -> void:
+	if LanManager.is_host():
+		return
+	var k := _find_kart_by_roster(r_idx)
+	if is_instance_valid(k):
+		k.held_power = p_type
+		Sound3D.play_pickup(Sound3D.gain_for_car(k, k == player_kart))
+		_spawn_sparks(k.global_position + Vector3(0.0, 1.5, 0.0), GameConfig.get_power_color(p_type), 10)
+		if k == player_kart:
+			hud.show_callout(GameConfig.get_power_name(p_type) + " COLLECTED", GameConfig.get_power_color(p_type), 1.25, 22)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_mystery_blocked() -> void:
+	if not LanManager.is_host() and playing:
+		var now := Time.get_ticks_msec() / 1000.0
+		if now - _power_block_hint_at >= 2.2:
+			_power_block_hint_at = now
+			hud.show_callout("USE HELD POWER [E] FIRST!", Color("#fb923c"), 1.2, 22)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_arena_fx(kind: int, r_idx: int, pos: Vector3) -> void:
+	if LanManager.is_host():
+		return
+	var k := _find_kart_by_roster(r_idx)
+	if kind == 0:
+		Sound3D.play_boost_pad(Sound3D.gain_for_arena(pos, true))
+		_spawn_sparks(pos + Vector3(0.0, 0.6, 0.0), Color("#34d399"), 8)
+	elif kind == 1:
+		if is_instance_valid(k):
+			k.wobble_timer = 0.45
+		Sound3D.play_bounce(Sound3D.gain_for_arena(pos, true))
+		_spawn_sparks(pos + Vector3(0.0, 1.0, 0.0), Color("#ef4444"), 8)
+	elif kind == 2:
+		Sound3D.play_crate_smash(Sound3D.gain_for_arena(pos, true))
+		_spawn_sparks(pos, Color("#fb923c"), 14)
+	elif kind == 3:
+		Sound3D.play_power(GameConfig.PowerType.TYRE_JAM, Sound3D.gain_for_car(k, k == player_kart) if is_instance_valid(k) else 0.3)
+		_spawn_sparks(pos + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 12)
+		if is_instance_valid(k) and k == player_kart:
+			hud.show_callout("🧊 TIRES JAMMED!", Color("#38bdf8"), 1.2, 22)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_punch_fx(r_idx: int, is_mega: bool, charge: float, front_pos: Vector3) -> void:
+	if LanManager.is_host():
+		return
+	var k := _find_kart_by_roster(r_idx)
+	var is_mine := is_instance_valid(k) and k == player_kart
+	var gain := Sound3D.gain_for_car(k, is_mine) if is_instance_valid(k) else 0.25
+	Sound3D.play_punch(is_mega or charge >= 0.45, gain)
+	if charge >= 0.45 and front_pos != Vector3.ZERO:
+		_spawn_shockwave(front_pos, Color("#facc15"), lerpf(6.5, 13.0, charge))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_hit_landed_fx(atk_r: int, vic_r: int, is_mega: bool, is_blocked: bool) -> void:
+	if LanManager.is_host():
+		return
+	var atk := _find_kart_by_roster(atk_r) if atk_r >= 0 else null
+	var vic := _find_kart_by_roster(vic_r) if vic_r >= 0 else null
+	if is_instance_valid(vic):
+		var hit_gain := Sound3D.GAIN_PLAYER if (atk == player_kart or vic == player_kart) else Sound3D.gain_for_car(vic, false)
+		Sound3D.play_hit(is_mega, hit_gain)
+		vic.wobble_timer = 0.85 if is_mega else 0.45
+	_apply_hit_vfx(atk, vic, is_mega, is_blocked)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_power_activated_fx(r_idx: int, p_type: int, pos: Vector3, back_dir: Vector3, fwd_dir: Vector3, seed_val: int) -> void:
+	if LanManager.is_host():
+		return
+	var k := _find_kart_by_roster(r_idx)
+	var p_col := GameConfig.get_power_color(p_type)
+	var is_mine := is_instance_valid(k) and k == player_kart
+	var gain := Sound3D.gain_for_car(k, is_mine) if is_instance_valid(k) else 0.35
+	Sound3D.play_power(p_type, gain)
+	_spawn_shockwave(pos + Vector3(0.0, 0.8, 0.0), p_col, 7.5)
+	if is_mine:
+		hud.show_callout("%s %s!" % [GameConfig.get_power_icon(p_type), GameConfig.get_power_name(p_type)], p_col)
+	if p_type == GameConfig.PowerType.TRAP_CIRCLE:
+		var oid := k.get_instance_id() if is_instance_valid(k) else -1
+		arena.spawn_trap_circle(pos + back_dir * 11.5, GameConfig.POWER_DURATION, oid, r_idx)
+	elif p_type == GameConfig.PowerType.TYRE_JAM:
+		_spawn_shockwave(pos + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 18.0)
+		var oid := k.get_instance_id() if is_instance_valid(k) else -1
+		arena.spawn_tire_jam_elements(pos, fwd_dir, GameConfig.POWER_DURATION, oid, seed_val)
+	elif p_type == GameConfig.PowerType.PUNCH_LOCK:
+		_spawn_shockwave(pos + Vector3(0.0, 0.8, 0.0), Color("#f43f5e"), 28.0)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_gun_bullet_fx(muzzle_pos: Vector3, fire_dir: Vector3) -> void:
+	if not LanManager.is_host() and playing:
+		_spawn_bullet_fx(null, muzzle_pos, fire_dir)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_drone_fx(shooter_r: int, target_r: int, fallback: Vector3) -> void:
+	if LanManager.is_host() or not playing:
+		return
+	var shooter := _find_kart_by_roster(shooter_r)
+	var target := _find_kart_by_roster(target_r) if target_r >= 0 else null
+	_spawn_drone_bomb_fx(shooter, target, fallback)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_drone_blast_fx(blast_pos: Vector3, shooter_r: int) -> void:
+	if LanManager.is_host() or not playing:
+		return
+	var shooter := _find_kart_by_roster(shooter_r) if shooter_r >= 0 else null
+	_play_drone_blast_fx(blast_pos, shooter)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_pit_fall(r_idx: int, pit_pos: Vector3) -> void:
+	if LanManager.is_host():
+		return
+	var k := _find_kart_by_roster(r_idx)
+	if is_instance_valid(k) and not k.is_falling:
+		k.is_falling = true
+		Sound3D.play_pit_fall(Sound3D.GAIN_PLAYER if k == player_kart else Sound3D.gain_for_car(k, false))
+		var tw := k.create_tween().set_parallel(true)
+		tw.tween_property(k, "global_position", pit_pos + Vector3(0.0, -8.5, 0.0), 0.42)
+		tw.tween_property(k, "scale", Vector3.ONE * 0.05, 0.42)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_kart_eliminated(r_idx: int, killer_r: int, k_pos: Vector3) -> void:
+	if LanManager.is_host():
+		return
+	var k := _find_kart_by_roster(r_idx)
+	var killer := _find_kart_by_roster(killer_r) if killer_r >= 0 else null
+	var involves := (k == player_kart) or (killer == player_kart)
+	var ko_gain := Sound3D.GAIN_PLAYER if involves else Sound3D.gain_for_car(k, false) if is_instance_valid(k) else 0.3
+	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
+	_handle_elimination_common(k, killer, k_pos)
+	if is_instance_valid(k):
+		k.is_alive = false
+		k.queue_free()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_respawn_kart(r_idx: int) -> void:
+	if not LanManager.is_host() and playing:
+		_spawn_kart(r_idx)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_peer_despawn(r_idx: int) -> void:
+	if LanManager.is_host():
+		return
+	var k := _find_kart_by_roster(r_idx)
+	if is_instance_valid(k):
+		alive_karts.erase(k)
+		hud.add_feed("%s left the match" % k.kart_name)
+		k.queue_free()
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rpc_match_finished(kills_arr: Array) -> void:
+	if LanManager.is_host():
+		return
+	for i in mini(kills_arr.size(), roster_kills.size()):
+		roster_kills[i] = int(kills_arr[i])
+	_present_match_results()

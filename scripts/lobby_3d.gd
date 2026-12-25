@@ -53,6 +53,10 @@ var _tuning := false
 var _page := 0
 var _powers_modal_open := false
 var _home_modal := ""
+var _room_name_draft := ""
+var _join_ip_draft := ""
+var _room_max_players := 4
+var _lan_feedback := ""
 var _canvas: Control
 var _ui_root: Control
 var _garage_svc: SubViewportContainer
@@ -77,9 +81,47 @@ func _ready() -> void:
 	_canvas.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_canvas)
 	_update_canvas_fit(false)
+	_room_name_draft = "%s's Arena" % GameConfig.player_name
 	_build_3d_stage()
 	_rebuild_ui()
 	get_viewport().size_changed.connect(_on_resized)
+	LanManager.rooms_changed.connect(_on_lan_rooms_changed)
+	LanManager.room_state_changed.connect(_on_lan_state_changed)
+	LanManager.connection_failed_msg.connect(func(msg: String):
+		_lan_feedback = msg
+		if _home_modal == "room_lobby":
+			_home_modal = "join_room"
+		_rebuild_ui()
+	)
+	LanManager.host_disconnected.connect(func():
+		_lan_feedback = "Host closed the room."
+		if _home_modal == "room_lobby":
+			_home_modal = ""
+		_rebuild_ui()
+	)
+	LanManager.start_discovery()
+
+
+func _exit_tree() -> void:
+	if not LanManager.is_online():
+		LanManager.stop_discovery()
+
+
+func _on_lan_rooms_changed() -> void:
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit:
+		return
+	if _page == 0 and (_home_modal == "" or _home_modal == "rooms" or _home_modal == "join_room"):
+		_rebuild_ui()
+
+
+func _on_lan_state_changed() -> void:
+	var focus_owner := get_viewport().gui_get_focus_owner()
+	if focus_owner is LineEdit:
+		return
+	if LanManager.is_online() and LanManager.is_host() == false and LanManager.peers.size() > 0 and (_home_modal == "join_room" or _home_modal == "rooms"):
+		_home_modal = "room_lobby"
+	_rebuild_ui()
 
 func _layout_metrics() -> Dictionary:
 	var w := maxf(1280.0, _canvas.size.x)
@@ -278,6 +320,7 @@ func _refresh_preview_kart() -> void:
 	_preview_kart.set_physics_process(false)
 	_preview_kart.position = Vector3.ZERO
 	_preview_kart.rotation.y = _turntable_yaw
+	LanManager.sync_local_profile()
 
 func _on_stage_input(event: InputEvent) -> void:
 	if (_page != 0 and _page != 1) or _powers_modal_open or not _home_modal.is_empty():
@@ -446,44 +489,81 @@ func _build_home_page() -> void:
 	HOME.panel(_ui_root, Rect2(26, y + 374, 276, 286), 12)
 	UI.panel(_ui_root, Rect2(28,y+376,272,32), Color("#253f57"),Color.TRANSPARENT,6,0)
 	UI.label(_ui_root, "PLAY WITH FRIENDS", Rect2(42, y + 381, 244, 26), 18, Color("#ffffff"), true)
-	UI.label(_ui_root, "Available Rooms (Same Network)", Rect2(42, y + 410, 244, 18), 12, Color("#9bb8ce"))
-	var rooms := [
-		{"name": "Raptor Arena", "players": "3/4", "ip": "192.168.1.45"},
-		{"name": "Punch Club", "players": "1/4", "ip": "192.168.1.12"},
-		{"name": "Derby Room", "players": "2/4", "ip": "192.168.1.78"},
-	]
-	for i in rooms.size():
-		var rm: Dictionary = rooms[i]
-		var rb := BUTTONS.slate_button(_ui_root, "Room%d" % i, "", Rect2(40, y + 434 + i * 56, 248, 50), func():
-			_home_modal = "join_room"
-			_rebuild_ui()
-		, 14, HORIZONTAL_ALIGNMENT_LEFT)
-		UI.label(rb, String(rm["name"]), Rect2(12, 5, 224, 24), 15, Color("#ffffff"), true)
-		UI.label(rb, "[%s] • %s" % [rm["players"], rm["ip"]], Rect2(12, 25, 224, 20), 12, Color("#93c5fd"))
-	BUTTONS.slate_button(_ui_root, "MoreRoomsButton", "MORE ROOMS  »", Rect2(40, y + 610, 248, 36), func():
+	var lan_rooms := LanManager.get_discovered_rooms()
+	UI.label(_ui_root, "Same Network  •  IP: %s" % LanManager.get_local_ipv4(), Rect2(42, y + 410, 244, 18), 11, Color("#9bb8ce"))
+	if lan_rooms.is_empty():
+		UI.panel(_ui_root, Rect2(40, y + 436, 248, 160), Color(0.03, 0.08, 0.14, 0.72), Color("#2c516e"), 8, 1)
+		var empty_lbl := UI.label(_ui_root, "Scanning your Wi-Fi / LAN...\nNo rooms open nearby yet.\n\nUse CREATE ROOM or JOIN ROOM\nto connect on same network.", Rect2(50, y + 448, 228, 136), 12, Color("#94a3b8"), false, HORIZONTAL_ALIGNMENT_CENTER)
+		empty_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		empty_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	else:
+		for i in mini(3, lan_rooms.size()):
+			var rm: Dictionary = lan_rooms[i]
+			var r_ip := String(rm["ip"])
+			var r_port := int(rm["port"])
+			var r_name := String(rm["room"])
+			var rb := BUTTONS.slate_button(_ui_root, "Room%d" % i, "", Rect2(40, y + 434 + i * 56, 248, 50), func():
+				_lan_feedback = ""
+				var err := LanManager.join_room(r_ip, r_port)
+				if err.is_empty():
+					_home_modal = "room_lobby" if LanManager.peers.size() > 0 else "join_room"
+				else:
+					_lan_feedback = err
+					_home_modal = "join_room"
+				_rebuild_ui()
+			, 14, HORIZONTAL_ALIGNMENT_LEFT)
+			UI.label(rb, r_name, Rect2(12, 5, 224, 24), 15, Color("#ffffff"), true)
+			UI.label(rb, "[%d/%d] • %s" % [int(rm["players"]), int(rm["max_players"]), r_ip], Rect2(12, 25, 224, 20), 12, Color("#93c5fd"))
+	BUTTONS.slate_button(_ui_root, "MoreRoomsButton", "MORE / JOIN BY IP  »", Rect2(40, y + 610, 248, 36), func():
+		_lan_feedback = ""
+		LanManager.refresh_discovery()
 		_home_modal = "rooms"
 		_rebuild_ui()
-	, 15)
+	, 14)
 
-	# Center Column: Car Name above turntable + Orange PLAY + CREATE / JOIN ROOM
+	# Center Column: Car Name above turntable + Orange PLAY + CREATE / JOIN ROOM (or live LAN room controls)
 	var cx := w * 0.5
 	var preset: Dictionary = GameConfig.FLEET[GameConfig.fleet_index]
 	var car_lbl := UI.label(_ui_root, String(preset["name"]).to_upper(), Rect2(cx - 220, y + 188, 440, 36), 27, Color("#ffffff"), true, HORIZONTAL_ALIGNMENT_CENTER)
 	car_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.85))
 	car_lbl.add_theme_constant_override("shadow_offset_x", 2)
 	car_lbl.add_theme_constant_override("shadow_offset_y", 2)
-	BUTTONS.orange_button(_ui_root, "PlayButton", "PLAY", Rect2(cx - 160, y + 550, 320, 80), func():
-		_page = 2
-		_rebuild_ui()
-	, 30)
-	BUTTONS.slate_button(_ui_root, "CreateRoomButton", "CREATE ROOM", Rect2(cx - 160, y + 644, 152, 42), func():
-		_home_modal = "create_room"
-		_rebuild_ui()
-	, 14)
-	BUTTONS.slate_button(_ui_root, "JoinRoomButton", "JOIN ROOM", Rect2(cx + 8, y + 644, 152, 42), func():
-		_home_modal = "join_room"
-		_rebuild_ui()
-	, 14)
+	if LanManager.is_online():
+		BUTTONS.orange_button(_ui_root, "PlayButton", "OPEN LAN ROOM (%d/%d)" % [LanManager.peers.size(), LanManager.max_players], Rect2(cx - 170, y + 550, 340, 80), func():
+			_home_modal = "room_lobby"
+			_rebuild_ui()
+		, 24)
+		var sec_lbl := "MATCH SETUP" if LanManager.is_host() else "CUSTOMIZE"
+		BUTTONS.slate_button(_ui_root, "CreateRoomButton", sec_lbl, Rect2(cx - 170, y + 644, 162, 42), func():
+			_page = 2 if LanManager.is_host() else 1
+			if _page == 1:
+				_tuning = false
+				_turntable_yaw = -2.32
+				_preview_kart.rotation.y = _turntable_yaw
+			_rebuild_ui()
+		, 14)
+		BUTTONS.slate_button(_ui_root, "JoinRoomButton", "LEAVE ROOM", Rect2(cx + 8, y + 644, 162, 42), func():
+			LanManager.leave_room()
+			_rebuild_ui()
+		, 14)
+	else:
+		BUTTONS.orange_button(_ui_root, "PlayButton", "PLAY", Rect2(cx - 160, y + 550, 320, 80), func():
+			_page = 2
+			_rebuild_ui()
+		, 30)
+		BUTTONS.slate_button(_ui_root, "CreateRoomButton", "CREATE ROOM", Rect2(cx - 160, y + 644, 152, 42), func():
+			_lan_feedback = ""
+			if _room_name_draft.is_empty():
+				_room_name_draft = "%s's Arena" % GameConfig.player_name
+			_home_modal = "create_room"
+			_rebuild_ui()
+		, 14)
+		BUTTONS.slate_button(_ui_root, "JoinRoomButton", "JOIN ROOM", Rect2(cx + 8, y + 644, 152, 42), func():
+			_lan_feedback = ""
+			LanManager.refresh_discovery()
+			_home_modal = "join_room"
+			_rebuild_ui()
+		, 14)
 
 	# Right Vertical Sidebar: Daily Rewards, Leaderboard, Settings, Discord
 	var side_items := [
@@ -505,6 +585,22 @@ func _build_home_page() -> void:
 		BUTTONS.caption(b,String(item["title"]),area,11 if i == 0 else 12)
 
 
+func _styled_line_edit(r: Rect2, val: String, hint: String) -> LineEdit:
+	var le := LineEdit.new()
+	le.position = r.position
+	le.size = r.size
+	le.text = val
+	le.placeholder_text = hint
+	le.add_theme_font_override("font", UI.REGULAR)
+	le.add_theme_font_size_override("font_size", 16)
+	le.add_theme_color_override("font_color", Color.WHITE)
+	le.add_theme_color_override("font_placeholder_color", Color("#64748b"))
+	le.add_theme_stylebox_override("normal", UI.style(Color("#081523"), Color("#2c5b7c"), 7, 1))
+	le.add_theme_stylebox_override("focus", UI.style(Color("#0b1d30"), Color("#38bdf8"), 7, 2))
+	_ui_root.add_child(le)
+	return le
+
+
 func _build_home_modal() -> void:
 	for child in _ui_root.get_children():
 		if child is Button:
@@ -515,6 +611,9 @@ func _build_home_modal() -> void:
 	var h := float(lm["h"])
 	var dim := UI.rect(_ui_root, Rect2(0, 0, w, h), Color(0.015, 0.025, 0.05, 0.84))
 	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	if _home_modal in ["create_room", "join_room", "rooms", "room_lobby"]:
+		_build_lan_modal(w, h)
+		return
 	var mw := 520.0
 	var mh := 360.0
 	var mx := (w - mw) * 0.5
@@ -541,12 +640,6 @@ func _build_home_modal() -> void:
 		"discord":
 			title = "COMMUNITY & DISCORD"
 			body = "Challenge friends on your local network or jump straight into Match Setup!"
-		"create_room":
-			title = "CREATE LAN ROOM"
-			body = "Local Arena Room ready for %s!\nLaunch Match Setup to choose arena, mode, and bots." % GameConfig.player_name
-		"join_room", "rooms":
-			title = "SAME-NETWORK ROOMS"
-			body = "Available Rooms:\n• Raptor Arena [3/4]  192.168.1.45\n• Punch Club [1/4]  192.168.1.12\n• Derby Room [2/4]  192.168.1.78"
 	_heading(title, mx + 24.0, my + 22.0, mw - 48.0, UI.CYAN)
 	var msg := UI.label(_ui_root, body, Rect2(mx + 26.0, my + 66.0, mw - 52.0, 150.0), 16, UI.WHITE, false)
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -570,18 +663,230 @@ func _build_home_modal() -> void:
 			GameConfig.auto_accelerate = not GameConfig.auto_accelerate
 			_rebuild_ui()
 		, 15)
-	elif _home_modal in ["create_room", "join_room", "rooms"]:
-		BUTTONS.orange_button(_ui_root, "ModalPlayButton", "GO TO MATCH SETUP", Rect2(mx + 34.0, my + 286.0, 236.0, 48.0), func():
-			_home_modal = ""
-			_page = 2
-			_rebuild_ui()
-		, 17)
-	var close_x := mx + mw - 190.0 if (_home_modal == "daily" and not GameConfig.daily_claimed) or _home_modal in ["create_room", "join_room", "rooms"] else mx + (mw - 180.0) * 0.5
+	var close_x := mx + mw - 190.0 if (_home_modal == "daily" and not GameConfig.daily_claimed) else mx + (mw - 180.0) * 0.5
 	var close := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CLOSE", Rect2(close_x, my + 286.0, 160.0, 48.0), func():
 		_home_modal = ""
 		_rebuild_ui()
 	, 17)
 	close.grab_focus()
+
+
+func _lan_chip(node_name: String, txt: String, r: Rect2, active: bool, cb: Callable, pt: int) -> Button:
+	if active:
+		return BUTTONS.orange_button(_ui_root, node_name, txt, r, cb, pt)
+	return BUTTONS.slate_button(_ui_root, node_name, txt, r, cb, pt)
+
+
+func _build_lan_modal(w: float, h: float) -> void:
+	var mw := 640.0
+	var mh := 450.0
+	var mx := (w - mw) * 0.5
+	var my := (h - mh) * 0.5
+	UI.panel(_ui_root, Rect2(mx, my, mw, mh), Color("#0d1b2c"), Color("#38bdf8"), 12, 2)
+	var local_ip := LanManager.get_local_ipv4()
+
+	if _home_modal == "create_room":
+		_heading("CREATE SAME-NETWORK ROOM", mx + 24.0, my + 20.0, mw - 48.0, UI.CYAN)
+		UI.label(_ui_root, "Your Wi-Fi / LAN IP: %s  (Friends on same Wi-Fi auto-discover or join via IP)" % local_ip, Rect2(mx + 26.0, my + 54.0, mw - 52.0, 24), 13, Color("#93c5fd"))
+		UI.label(_ui_root, "ROOM NAME", Rect2(mx + 26.0, my + 90.0, 200.0, 22), 14, UI.WHITE, true)
+		var name_edit := _styled_line_edit(Rect2(mx + 26.0, my + 116.0, mw - 52.0, 40.0), _room_name_draft, "Enter room name")
+		name_edit.name = "CreateRoomNameInput"
+		name_edit.text_changed.connect(func(txt: String): _room_name_draft = txt)
+		UI.label(_ui_root, "MAX HUMAN PLAYERS", Rect2(mx + 26.0, my + 172.0, 240.0, 22), 14, UI.WHITE, true)
+		var cap_opts := [2, 4, 6, 8]
+		for i in cap_opts.size():
+			var cnt := int(cap_opts[i])
+			_lan_chip("RoomCap%d" % cnt, str(cnt), Rect2(mx + 26.0 + float(i) * 90.0, my + 198.0, 80.0, 36.0), _room_max_players == cnt, func():
+				_room_max_players = cnt
+				_rebuild_ui()
+			, 15)
+		UI.label(_ui_root, "FILL REMAINING WITH AI BOTS", Rect2(mx + 26.0, my + 248.0, 300.0, 22), 14, UI.WHITE, true)
+		var bot_opts := [0, 3, 7, 10]
+		for i in bot_opts.size():
+			var bcnt := int(bot_opts[i])
+			_lan_chip("RoomBots%d" % bcnt, str(bcnt), Rect2(mx + 26.0 + float(i) * 90.0, my + 274.0, 80.0, 36.0), GameConfig.bot_count == bcnt, func():
+				GameConfig.bot_count = bcnt
+				_rebuild_ui()
+			, 15)
+		if not _lan_feedback.is_empty():
+			UI.label(_ui_root, _lan_feedback, Rect2(mx + 26.0, my + 324.0, mw - 52.0, 24), 14, Color("#f87171"), true)
+		BUTTONS.orange_button(_ui_root, "ConfirmCreateRoomButton", "OPEN ROOM", Rect2(mx + 26.0, my + mh - 68.0, 240.0, 48.0), func():
+			name_edit.release_focus()
+			_room_name_draft = name_edit.text
+			var err := LanManager.host_room(_room_name_draft, _room_max_players)
+			if err.is_empty():
+				_lan_feedback = ""
+				_home_modal = "room_lobby"
+			else:
+				_lan_feedback = err
+			_rebuild_ui()
+		, 18)
+		var cancel := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CANCEL", Rect2(mx + mw - 186.0, my + mh - 68.0, 160.0, 48.0), func():
+			_home_modal = ""
+			_rebuild_ui()
+		, 16)
+		cancel.grab_focus()
+		return
+
+	if _home_modal == "join_room" or _home_modal == "rooms":
+		_heading("SAME-NETWORK ROOMS  (Wi-Fi / LAN)", mx + 24.0, my + 20.0, mw - 160.0, UI.CYAN)
+		BUTTONS.slate_button(_ui_root, "RefreshRoomsButton", "REFRESH", Rect2(mx + mw - 134.0, my + 16.0, 110.0, 34.0), func():
+			LanManager.refresh_discovery()
+			_rebuild_ui()
+		, 13)
+		var rooms := LanManager.get_discovered_rooms()
+		if rooms.is_empty():
+			UI.panel(_ui_root, Rect2(mx + 26.0, my + 62.0, mw - 52.0, 198.0), Color("#081523"), Color("#264966"), 8, 1)
+			var empty_msg := UI.label(_ui_root, "No LAN rooms discovered yet.\nAsk a friend on the same Wi-Fi / hotspot to open CREATE ROOM,\nor enter their Host IP below (use 127.0.0.1 for two windows on this PC).", Rect2(mx + 42.0, my + 86.0, mw - 84.0, 150.0), 15, Color("#94a3b8"), false, HORIZONTAL_ALIGNMENT_CENTER)
+			empty_msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+			empty_msg.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		else:
+			for i in mini(3, rooms.size()):
+				var rm: Dictionary = rooms[i]
+				var ry := my + 62.0 + float(i) * 64.0
+				UI.panel(_ui_root, Rect2(mx + 26.0, ry, mw - 52.0, 56.0), Color("#0a192b"), Color("#2f6387"), 8, 1)
+				var arena_name := String(GameConfig.ARENAS[clampi(int(rm["arena"]), 0, GameConfig.ARENAS.size() - 1)]["name"])
+				UI.label(_ui_root, String(rm["room"]), Rect2(mx + 40.0, ry + 6.0, 290.0, 24), 16, Color.WHITE, true)
+				UI.label(_ui_root, "%s  •  [%d/%d]  •  %s:%d" % [arena_name, int(rm["players"]), int(rm["max_players"]), String(rm["ip"]), int(rm["port"])], Rect2(mx + 40.0, ry + 30.0, 390.0, 20), 12, Color("#93c5fd"))
+				var r_ip := String(rm["ip"])
+				var r_port := int(rm["port"])
+				BUTTONS.orange_button(_ui_root, "JoinFoundRoom%d" % i, "JOIN", Rect2(mx + mw - 134.0, ry + 9.0, 96.0, 38.0), func():
+					_lan_feedback = ""
+					var err := LanManager.join_room(r_ip, r_port)
+					if err.is_empty():
+						_home_modal = "room_lobby" if LanManager.peers.size() > 0 else "join_room"
+					else:
+						_lan_feedback = err
+					_rebuild_ui()
+				, 15)
+		UI.label(_ui_root, "DIRECT IP JOIN  (Your IP: %s)" % local_ip, Rect2(mx + 26.0, my + 272.0, mw - 52.0, 22), 14, UI.WHITE, true)
+		var ip_edit := _styled_line_edit(Rect2(mx + 26.0, my + 298.0, mw - 208.0, 40.0), _join_ip_draft, "Enter host IP (e.g. 192.168.1.45)")
+		ip_edit.name = "JoinIpInput"
+		ip_edit.text_changed.connect(func(txt: String): _join_ip_draft = txt)
+		var submit_ip := func():
+			ip_edit.release_focus()
+			_join_ip_draft = ip_edit.text
+			var raw_ip := _join_ip_draft.strip_edges()
+			var c_ip := raw_ip
+			var c_port := LanManager.DEFAULT_GAME_PORT
+			if ":" in raw_ip:
+				var segs := raw_ip.split(":")
+				c_ip = segs[0]
+				if segs.size() > 1 and segs[1].is_valid_int():
+					c_port = int(segs[1])
+			var err := LanManager.join_room(c_ip, c_port)
+			_lan_feedback = LanManager.status_text if err.is_empty() else err
+			_rebuild_ui()
+		ip_edit.text_submitted.connect(func(_txt: String): submit_ip.call())
+		BUTTONS.orange_button(_ui_root, "ConnectIpButton", "CONNECT", Rect2(mx + mw - 170.0, my + 298.0, 144.0, 40.0), submit_ip, 16)
+		var note := _lan_feedback if not _lan_feedback.is_empty() else LanManager.status_text
+		if not note.is_empty():
+			var ncol := Color("#f87171") if ("fail" in note.to_lower() or "could not" in note.to_lower() or "closed" in note.to_lower()) else Color("#38bdf8")
+			UI.label(_ui_root, note, Rect2(mx + 26.0, my + 346.0, mw - 52.0, 26), 14, ncol, true)
+		var close := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CLOSE", Rect2(mx + (mw - 160.0) * 0.5, my + mh - 64.0, 160.0, 44.0), func():
+			_home_modal = ""
+			_rebuild_ui()
+		, 16)
+		close.grab_focus()
+		return
+
+	# Live Room Lobby Modal ("room_lobby")
+	var sorted_peers := LanManager.get_sorted_peers()
+	var is_host := LanManager.is_host()
+	_heading("LAN ROOM: %s" % LanManager.room_name, mx + 24.0, my + 18.0, mw - 48.0, UI.CYAN)
+	var sub_txt := "Host IP: %s:%d  •  Players: %d/%d  (Share IP on same Wi-Fi)" % [LanManager.connected_ip, LanManager.host_port, sorted_peers.size(), LanManager.max_players]
+	UI.label(_ui_root, sub_txt, Rect2(mx + 26.0, my + 50.0, mw - 52.0, 22), 13, Color("#93c5fd"))
+
+	# Left box: Connected Players Roster
+	UI.panel(_ui_root, Rect2(mx + 24.0, my + 80.0, 326.0, 286.0), Color("#081523"), Color("#29587a"), 8, 1)
+	UI.label(_ui_root, "CONNECTED PLAYERS", Rect2(mx + 36.0, my + 88.0, 300.0, 24), 14, UI.AMBER, true)
+	if sorted_peers.is_empty():
+		UI.label(_ui_root, LanManager.status_text, Rect2(mx + 36.0, my + 130.0, 300.0, 40), 14, UI.CYAN)
+	else:
+		for i in sorted_peers.size():
+			var p: Dictionary = sorted_peers[i]
+			var py := my + 118.0 + float(i) * 32.0
+			if py > my + 332.0:
+				break
+			var pid := int(p.get("peer_id", 0))
+			var body_name := String(GameConfig.CHASSIS[clampi(int(p.get("body", 0)), 0, GameConfig.CHASSIS.size() - 1)]["name"])
+			var tag := "[HOST]" if pid == 1 else ("[READY]" if bool(p.get("ready", false)) else "[WAIT]")
+			var tag_col := Color("#facc15") if pid == 1 else (Color("#34d399") if bool(p.get("ready", false)) else Color("#94a3b8"))
+			UI.label(_ui_root, "%d. %s (%s)" % [i + 1, String(p.get("name", "Player")), body_name], Rect2(mx + 36.0, py, 226.0, 24), 13, Color.WHITE, pid == LanManager.local_peer_id())
+			UI.label(_ui_root, tag, Rect2(mx + 266.0, py, 74.0, 24), 12, tag_col, true, HORIZONTAL_ALIGNMENT_RIGHT)
+
+	# Right box: Synced Arena / Mode / Bots
+	var rx_box := mx + 364.0
+	var rw_box := mw - 388.0
+	UI.panel(_ui_root, Rect2(rx_box, my + 80.0, rw_box, 286.0), Color("#081523"), Color("#29587a"), 8, 1)
+	UI.label(_ui_root, "MATCH RULES", Rect2(rx_box + 12.0, my + 88.0, rw_box - 24.0, 24), 14, UI.AMBER, true)
+	var cur_arena := String(GameConfig.ARENAS[clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size() - 1)]["name"])
+	var cur_mode := String(GameConfig.MODES[clampi(GameConfig.mode_index, 0, GameConfig.MODES.size() - 1)]["title"])
+	UI.label(_ui_root, "ARENA: " + cur_arena, Rect2(rx_box + 12.0, my + 124.0, rw_box - 24.0, 24), 14, Color.WHITE, true)
+	if is_host:
+		BUTTONS.slate_button(_ui_root, "LanPrevArena", "‹ PREV", Rect2(rx_box + 12.0, my + 150.0, 108.0, 30.0), func():
+			GameConfig.arena_index = posmod(GameConfig.arena_index - 1, GameConfig.ARENAS.size())
+			LanManager.sync_room_match_settings()
+		, 12)
+		BUTTONS.slate_button(_ui_root, "LanNextArena", "NEXT ›", Rect2(rx_box + rw_box - 120.0, my + 150.0, 108.0, 30.0), func():
+			GameConfig.arena_index = (GameConfig.arena_index + 1) % GameConfig.ARENAS.size()
+			LanManager.sync_room_match_settings()
+		, 12)
+	UI.label(_ui_root, "MODE: " + cur_mode, Rect2(rx_box + 12.0, my + 194.0, rw_box - 24.0, 24), 14, Color.WHITE, true)
+	if is_host:
+		BUTTONS.slate_button(_ui_root, "LanNextMode", "CYCLE MODE", Rect2(rx_box + 12.0, my + 220.0, rw_box - 24.0, 30.0), func():
+			GameConfig.mode_index = (GameConfig.mode_index + 1) % GameConfig.MODES.size()
+			LanManager.sync_room_match_settings()
+		, 12)
+	UI.label(_ui_root, "AI BOTS: %d" % GameConfig.bot_count, Rect2(rx_box + 12.0, my + 266.0, rw_box - 24.0, 24), 14, Color.WHITE, true)
+	if is_host:
+		var b_choices := [0, 3, 7, 10]
+		for i in b_choices.size():
+			var bc := int(b_choices[i])
+			_lan_chip("LanBots%d" % bc, str(bc), Rect2(rx_box + 12.0 + float(i) * 56.0, my + 294.0, 50.0, 30.0), GameConfig.bot_count == bc, func():
+				GameConfig.bot_count = bc
+				LanManager.sync_room_match_settings()
+			, 12)
+	else:
+		UI.label(_ui_root, "Host controls match settings\nand starts the match.", Rect2(rx_box + 12.0, my + 298.0, rw_box - 24.0, 44), 12, Color("#94a3b8"))
+
+	if is_host:
+		BUTTONS.orange_button(_ui_root, "StartLanMatchButton", "START MATCH", Rect2(mx + 24.0, my + mh - 68.0, 220.0, 48.0), func():
+			LanManager.start_network_match()
+		, 18)
+		BUTTONS.slate_button(_ui_root, "RoomCustomizeButton", "CUSTOMIZE KART", Rect2(mx + 256.0, my + mh - 68.0, 176.0, 48.0), func():
+			_home_modal = ""
+			_page = 1
+			_tuning = false
+			_turntable_yaw = -2.32
+			_preview_kart.rotation.y = _turntable_yaw
+			_rebuild_ui()
+		, 14)
+		var leave := BUTTONS.slate_button(_ui_root, "LeaveRoomButton", "CLOSE ROOM", Rect2(mx + mw - 184.0, my + mh - 68.0, 160.0, 48.0), func():
+			LanManager.leave_room()
+			_home_modal = ""
+			_rebuild_ui()
+		, 14)
+		leave.grab_focus()
+	else:
+		var my_ready := bool(LanManager.peers.get(LanManager.local_peer_id(), {}).get("ready", false))
+		BUTTONS.orange_button(_ui_root, "ReadyRoomButton", "UNREADY" if my_ready else "READY UP", Rect2(mx + 24.0, my + mh - 68.0, 200.0, 48.0), func():
+			LanManager.toggle_ready()
+		, 17)
+		BUTTONS.slate_button(_ui_root, "RoomCustomizeButton", "CUSTOMIZE KART", Rect2(mx + 236.0, my + mh - 68.0, 196.0, 48.0), func():
+			_home_modal = ""
+			_page = 1
+			_tuning = false
+			_turntable_yaw = -2.32
+			_preview_kart.rotation.y = _turntable_yaw
+			_rebuild_ui()
+		, 14)
+		var leave := BUTTONS.slate_button(_ui_root, "LeaveRoomButton", "LEAVE ROOM", Rect2(mx + mw - 184.0, my + mh - 68.0, 160.0, 48.0), func():
+			LanManager.leave_room()
+			_home_modal = ""
+			_rebuild_ui()
+		, 14)
+		leave.grab_focus()
 
 
 func _build_garage_header() -> void:
@@ -818,6 +1123,7 @@ func _build_match_setup_page() -> void:
 		var arena:Dictionary=GameConfig.ARENAS[i]
 		MATCH_SKIN.arena_card(_ui_root,"Arena%d"%i,String(arena["name"]),ARENA_CARDS[i],Rect2(lx+i*(aw+ag),y+513,aw,105),GameConfig.arena_index==i,func():
 			GameConfig.arena_index=i
+			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		)
 	MATCH_SKIN.art_button(_ui_root,"BackButton","BACK TO GARAGE",MATCH_BACK,Rect2(lx-1,y+640,minf(lw,323),61),func():
@@ -832,6 +1138,7 @@ func _build_match_setup_page() -> void:
 		var mode_r:=Rect2(ix,y+96+i*69,iw,60)
 		var b:=MATCH_SKIN.button(_ui_root,"Mode%d"%i,"",mode_r,func():
 			GameConfig.mode_index=i
+			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		,GameConfig.mode_index==i)
 		UI.label(b,String(mode["title"]).to_upper(),Rect2(27,2,iw-44,31),25,MATCH_SKIN.WHITE,true)
@@ -846,6 +1153,7 @@ func _build_match_setup_page() -> void:
 		var count:int=bots[i]
 		MATCH_SKIN.button(_ui_root,"Bot%d"%count,str(count),Rect2(ix+i*(bw+gap),y+345,bw,33),func():
 			GameConfig.bot_count=count
+			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		,GameConfig.bot_count==count,21)
 	MATCH_SKIN.rule(_ui_root,Rect2(rx+15,y+391,rw-30,2))
@@ -876,6 +1184,10 @@ func _build_match_setup_page() -> void:
 	MATCH_SKIN.art_button(_ui_root,"StartButton","START MATCH",MATCH_START,Rect2(rx-3,y+615,rw+2,94),_start_match)
 
 func _start_match() -> void:
+	if LanManager.is_online():
+		if LanManager.is_host():
+			LanManager.start_network_match()
+		return
 	GameConfig.loading_target = MATCH_SCENE_PATH
 	get_tree().change_scene_to_file(LOADER_PATH)
 
