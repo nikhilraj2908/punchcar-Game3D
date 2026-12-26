@@ -64,8 +64,14 @@ var _spectate_mode_prev: bool = false
 var _respawn_countdown := 0.0
 var _skid_marks: Array[Dictionary] = []
 var _skid_mesh: BoxMesh = null
+var _skid_mmi: MultiMeshInstance3D = null
+var _skid_ring_idx: int = 0
+var _smoke_items: Array[Dictionary] = []
 var _skid_smoke_mesh: BoxMesh = null
-const MAX_SKID_MARKS := 340
+var _smoke_mmi: MultiMeshInstance3D = null
+var _smoke_ring_idx: int = 0
+const MAX_SKID_MARKS := 240
+const MAX_SMOKE_PUFFS := 48
 
 @onready var arena: Arena3D = $Arena3D
 @onready var karts_root: Node3D = $Karts
@@ -183,7 +189,9 @@ func start_match() -> void:
 		f.queue_free()
 	alive_karts.clear()
 	_fx_items.clear()
-	_skid_marks.clear()
+	_skid_mmi = null
+	_smoke_mmi = null
+	_clear_skid_marks()
 	player_kart = null
 
 	var mode_cfg: Dictionary = GameConfig.MODES[GameConfig.mode_index]
@@ -1109,25 +1117,107 @@ func _step_fx(delta: float) -> void:
 
 	for i in range(_skid_marks.size() - 1, -1, -1):
 		var sm: Dictionary = _skid_marks[i]
-		var snode: MeshInstance3D = sm["node"]
+		var slot: int = int(sm["slot"])
 		sm["ttl"] = float(sm["ttl"]) - delta
-		if not is_instance_valid(snode) or float(sm["ttl"]) <= 0.0:
-			if is_instance_valid(snode):
-				snode.queue_free()
+		if float(sm["ttl"]) <= 0.0:
+			if is_instance_valid(_skid_mmi) and _skid_mmi.multimesh != null:
+				_skid_mmi.multimesh.set_instance_transform(slot, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+				_skid_mmi.multimesh.set_instance_color(slot, Color(0.0, 0.0, 0.0, 0.0))
 			_skid_marks.remove_at(i)
 			continue
 		var life_frac := float(sm["ttl"]) / float(sm["max_ttl"])
-		if life_frac < 0.45:
-			var kmat: StandardMaterial3D = sm["mat"]
-			kmat.albedo_color.a = float(sm["base_a"]) * (life_frac / 0.45)
+		if life_frac < 0.45 and is_instance_valid(_skid_mmi) and _skid_mmi.multimesh != null:
+			var col: Color = sm["col"]
+			_skid_mmi.multimesh.set_instance_color(slot, Color(col.r, col.g, col.b, float(sm["base_a"]) * (life_frac / 0.45)))
+
+	for i in range(_smoke_items.size() - 1, -1, -1):
+		var smk: Dictionary = _smoke_items[i]
+		var slot_s: int = int(smk["slot"])
+		smk["ttl"] = float(smk["ttl"]) - delta
+		if float(smk["ttl"]) <= 0.0:
+			if is_instance_valid(_smoke_mmi) and _smoke_mmi.multimesh != null:
+				_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+				_smoke_mmi.multimesh.set_instance_color(slot_s, Color(0.0, 0.0, 0.0, 0.0))
+			_smoke_items.remove_at(i)
+			continue
+		var frac_s := 1.0 - float(smk["ttl"]) / float(smk["max_ttl"])
+		var pos_s: Vector3 = smk["pos"] + (smk["vel"] as Vector3) * delta
+		smk["pos"] = pos_s
+		var s_sc := lerpf(0.65, 1.75, frac_s)
+		var rot_b: Basis = (smk["basis"] as Basis).scaled(Vector3(s_sc, s_sc, s_sc))
+		if is_instance_valid(_smoke_mmi) and _smoke_mmi.multimesh != null:
+			_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(rot_b, pos_s))
+			_smoke_mmi.multimesh.set_instance_color(slot_s, Color(0.86, 0.90, 0.96, float(smk["base_a"]) * (1.0 - frac_s)))
+
+
+func _ensure_skid_pools() -> void:
+	if is_instance_valid(_skid_mmi) and is_instance_valid(_smoke_mmi):
+		return
+	if _skid_mesh == null:
+		_skid_mesh = BoxMesh.new()
+		_skid_mesh.size = Vector3(0.40, 0.025, 0.78)
+	if not is_instance_valid(_skid_mmi):
+		_skid_mmi = MultiMeshInstance3D.new()
+		_skid_mmi.name = "SkidMarksMultiMesh"
+		_skid_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_colors = true
+		mm.mesh = _skid_mesh
+		mm.instance_count = MAX_SKID_MARKS
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.vertex_color_use_as_albedo = true
+		_skid_mmi.material_override = mat
+		_skid_mmi.multimesh = mm
+		for i in MAX_SKID_MARKS:
+			mm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
+		fx_root.add_child(_skid_mmi)
+	if _skid_smoke_mesh == null:
+		_skid_smoke_mesh = BoxMesh.new()
+		_skid_smoke_mesh.size = Vector3(0.55, 0.42, 0.55)
+	if not is_instance_valid(_smoke_mmi):
+		_smoke_mmi = MultiMeshInstance3D.new()
+		_smoke_mmi.name = "SkidSmokeMultiMesh"
+		_smoke_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var smm := MultiMesh.new()
+		smm.transform_format = MultiMesh.TRANSFORM_3D
+		smm.use_colors = true
+		smm.mesh = _skid_smoke_mesh
+		smm.instance_count = MAX_SMOKE_PUFFS
+		var smat := StandardMaterial3D.new()
+		smat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		smat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		smat.vertex_color_use_as_albedo = true
+		_smoke_mmi.material_override = smat
+		_smoke_mmi.multimesh = smm
+		for i in MAX_SMOKE_PUFFS:
+			smm.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			smm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
+		fx_root.add_child(_smoke_mmi)
+
+
+func _clear_skid_marks() -> void:
+	_skid_marks.clear()
+	_smoke_items.clear()
+	_skid_ring_idx = 0
+	_smoke_ring_idx = 0
+	if is_instance_valid(_skid_mmi) and _skid_mmi.multimesh != null:
+		for i in MAX_SKID_MARKS:
+			_skid_mmi.multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			_skid_mmi.multimesh.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
+	if is_instance_valid(_smoke_mmi) and _smoke_mmi.multimesh != null:
+		for i in MAX_SMOKE_PUFFS:
+			_smoke_mmi.multimesh.set_instance_transform(i, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
+			_smoke_mmi.multimesh.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 
 
 func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool) -> void:
 	if not playing:
 		return
-	if _skid_mesh == null:
-		_skid_mesh = BoxMesh.new()
-		_skid_mesh.size = Vector3(0.40, 0.025, 0.78)
+	_ensure_skid_pools()
 	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
 	var fwd := fwd_dir - norm * fwd_dir.dot(norm)
 	if fwd.length_squared() < 0.01:
@@ -1137,45 +1227,35 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 	var x_axis := norm.cross(z_axis).normalized()
 	var basis_align := Basis(x_axis, norm, z_axis).orthonormalized()
 	var base_a := clampf(0.58 + intensity * 0.34, 0.48, 0.90)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(0.03, 0.035, 0.05, clampf(base_a + 0.08, 0.55, 0.94)) if is_brake else Color(0.06, 0.07, 0.10, base_a * 0.90)
+	var col := Color(0.03, 0.035, 0.05, clampf(base_a + 0.08, 0.55, 0.94)) if is_brake else Color(0.06, 0.07, 0.10, base_a * 0.90)
 	var width_scale: float = 1.24 if is_brake else 1.0
 	var wheels: Array[Vector3] = [left_pos, right_pos]
 	for wpos in wheels:
-		while _skid_marks.size() >= MAX_SKID_MARKS:
-			var oldest: Dictionary = _skid_marks[0]
-			var onode: Node = oldest.get("node")
-			if is_instance_valid(onode):
-				onode.queue_free()
-			_skid_marks.remove_at(0)
-		var m := MeshInstance3D.new()
-		m.mesh = _skid_mesh
-		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		m.transform = Transform3D(basis_align.scaled(Vector3(width_scale, 1.0, 1.0)), wpos + norm * 0.065)
-		m.material_override = mat
-		fx_root.add_child(m)
-		_skid_marks.append({"node": m, "mat": mat, "base_a": base_a, "ttl": 5.5, "max_ttl": 5.5})
+		var slot := _skid_ring_idx
+		_skid_ring_idx = (_skid_ring_idx + 1) % MAX_SKID_MARKS
+		for j in range(_skid_marks.size() - 1, -1, -1):
+			if int(_skid_marks[j]["slot"]) == slot:
+				_skid_marks.remove_at(j)
+				break
+		var final_pos := wpos + norm * 0.065
+		_skid_mmi.multimesh.set_instance_transform(slot, Transform3D(basis_align.scaled(Vector3(width_scale, 1.0, 1.0)), final_pos))
+		_skid_mmi.multimesh.set_instance_color(slot, col)
+		_skid_marks.append({"slot": slot, "pos": final_pos, "col": col, "base_a": col.a, "ttl": 5.5, "max_ttl": 5.5})
 	if _rng.randf() < (0.78 if is_brake else 0.50):
-		if _skid_smoke_mesh == null:
-			_skid_smoke_mesh = BoxMesh.new()
-			_skid_smoke_mesh.size = Vector3(0.55, 0.42, 0.55)
-		var sm_mat := StandardMaterial3D.new()
-		sm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		sm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var slot_s := _smoke_ring_idx
+		_smoke_ring_idx = (_smoke_ring_idx + 1) % MAX_SMOKE_PUFFS
+		for j in range(_smoke_items.size() - 1, -1, -1):
+			if int(_smoke_items[j]["slot"]) == slot_s:
+				_smoke_items.remove_at(j)
+				break
 		var sm_alpha: float = 0.48 if is_brake else 0.34
-		sm_mat.albedo_color = Color(0.86, 0.90, 0.96, sm_alpha)
 		var spawn_w: Vector3 = left_pos if _rng.randf() < 0.5 else right_pos
-		var sn := MeshInstance3D.new()
-		sn.mesh = _skid_smoke_mesh
-		sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		sn.position = spawn_w + norm * 0.25
-		sn.rotation = Vector3(_rng.randf() * TAU, _rng.randf() * TAU, 0.0)
-		sn.material_override = sm_mat
-		fx_root.add_child(sn)
+		var p_s := spawn_w + norm * 0.25
+		var b_s := Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, 0.0))
 		var svel := norm * _rng.randf_range(2.2, 4.0) - fwd * _rng.randf_range(1.0, 3.0)
-		_fx_items.append({"type": "smoke", "node": sn, "mat": sm_mat, "base_a": sm_alpha, "vel": svel, "ttl": 0.45, "max_ttl": 0.45})
+		_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(b_s.scaled(Vector3.ONE * 0.65), p_s))
+		_smoke_mmi.multimesh.set_instance_color(slot_s, Color(0.86, 0.90, 0.96, sm_alpha))
+		_smoke_items.append({"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": sm_alpha, "vel": svel, "ttl": 0.45, "max_ttl": 0.45})
 
 
 func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
@@ -1316,11 +1396,7 @@ func _enter_victory_sequence(payload: Dictionary) -> void:
 		if is_instance_valid(n):
 			n.queue_free()
 	_fx_items.clear()
-	for sm in _skid_marks:
-		var sn: Node = sm.get("node")
-		if is_instance_valid(sn):
-			sn.queue_free()
-	_skid_marks.clear()
+	_clear_skid_marks()
 
 	for k in alive_karts:
 		if is_instance_valid(k):

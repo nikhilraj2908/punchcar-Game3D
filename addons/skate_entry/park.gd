@@ -47,8 +47,8 @@ func build(arena) -> void:
 	collision.shape = mesh
 	ground.add_child(collision)
 	for s in [-1,1]:
-		_guard(ground,Vector3(s*152,36,0),Vector3(2,88,262))
-		_guard(ground,Vector3(0,36,s*126),Vector3(308,88,2))
+		_guard(ground,Vector3(s*154,36,0),Vector3(2,88,266))
+		_guard(ground,Vector3(0,36,s*129.5),Vector3(312,88,2))
 	_guard(ground,Vector3(0,-1.25,0),Vector3(307,1.5,254))
 	for side in [-1,1]:
 		for lateral in [94,68,42,16,-10,-36]:
@@ -148,10 +148,14 @@ func enter(kart: Node3D, index: int, initial: bool) -> void:
 
 func _clean_skate_materials(model: Node3D) -> void:
 	var decal_mats: Dictionary = {}
+	var track_root := model.find_child("TrackModels", true, false)
 	for mi_n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if mi.mesh == null:
 			continue
+		var in_track: bool = track_root != null and track_root.is_ancestor_of(mi)
+		if not in_track:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var is_decal_node := ("Decal" in mi.name) or ("Chalk" in mi.name) or (mi.get_parent() != null and "Decal" in mi.get_parent().name)
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.get_active_material(s) as StandardMaterial3D
@@ -184,6 +188,7 @@ func _clean_skate_materials(model: Node3D) -> void:
 					sm.set_shader_parameter("key_black", use_key)
 					sm.set_shader_parameter("push_dist", 0.14 if ("Graffiti" in mname) else 0.06)
 					decal_mats[key] = sm
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mi.set_surface_override_material(s, sm)
 
 

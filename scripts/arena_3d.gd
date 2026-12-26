@@ -269,6 +269,9 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_blend_splits = false
 	add_child(sun)
 	if is_light:
 		sun.light_color = Color("#fff6e5")
@@ -315,6 +318,7 @@ func _build_floor_and_walls() -> void:
 	floor_mesh.mesh = box
 	floor_mesh.position = Vector3(0.0, -0.2, 0.0)
 	floor_mesh.name = "TexturedArenaFloor"
+	floor_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	floor_mesh.material_override = VISUALS.floor_material(GameConfig.arena_index)
 	geometry_root.add_child(floor_mesh)
 
@@ -342,6 +346,7 @@ func _build_floor_and_walls() -> void:
 	h_mat.emission = Color("#f97316")
 	h_mat.emission_energy_multiplier = 0.9
 	halo.material_override = h_mat
+	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	geometry_root.add_child(halo)
 
 	# Corner Apex Curbs
@@ -359,6 +364,7 @@ func _build_floor_and_walls() -> void:
 				cb.size = Vector3(4.2, 0.25, 2.2)
 				curb.mesh = cb
 				curb.position = Vector3(cx - sx * k * 4.5, 0.12, cz)
+				curb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				curb.material_override = red_mat if (k % 2 == 0) else white_mat
 				geometry_root.add_child(curb)
 
@@ -375,6 +381,7 @@ func _add_strip(pos: Vector3, sz: Vector3, mat: Material) -> void:
 	b.size = sz
 	m.mesh = b
 	m.position = pos
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.material_override = mat
 	geometry_root.add_child(m)
 

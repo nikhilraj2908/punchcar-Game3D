@@ -54,12 +54,12 @@ static func caption(parent: Control, val: String, rect: Rect2, col: Color, font_
 static func action_rim(canvas: Control, c: Vector2, r: float, tone: Color, active: bool = false) -> void:
 	canvas.draw_circle(c, r + 5, Color(0.0,0.02,0.045,0.88))
 	canvas.draw_circle(c, r, Color("#142a37") if active else Color(0.02,0.065,0.1,0.94))
-	for i in 4:
-		canvas.draw_arc(c, r+i*1.5, 0,TAU,64,Color(tone.r,tone.g,tone.b,0.15/(i+1)),3.5,true)
-	canvas.draw_arc(c,r,0,TAU,64,tone,2.5,true)
-	canvas.draw_arc(c,r-7,0,TAU,64,Color(tone.r,tone.g,tone.b,0.34),1.3,true)
-	canvas.draw_arc(c,r-4,-PI*0.82,-PI*0.18,40,Color(0.9,1.0,1.0,0.85),2.0,true)
-	canvas.draw_arc(c,r-4,PI*0.18,PI*0.82,40,Color(tone.r,tone.g,tone.b,0.7),2.0,true)
+	for i in 2:
+		canvas.draw_arc(c, r + i * 2.0, 0, TAU, 36, Color(tone.r, tone.g, tone.b, 0.16 / (i + 1)), 4.0, true)
+	canvas.draw_arc(c, r, 0, TAU, 36, tone, 2.5, true)
+	canvas.draw_arc(c, r - 7, 0, TAU, 32, Color(tone.r, tone.g, tone.b, 0.34), 1.3, true)
+	canvas.draw_arc(c, r - 4, -PI * 0.82, -PI * 0.18, 22, Color(0.9, 1.0, 1.0, 0.85), 2.0, true)
+	canvas.draw_arc(c, r - 4, PI * 0.18, PI * 0.82, 22, Color(tone.r, tone.g, tone.b, 0.7), 2.0, true)
 
 static func centered(canvas: Control, txt: String, c: Vector2, pt: int, col: Color = WHITE) -> void:
 	var w := HEADING.get_string_size(txt,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x

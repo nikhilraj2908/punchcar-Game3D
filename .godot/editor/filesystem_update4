@@ -7,3 +7,6 @@ res://scripts/match_3d.gd
 res://scripts/match_skin.gd
 res://scripts/victory_celebration.gd
 res://scripts/victory_effects.gd
+res://scripts/kart_3d.gd
+res://scripts/gameplay_hud_skin.gd
+res://scripts/hud_3d.gd

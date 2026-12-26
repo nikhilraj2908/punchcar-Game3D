@@ -121,8 +121,14 @@ func build(index: int) -> void:
 		3: _volcano()
 		4:
 			_sky_deck()
+			for child_n in find_children("*", "GeometryInstance3D", true, false):
+				if child_n.name != "ArmoredWallPanels":
+					(child_n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			return
 	_floodlights()
+	for child_n in find_children("*", "GeometryInstance3D", true, false):
+		if child_n.name != "ArmoredWallPanels":
+			(child_n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_perimeter() -> void:
 	var panels: Array[Transform3D] = []

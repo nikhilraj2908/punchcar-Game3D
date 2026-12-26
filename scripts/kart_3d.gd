@@ -139,13 +139,29 @@ var _hull_width := 3.45
 var _hull_len := 4.8
 
 
+func _is_skatepark_arena() -> bool:
+	if GameConfig.arena_index < 0 or GameConfig.arena_index >= GameConfig.ARENAS.size():
+		return false
+	return String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "skatepark"
+
+
+func _configure_floor_physics() -> void:
+	var is_skate := _is_skatepark_arena()
+	floor_max_angle = deg_to_rad(84.0 if is_skate else 52.0)
+	floor_snap_length = 1.85 if is_skate else 0.85
+	floor_constant_speed = is_skate
+	floor_stop_on_slope = true
+
+
 func _ready() -> void:
 	_rng.randomize()
 	collision_layer = 2
 	collision_mask = 3
+	_configure_floor_physics()
 
 
 func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p_paint: int, p_wheel: int, p_glove: int, p_trail: int = 0, p_peer_id: int = 0, p_spd: int = -1, p_pnc: int = -1, p_trn: int = -1, p_max_hp: float = -1.0, p_power_bonus: float = -1.0, p_boost_spd: float = -1.0, p_boost_dur: float = -1.0) -> void:
+	_configure_floor_physics()
 	kart_name = p_name
 	is_player = p_is_player
 	roster_idx = p_roster
@@ -210,10 +226,13 @@ func build_visuals() -> void:
 		"PaintStripe": paint["stripe"], "PaintGlow": paint["glow"], "Headlight": paint["glow"]
 	})
 	var collider := get_node("CollisionShape3D") as CollisionShape3D
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(hull_w + 0.58, 1.75, hull_l)
-	collider.shape = shape
-	collider.position.y = 1.0
+	# Analytical capsule along Z gives C1-smooth ramp climbing and faster physics than a convex mesh.
+	var cap := CapsuleShape3D.new()
+	cap.radius = 1.00
+	cap.height = maxf(2.6, hull_l)
+	collider.shape = cap
+	collider.rotation = Vector3(PI * 0.5, 0.0, 0.0)
+	collider.position.y = 1.02
 
 	# Exclusive local-player ring; never recolor bots with this locator.
 	if is_player and not kart_name.is_empty():
@@ -1686,6 +1705,7 @@ func _update_movement(delta: float) -> void:
 	else:
 		speed = move_toward(speed, 0.0, 36.0 * delta)
 
+	var launched_up := knockback_vel.y > 0.5
 	var horiz := forward * speed + knockback_vel
 	if knockback_vel.y > 0.0:
 		velocity.y = maxf(velocity.y, knockback_vel.y)
@@ -1693,9 +1713,30 @@ func _update_movement(delta: float) -> void:
 	var kb_damp := 8.0 if is_on_floor() else 4.5
 	knockback_vel = knockback_vel.lerp(Vector3.ZERO, clampf(kb_damp * delta, 0.0, 1.0))
 
-	velocity.x = horiz.x
-	velocity.z = horiz.z
-	velocity.y -= GRAVITY * delta
+	if is_on_floor() and not launched_up:
+		var fn := get_floor_normal()
+		var slope_proj := forward - fn * forward.dot(fn)
+		var slope_dir := slope_proj.normalized() if slope_proj.length_squared() > 0.002 else forward
+		if velocity.y > maxf(slope_dir.y * absf(speed), 0.0) + 7.5:
+			velocity.x = horiz.x
+			velocity.z = horiz.z
+			velocity.y -= GRAVITY * delta
+		elif fn.y < 0.992 and absf(speed) > 0.2:
+			# Align thrust along steep/curved skate ramps and gently keep tires hugging transitions.
+			var climb_vel := slope_dir * speed
+			var kb_flat := Vector3(knockback_vel.x, 0.0, knockback_vel.z)
+			velocity = climb_vel + kb_flat - fn * (minf(absf(speed) * 0.26, 5.5) * clampf(fn.y * 1.4, 0.2, 1.0))
+			if slope_dir.y * signf(speed) > 0.45:
+				# Forward lip carry helps crest onto the upper concrete deck instead of launching backwards.
+				velocity += forward * signf(speed) * minf(absf(speed) * 0.36, 7.8)
+		else:
+			velocity.x = horiz.x
+			velocity.z = horiz.z
+			velocity.y -= GRAVITY * delta
+	else:
+		velocity.x = horiz.x
+		velocity.z = horiz.z
+		velocity.y -= GRAVITY * delta
 	move_and_slide()
 	_check_and_emit_skid(delta, forward, prev_speed, prev_yaw, (reverse_held or throttle_input < -0.1))
 
@@ -1739,7 +1780,7 @@ func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, 
 	_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < 0.145:
 		return
-	_skid_emit_timer = 0.018
+	_skid_emit_timer = 0.032
 	_last_skid_pos = global_position
 	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
 	var rl_raw := to_global(Vector3(-_hull_width * 0.54, 0.35, 1.52))

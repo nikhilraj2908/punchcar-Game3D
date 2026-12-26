@@ -74,6 +74,19 @@ var _ko_banner_sub: Label
 var _ko_banner_bar: ColorRect
 var _ko_banner_ttl := 0.0
 var _ko_banner_tween: Tween = null
+var _prev_spd := -1
+var _prev_hp := -1
+var _prev_hp_low := false
+var _prev_zone := -1
+var _prev_power_type := -999
+var _prev_power_txt := ""
+var _prev_power_val := -1.0
+var _prev_debuff_txt := ""
+var _prev_cam := -1
+var _prev_controls_sig := ""
+var _prev_marker_sig := ""
+var _prev_hud_key := ""
+var _radar_timer := 0.0
 
 
 func _ready() -> void:
@@ -104,6 +117,24 @@ func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
 		_radar.arena = p_arena
 		_radar.player = p_player
 		_radar.spectate_target = null
+		_radar.queue_redraw()
+	_prev_spd = -1
+	_prev_hp = -1
+	_prev_hp_low = false
+	_prev_zone = -1
+	_prev_power_type = -999
+	_prev_power_txt = ""
+	_prev_power_val = -1.0
+	_prev_debuff_txt = ""
+	_prev_cam = -1
+	_prev_controls_sig = ""
+	_prev_marker_sig = ""
+	_prev_hud_key = ""
+	_radar_timer = 0.0
+	if is_instance_valid(_controls_layer):
+		_controls_layer.queue_redraw()
+	if is_instance_valid(_player_marker):
+		_player_marker.queue_redraw()
 
 
 func _reposition_controls() -> void:
@@ -168,8 +199,11 @@ func _process(delta: float) -> void:
 		if _ko_banner_ttl <= 0.0 and is_instance_valid(_ko_banner):
 			_ko_banner.visible = false
 
-	if is_instance_valid(_radar):
-		_radar.queue_redraw()
+	_radar_timer += delta
+	if _radar_timer >= 0.042:
+		_radar_timer = 0.0
+		if is_instance_valid(_radar):
+			_radar.queue_redraw()
 
 	if is_instance_valid(player) and player.is_alive and not player.is_falling:
 		if steer_vector.length_squared() > 0.01:
@@ -179,40 +213,62 @@ func _process(delta: float) -> void:
 
 		player.touch_reverse = reverse_held
 		player.touch_punch = punch_held
-		if player._punch_charge > 0.0 and is_instance_valid(_controls_layer):
-			_controls_layer.queue_redraw()
 
 		var spd := int(absf(player.speed) * 3.1)
-		_speed_lbl.text = "%d KM/H" % spd
-		_health_bar.value = clampf(player.hp / maxf(1.0, player.max_hp),0.0,1.0)*100.0
-		_health_lbl.text = "HP  %d%%" % int(_health_bar.value)
-		var hp_fill := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
-		hp_fill.bg_color = Color("#16a5b2") if _health_bar.value>35 else Color("#e3494c")
-		if player.has_power(GameConfig.PowerType.PIT_HOVER):
-			_bridge_lbl.text = "HOVERING (PIT SAFE)"
-			_bridge_lbl.add_theme_color_override("font_color", Color("#34d399"))
-		elif player.global_position.y > 2.2:
-			_bridge_lbl.text = "ON OVERPASS BRIDGE"
-			_bridge_lbl.add_theme_color_override("font_color", Color("#facc15"))
-		else:
-			_bridge_lbl.text = "ARENA FLOOR"
-			_bridge_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
+		if spd != _prev_spd:
+			_prev_spd = spd
+			_speed_lbl.text = "%d KM/H" % spd
+		var hp_val: float = clampf(player.hp / maxf(1.0, player.max_hp), 0.0, 1.0) * 100.0
+		var hp_int := int(hp_val)
+		var hp_low := hp_val <= 35.0
+		if hp_int != _prev_hp or hp_low != _prev_hp_low:
+			_prev_hp = hp_int
+			_prev_hp_low = hp_low
+			_health_bar.value = hp_val
+			_health_lbl.text = "HP  %d%%" % hp_int
+			var hp_fill := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
+			hp_fill.bg_color = Color("#e3494c") if hp_low else Color("#16a5b2")
+		var zone := 2 if player.has_power(GameConfig.PowerType.PIT_HOVER) else (1 if player.global_position.y > 2.2 else 0)
+		if zone != _prev_zone:
+			_prev_zone = zone
+			if zone == 2:
+				_bridge_lbl.text = "HOVERING (PIT SAFE)"
+				_bridge_lbl.add_theme_color_override("font_color", Color("#34d399"))
+			elif zone == 1:
+				_bridge_lbl.text = "ON OVERPASS BRIDGE"
+				_bridge_lbl.add_theme_color_override("font_color", Color("#facc15"))
+			else:
+				_bridge_lbl.text = "ARENA FLOOR"
+				_bridge_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
 
 		if player.active_power != GameConfig.PowerType.NONE:
-			_power_bar.visible = true
-			_power_bar.value = (player.power_timer / GameConfig.POWER_DURATION) * 100.0
-			_power_bar_lbl.text = "%s %s (%.1fs)" % [GameConfig.get_power_icon(player.active_power), GameConfig.get_power_name(player.active_power), player.power_timer]
-			var pcol := GameConfig.get_power_color(player.active_power)
-			var pfill := _power_bar.get_theme_stylebox("fill") as StyleBoxFlat
-			if pfill != null:
-				pfill.bg_color = pcol.darkened(0.32)
-				pfill.border_color = pcol.lightened(0.25)
-			var pbg := _power_bar.get_theme_stylebox("background") as StyleBoxFlat
-			if pbg != null:
-				pbg.border_color = pcol
-				pbg.shadow_color = Color(pcol.r, pcol.g, pcol.b, 0.35)
+			if not _power_bar.visible:
+				_power_bar.visible = true
+			var p_val := (player.power_timer / GameConfig.POWER_DURATION) * 100.0
+			if absf(p_val - _prev_power_val) >= 0.4:
+				_prev_power_val = p_val
+				_power_bar.value = p_val
+			var p_txt := "%s %s (%.1fs)" % [GameConfig.get_power_icon(player.active_power), GameConfig.get_power_name(player.active_power), player.power_timer]
+			if p_txt != _prev_power_txt:
+				_prev_power_txt = p_txt
+				_power_bar_lbl.text = p_txt
+			if player.active_power != _prev_power_type:
+				_prev_power_type = player.active_power
+				var pcol := GameConfig.get_power_color(player.active_power)
+				var pfill := _power_bar.get_theme_stylebox("fill") as StyleBoxFlat
+				if pfill != null:
+					pfill.bg_color = pcol.darkened(0.32)
+					pfill.border_color = pcol.lightened(0.25)
+				var pbg := _power_bar.get_theme_stylebox("background") as StyleBoxFlat
+				if pbg != null:
+					pbg.border_color = pcol
+					pbg.shadow_color = Color(pcol.r, pcol.g, pcol.b, 0.35)
 		else:
-			_power_bar.visible = false
+			if _power_bar.visible:
+				_power_bar.visible = false
+				_prev_power_type = -999
+				_prev_power_txt = ""
+				_prev_power_val = -1.0
 
 		var status_parts: Array[String] = []
 		if player.tyre_jam_timer > 0.0:
@@ -227,11 +283,12 @@ func _process(delta: float) -> void:
 					status_parts.append("%s %.0fs" % [GameConfig.get_power_name(p), player.buff_timers[p]])
 					if status_parts.size() >= 3:
 						break
-		if status_parts.is_empty():
-			_debuff_lbl.visible = false
-		else:
-			_debuff_lbl.visible = true
-			_debuff_lbl.text = "   •   ".join(status_parts)
+		var debuff_txt := "   •   ".join(status_parts)
+		if debuff_txt != _prev_debuff_txt:
+			_prev_debuff_txt = debuff_txt
+			_debuff_lbl.visible = not status_parts.is_empty()
+			if _debuff_lbl.visible:
+				_debuff_lbl.text = debuff_txt
 	elif _is_spectating:
 		_power_bar.visible = false
 		_debuff_lbl.visible = false
@@ -260,20 +317,43 @@ func _process(delta: float) -> void:
 		_bridge_lbl.text = "RETURNING TO GATE"
 		_bridge_lbl.add_theme_color_override("font_color", Color("#fb923c"))
 
-	if is_instance_valid(_controls_layer):
-		_controls_layer.queue_redraw()
-	if is_instance_valid(_player_marker):
-		_player_marker.queue_redraw()
-	if is_instance_valid(_cam_btn):
+	if is_instance_valid(_controls_layer) and _controls_layer.visible:
+		var has_gun := is_instance_valid(player) and player.has_power(GameConfig.PowerType.MACHINE_GUN)
+		var has_spin := is_instance_valid(player) and player.has_power(GameConfig.PowerType.SPIN_360)
+		var held_p := player.held_power if is_instance_valid(player) else 0
+		var q_charge := int(roundf((player._punch_charge if is_instance_valid(player) else 0.0) * 50.0))
+		var res_vis := is_instance_valid(_results_panel) and _results_panel.visible
+		var sig := "%d|%.1f,%.1f|%d|%d|%d|%d|%d|%d|%d" % [_joy_touch_id, _joy_knob.x, _joy_knob.y, int(punch_held), int(reverse_held), held_p, int(has_gun), int(has_spin), q_charge, int(res_vis)]
+		if sig != _prev_controls_sig:
+			_prev_controls_sig = sig
+			_controls_layer.queue_redraw()
+	if is_instance_valid(_player_marker) and _player_marker.visible:
+		var cam := get_viewport().get_camera_3d()
+		var p_valid := is_instance_valid(player) and player.is_alive and not player.is_falling
+		var p_pos := (player.global_position * 20.0).round() if p_valid else Vector3.ZERO
+		var c_pos := (cam.global_position * 20.0).round() if cam else Vector3.ZERO
+		var c_fwd := (cam.global_basis.z * 50.0).round() if cam else Vector3.ZERO
+		var m_spin := int(p_valid and player.has_power(GameConfig.PowerType.SPIN_360))
+		var m_ext := int(roundf((player._glove_ext if p_valid else 0.0) * 10.0))
+		var m_sig := "%d|%s|%s|%s|%d|%d" % [int(p_valid), str(p_pos), str(c_pos), str(c_fwd), m_spin, m_ext]
+		if m_sig != _prev_marker_sig:
+			_prev_marker_sig = m_sig
+			_player_marker.queue_redraw()
+	if is_instance_valid(_cam_btn) and GameConfig.camera_style != _prev_cam:
+		_prev_cam = GameConfig.camera_style
 		_cam_btn.text = ["SMASH", "ACTION", "ISO"][GameConfig.camera_style]
 
 
 func update_match_hud(time_val: float, alive: int, kos: int, frenzy: bool = false, total_karts: int = -1) -> void:
 	var mins := int(floorf(time_val / 60.0))
 	var secs := int(time_val) % 60
+	var tot: int = total_karts if total_karts > 0 else (GameConfig.bot_count + 1)
+	var key := "%02d:%02d|%d|%d|%d|%d" % [mins, secs, int(frenzy), alive, tot, kos]
+	if key == _prev_hud_key:
+		return
+	_prev_hud_key = key
 	_timer_lbl.text = "%02d:%02d" % [mins, secs]
 	_timer_lbl.add_theme_color_override("font_color", Color("#fb923c") if frenzy else Color("#facc15"))
-	var tot: int = total_karts if total_karts > 0 else (GameConfig.bot_count + 1)
 	_stats_lbl.text = "%s   •   ALIVE %d/%d   •   %d KOs" % [GameConfig.MODES[GameConfig.mode_index]["title"].to_upper(), alive, tot, kos]
 
 
@@ -1261,12 +1341,12 @@ class RadarView extends Control:
 		var c := size * 0.5
 		var r := size.x * 0.48
 		draw_circle(c, r, Color(0.04, 0.08, 0.14, 0.88))
-		draw_arc(c, r, 0, TAU, 64, Color("#61f4ff"), 2.2, true)
-		draw_arc(c, r-5, 0, TAU, 64, Color("#28536b"), 1.3, true)
+		draw_arc(c, r, 0, TAU, 36, Color("#61f4ff"), 2.2, true)
+		draw_arc(c, r-5, 0, TAU, 36, Color("#28536b"), 1.3, true)
 		for i in 4:
 			var d := Vector2.RIGHT.rotated(i*PI/2)
 			draw_line(c+d*(r-13),c+d*(r-3),Color("#61f4ff"),2,true)
-		draw_arc(c,r*0.50,0,TAU,48,Color(0.2,0.55,0.7,0.34),1,true)
+		draw_arc(c,r*0.50,0,TAU,28,Color(0.2,0.55,0.7,0.34),1,true)
 		draw_line(c-Vector2(r*0.69,0),c+Vector2(r*0.69,0),Color(0.2,0.55,0.7,0.3),1,true)
 		draw_line(c-Vector2(0,r*0.69),c+Vector2(0,r*0.69),Color(0.2,0.55,0.7,0.3),1,true)
 		if arena == null:
