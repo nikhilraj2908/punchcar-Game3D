@@ -20,22 +20,28 @@ func _ready() -> void:
 		var arena := load("res://scenes/Arena3D.tscn").instantiate() as Arena3D
 		add_child(arena)
 		var stage := arena.get_node_or_null("ArenaVisuals")
-		var stage_name: String = ["StadiumTerrace","CityTower","GlacierCrystal","DistantVolcano"][i]
-		check(stage != null and stage.has_node(stage_name), "theme %d real 3D scenery: %s" % [i,stage_name])
-		check(stage != null and stage.get_node_or_null("ArmoredWallPanels") is MultiMeshInstance3D, "theme %d batched armor geometry" % i)
-		var floor_mesh := arena.geometry_root.get_node_or_null("TexturedArenaFloor") as MeshInstance3D
-		var mat: ShaderMaterial = floor_mesh.material_override as ShaderMaterial if floor_mesh else null
-		check(mat != null and mat.shader == ART.FLOOR_SHADER and mat.get_shader_parameter("surface_texture") == ART.SURFACES[i], "theme %d loads its own real floor texture" % i)
-		var pit_count := 0
-		for pit in arena.pits:
-			var disc: MeshInstance3D = pit["disc"]
-			if disc.position.y < -4.0 and disc.material_override is ShaderMaterial and pit["node"].has_node("RecessedShaft"):
-				pit_count += 1
-		check(pit_count == 5, "theme %d five recessed plasma pits" % i)
-		check(arena.gate_positions.size()==12 and arena.mystery_boxes.size()==12 and arena.pits.size()==5, "theme %d original gates, spawns and pickups retained" % i)
-		check(arena.geometry_root.find_child("BridgeCyanEdge",true,false)!=null, "theme %d bridge has 3D cyan trim" % i)
-		arena.spawn_trap_circle(Vector3(50,0,50),10)
-		check(arena.pits.size()==6 and arena.pits[5]["disc"].position.y>0, "theme %d tactical trap remains a temporary surface effect" % i)
+		if i == 2:
+			check(arena.antarctica_entry != null and arena.antarctica_entry.find_child("IceBowl", true, false) != null, "theme 2 Antarctica GLB arena and IceBowl collision loaded")
+			check(arena.gate_positions.size() == 12 and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0, "theme 2 Antarctica gates, spawns and no central lava pits")
+			arena.spawn_trap_circle(Vector3(50, 0, 50), 10)
+			check(arena.pits.size() == 1 and arena.pits[0]["disc"].position.y > 0, "theme 2 tactical trap remains a temporary surface effect")
+		else:
+			var stage_name: String = ["StadiumTerrace","CityTower","GlacierCrystal","DistantVolcano"][i]
+			check(stage != null and stage.has_node(stage_name), "theme %d real 3D scenery: %s" % [i,stage_name])
+			check(stage != null and stage.get_node_or_null("ArmoredWallPanels") is MultiMeshInstance3D, "theme %d batched armor geometry" % i)
+			var floor_mesh := arena.geometry_root.get_node_or_null("TexturedArenaFloor") as MeshInstance3D
+			var mat: ShaderMaterial = floor_mesh.material_override as ShaderMaterial if floor_mesh else null
+			check(mat != null and mat.shader == ART.FLOOR_SHADER and mat.get_shader_parameter("surface_texture") == ART.SURFACES[i], "theme %d loads its own real floor texture" % i)
+			var pit_count := 0
+			for pit in arena.pits:
+				var disc: MeshInstance3D = pit["disc"]
+				if disc.position.y < -4.0 and disc.material_override is ShaderMaterial and pit["node"].has_node("RecessedShaft"):
+					pit_count += 1
+			check(pit_count == 5, "theme %d five recessed plasma pits" % i)
+			check(arena.gate_positions.size()==12 and arena.mystery_boxes.size()==12 and arena.pits.size()==5, "theme %d original gates, spawns and pickups retained" % i)
+			check(arena.geometry_root.find_child("BridgeCyanEdge",true,false)!=null, "theme %d bridge has 3D cyan trim" % i)
+			arena.spawn_trap_circle(Vector3(50,0,50),10)
+			check(arena.pits.size()==6 and arena.pits[5]["disc"].position.y>0, "theme %d tactical trap remains a temporary surface effect" % i)
 		arena.queue_free()
 		await get_tree().process_frame
 	GameConfig.arena_index=0

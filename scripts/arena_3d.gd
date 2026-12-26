@@ -58,11 +58,20 @@ var _survival_ring: MeshInstance3D
 
 
 var skate_entry = null
+var antarctica_entry = null
 
 func _ready() -> void:
 	_rng.randomize()
 	_build_environment()
-	if GameConfig.ARENAS[GameConfig.arena_index]["id"] == "skatepark":
+	var active_id: String = String(GameConfig.ARENAS[clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size() - 1)]["id"])
+	if active_id == "glacier":
+		antarctica_entry = preload("res://addons/antarctica_entry/antarctica.gd").new()
+		add_child(antarctica_entry)
+		antarctica_entry.build(self)
+		_build_mystery_boxes()
+		_build_survival_ring()
+		return
+	if active_id == "skatepark":
 		skate_entry = preload("res://addons/skate_entry/park.gd").new()
 		add_child(skate_entry)
 		skate_entry.build(self)
@@ -239,22 +248,35 @@ func _build_environment() -> void:
 	sky.sky_material = smat
 	e.sky = sky
 	var tid: String = String(theme["id"])
+	var is_arctic := (tid == "glacier")
 	var is_light := (tid == "skydeck" or tid == "skatepark")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("#b8dcff") if is_light else Color("#c9d9ef")
-	e.ambient_light_energy = 0.48 if is_light else 0.72
-	e.fog_enabled = not is_light
-	e.fog_light_color = theme["sky_hor"]
-	e.fog_density = 0.00065
-	e.glow_enabled = not is_light
-	e.glow_intensity = 0.7
-	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 0.92 if is_light else 1.1
-	e.adjustment_enabled = is_light
-	if is_light:
-		e.adjustment_contrast = 1.18
-		e.adjustment_saturation = 1.24
-		e.adjustment_brightness = 0.97
+	if is_arctic:
+		e.ambient_light_color = Color("#9cccf5")
+		e.ambient_light_energy = 0.45
+		e.fog_enabled = false
+		e.glow_enabled = false
+		e.tonemap_mode = Environment.TONE_MAPPER_ACES
+		e.tonemap_exposure = 0.90
+		e.adjustment_enabled = true
+		e.adjustment_contrast = 1.14
+		e.adjustment_saturation = 1.14
+		e.adjustment_brightness = 0.94
+	else:
+		e.ambient_light_color = Color("#b8dcff") if is_light else Color("#c9d9ef")
+		e.ambient_light_energy = 0.48 if is_light else 0.72
+		e.fog_enabled = not is_light
+		e.fog_light_color = theme["sky_hor"]
+		e.fog_density = 0.00065
+		e.glow_enabled = not is_light
+		e.glow_intensity = 0.7
+		e.tonemap_mode = Environment.TONE_MAPPER_ACES
+		e.tonemap_exposure = 0.92 if is_light else 1.1
+		e.adjustment_enabled = is_light
+		if is_light:
+			e.adjustment_contrast = 1.18
+			e.adjustment_saturation = 1.24
+			e.adjustment_brightness = 0.97
 	if tid == "skydeck":
 		var coastline := ShaderMaterial.new()
 		coastline.shader = preload("res://assets/gameplay/arena/sky_coast.gdshader")
@@ -273,6 +295,10 @@ func _build_environment() -> void:
 	sun.directional_shadow_max_distance = 120.0
 	sun.directional_shadow_blend_splits = false
 	add_child(sun)
+	if is_arctic:
+		sun.light_color = Color("#fff6e8")
+		sun.light_energy = 1.12
+		return
 	if is_light:
 		sun.light_color = Color("#fff6e5")
 		sun.light_energy = 1.38 if tid == "skydeck" else 1.34
@@ -1047,7 +1073,9 @@ func _build_mystery_boxes() -> void:
 		var rz: float = -local_pt.x * sin(BRIDGE_ANGLE) + local_pt.y * cos(BRIDGE_ANGLE)
 		spawns.append(Vector3(rx, BRIDGE_Y + 2.3, rz))
 
-	if skate_entry != null:
+	if antarctica_entry != null:
+		spawns = antarctica_entry.pickups()
+	elif skate_entry != null:
 		spawns = skate_entry.pickups()
 	var m_mat := StandardMaterial3D.new()
 	m_mat.albedo_color = Color("#06b6d4")
@@ -1185,6 +1213,7 @@ func _check_sky_jump(k: Kart3D) -> void:
 		return
 
 func reset_round() -> void:
+	if antarctica_entry != null: antarctica_entry.reset()
 	if skate_entry != null: skate_entry.reset()
 	_jump_lock.clear()
 	match_active = false
@@ -1223,6 +1252,10 @@ func _physics_process(_delta: float) -> void:
 			continue
 		if not _jump_pads.is_empty():
 			_check_sky_jump(k)
+		if antarctica_entry != null and k.global_position.y < -8.0:
+			pit_entered.emit(k, k.global_position, -1)
+			if k.is_falling:
+				continue
 		for p in pits:
 			if p.get("is_trap", false) and (int(p["owner_id"]) == k.get_instance_id() or (int(p.get("owner_roster", -1)) >= 0 and int(p.get("owner_roster", -1)) == k.roster_idx)):
 				continue

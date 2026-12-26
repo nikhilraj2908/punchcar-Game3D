@@ -321,7 +321,7 @@ func _build_effects() -> void:
 func _configure_for_arena(arena_idx: int) -> void:
 	var theme: Dictionary = GameConfig.ARENAS[clampi(arena_idx, 0, GameConfig.ARENAS.size() - 1)]
 	var tid := String(theme.get("id", ""))
-	_is_daylight = (tid == "skydeck" or tid == "skatepark")
+	_is_daylight = (tid == "skydeck" or tid == "skatepark" or tid == "glacier")
 	if _floor_mat != null:
 		_floor_mat.set_shader_parameter("brightness", 1.32 if _is_daylight else 1.05)
 		_floor_mat.set_shader_parameter("contrast_dark", 0.92 if _is_daylight else 0.0)

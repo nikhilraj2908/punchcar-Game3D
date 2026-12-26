@@ -423,7 +423,11 @@ func _find_safe_presentation_transform(arena: Arena3D, kart: Kart3D, surv_radius
 		Vector3(-56.0, 0.0, -82.0),
 		Vector3(56.0, 0.0, -82.0),
 	]
-	if GameConfig.arena_index == 5:
+	if GameConfig.arena_index == 2:
+		candidates.insert(0, Vector3(0.0, 0.0, -68.0))
+		candidates.insert(1, Vector3(-125.0, 0.0, 24.0))
+		candidates.insert(2, Vector3(125.0, 0.0, 24.0))
+	elif GameConfig.arena_index == 5:
 		candidates.insert(0, Vector3(0.0, 0.0, 0.0))
 		candidates.insert(1, Vector3(-42.0, 0.0, 38.0))
 		candidates.insert(2, Vector3(42.0, 0.0, 38.0))

@@ -324,8 +324,9 @@ func _spawn_kart(roster_idx: int) -> void:
 		k.punch_fired_3d.connect(_on_kart_punch_fired)
 	k.skid_mark_3d.connect(_on_skid_mark)
 	alive_karts.append(k)
-	if arena.skate_entry != null:
-		arena.skate_entry.enter(k,gate_idx,countdown_timer>0.0)
+	var custom_entry = arena.antarctica_entry if arena.antarctica_entry != null else arena.skate_entry
+	if custom_entry != null:
+		custom_entry.enter(k, gate_idx, countdown_timer > 0.0)
 		if is_local_kart and countdown_timer > 0.0:
 			_gate_intro_timer = 0.0
 
@@ -612,6 +613,19 @@ func _update_camera(delta: float) -> void:
 		var gate_look := player_kart.global_position.lerp(gate_pos, 0.30 * (1.0 - s)) + Vector3(0.0, 2.2, 0.0)
 		desired_cam = intro_cam
 		desired_look = gate_look.lerp(desired_look, s)
+	elif is_instance_valid(arena) and arena.antarctica_entry != null and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+		var world_3d := get_world_3d()
+		if world_3d != null:
+			var ray_from := target + Vector3(0.0, 1.8, 0.0)
+			var rq := PhysicsRayQueryParameters3D.create(ray_from, desired_cam, 1)
+			rq.hit_from_inside = false
+			rq.hit_back_faces = true
+			var rh := world_3d.direct_space_state.intersect_ray(rq)
+			if not rh.is_empty():
+				var hp: Vector3 = rh["position"]
+				var pull_dir := (ray_from - desired_cam).normalized()
+				var safe_dist := maxf(2.5, ray_from.distance_to(hp) - 1.2)
+				desired_cam = ray_from - pull_dir * safe_dist
 
 	var shake_vec := Vector3.ZERO
 	if _cam_shake > 0.0:

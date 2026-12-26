@@ -15,7 +15,7 @@ const MATCH_SPEAKER := preload("res://assets/ui/match/speaker.png")
 const ARENA_CARDS := [
 	preload("res://assets/ui/match/card_cyber.png"),
 	preload("res://assets/ui/match/card_rooftop.png"),
-	preload("res://assets/ui/match/card_glacier.png"),
+	preload("res://assets/antarctica/preview.png"),
 	preload("res://assets/ui/match/card_volcano.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
@@ -43,7 +43,7 @@ const FLEET_IMAGES := [
 const ARENA_IMAGES := [
 	preload("res://assets/ui/match/hero_cyber.png"),
 	preload("res://assets/ui/match/hero_rooftop.png"),
-	preload("res://assets/ui/match/hero_glacier.png"),
+	preload("res://assets/antarctica/preview.png"),
 	preload("res://assets/ui/match/hero_volcano.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
