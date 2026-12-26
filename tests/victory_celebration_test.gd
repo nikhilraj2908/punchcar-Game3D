@@ -24,7 +24,7 @@ func _ready() -> void:
 		GameConfig.select_fleet(a_idx % GameConfig.FLEET.size())
 		GameConfig.bot_count = 1
 		GameConfig.mode_index = GameConfig.GameMode.BLITZ_3MIN
-		var match_node := load("res://scenes/Match3D.tscn").instantiate()
+		var match_node: Node = load("res://scenes/Match3D.tscn").instantiate()
 		add_child(match_node)
 		await get_tree().process_frame
 
@@ -89,7 +89,7 @@ func _ready() -> void:
 	GameConfig.select_fleet(5)
 	GameConfig.bot_count = 2
 	GameConfig.mode_index = GameConfig.GameMode.KILL_RACE_10
-	var ai_match := load("res://scenes/Match3D.tscn").instantiate()
+	var ai_match: Node = load("res://scenes/Match3D.tscn").instantiate()
 	add_child(ai_match)
 	await get_tree().process_frame
 	ai_match.roster_kills[0] = 2

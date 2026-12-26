@@ -22,6 +22,9 @@ var rng := RandomNumberGenerator.new()
 static func floor_material(index: int) -> ShaderMaterial:
 	var idx := clampi(index, 0, SURFACES.size()-1)
 	var m := ShaderMaterial.new()
+	if idx == 4:
+		m.shader = preload("res://assets/gameplay/arena/sky_road.gdshader")
+		return m
 	m.shader = FLOOR_SHADER
 	m.set_shader_parameter("surface_texture", SURFACES[idx])
 	m.set_shader_parameter("tile_size", [32.0, 36.0, 50.0, 45.0, 24.0][idx])
@@ -144,6 +147,8 @@ func _build_perimeter() -> void:
 	batch(self, "ArmoredWallRibs", Vector3(1.0, 8.6, 2.1), metal, posts)
 	batch(self, "PerimeterNeon", Vector3(9.8, 0.5, 1.95), neon, rails)
 	batch(self, "HazardLightSegments", Vector3(4.3, 0.44, 2.0), warning, hazard)
+	if GameConfig.arena_index == 4:
+		return
 	# Four apron strips leave the recessed pits unobstructed.
 	for s in [-1.0, 1.0]:
 		box(self, "OuterApron", Vector3(0, -1.5, s * 300), Vector3(900, 2, 350), metal)
@@ -272,6 +277,18 @@ static func dress_bridge(root: Node3D) -> void:
 	var edge := material(Color("#20deff"),0.25,0.38,1.6)
 	var shell := material(Color("#334653"),0.65,0.48)
 	var warm := material(Color("#ff9d36"),0.15,0.4,1.4)
+	if GameConfig.arena_index == 4:
+		var paint := material(Color("#ff7907"))
+		for direction in [-1,1]:
+			var ramp := Node3D.new()
+			root.add_child(ramp)
+			ramp.position = Vector3(0,3.79,50*direction)
+			ramp.rotation = Vector3(atan2(7.4,24),0 if direction>0 else PI,0)
+			for side in [-1,1]:
+				box(ramp,"GuideLight",Vector3(side*10.9,.03,0),Vector3(.54,.16,25.1),edge)
+				for n in 3:
+					box(ramp,"Arrow",Vector3(side*3.4,.04,4*n-5),Vector3(7.8,.065,1.35),paint,-side*.46)
+				box(root,"DeckPaint",Vector3(side*10.2,7.44,0),Vector3(.72,.07,76),paint)
 	for x in [-1.0,1.0]:
 		box(root,"BridgeSideArmor",Vector3(x*11.35,6.75,0),Vector3(0.4,1.0,76),shell)
 		box(root,"BridgeCyanEdge",Vector3(x*11.4,7.02,0),Vector3(0.46,0.28,76),edge)
@@ -295,27 +312,75 @@ func _oval(parent: Node3D, pos: Vector3, radii: Vector3, mat: Material) -> void:
 func _sky_deck() -> void:
 	var white := material(Color("#f7fcff"))
 	var orange := material(Color("#ff7509"))
-	var glass := material(Color("#1f99cc"), 0.25, 0.28)
+	var panes := ShaderMaterial.new()
+	panes.shader = preload("res://assets/gameplay/arena/sky_glass.gdshader")
+	var curved := panes.duplicate() as ShaderMaterial
+	curved.set_shader_parameter("panes",38.0)
 	var bands: Array[Transform3D] = []
-	# Each tower starts below the deck. Keep the skyline outside the chase camera.
-	for i in 52:
-		var a := TAU * i / 52.0
-		var pos := Vector3(cos(a)*310, 0, sin(a)*260)
-		if i % 2 == 1:
-			pos *= 1.55
-		var h := rng.randf_range(12, 103)
-		var w := rng.randf_range(23, 46)
-		box(self,"GlassTower",pos+Vector3.UP*(h-140)*0.5,Vector3(w,h+140,w),glass if i%3 else armor)
-		for j in range(0, int(h)+80, 10):
-			bands.append(Transform3D(Basis.from_scale(Vector3(w+1, 1.3, w+1)),pos+Vector3.UP*(h-j)))
-		box(self,"RoofPlant",pos+Vector3.UP*(h+2),Vector3(w*0.55,4,w*0.55),metal)
+	var fins: Array[Transform3D] = []
+	var plants: Array[Transform3D] = []
+	var far_towers: Array[Transform3D] = []
+	for i in 68:
+		var a := TAU*i/68.0
+		var pos := Vector3(312*cos(a),0,260*sin(a))
+		if i%2:
+			pos *= 1.56
+		var h := rng.randf_range(14,82) + (54 if i%9==0 else 0)
+		var w := rng.randf_range(24,46)
+		if i%7 == 0:
+			cylinder(self,"PanoramaTower",pos+Vector3.UP*(h-92)*.5,w*.52,w*.52,h+92,28,curved)
+			for level in 5:
+				cylinder(self,"SkyTerrace",pos+Vector3.UP*(h-20*level),w*.54,w*.54,1.7,28,white)
+		else:
+			for level in range(-4,2):
+				var size := Vector3(w+1,1.35,w+1)
+				bands.append(Transform3D(Basis.from_scale(size),pos+Vector3.UP*(h+level*16-16)))
+			for x in [-1,1]:
+				for z in [-1,1]:
+					fins.append(Transform3D(Basis.from_scale(Vector3(1.3,h+92,1.3)),pos+Vector3(x*w*.495,(h-92)*.5,z*w*.495)))
+			far_towers.append(Transform3D(Basis.from_scale(Vector3(w,h+92,w)),pos+Vector3.UP*(h-92)*.5))
+		for j in 3:
+			plants.append(Transform3D(Basis.from_scale(Vector3(w*.17,4,w*.49)),pos+Vector3((j-1)*w*.225,h+2,0)))
+		if i%5 == 2:
+			# Planted terraces sit on the inner roof edge facing the arena.
+			var planter := Node3D.new()
+			add_child(planter)
+			planter.position = pos+Vector3.UP*(h+1)
+			planter.rotation.y = -atan2(pos.z,pos.x)
+			box(planter,"Planter",Vector3(-w*.34,0,0),Vector3(5,2,w*.63),white)
+			var leaves := material(Color("#78bb32"))
+			for k in 4:
+				var tree := cylinder(planter,"Canopy",Vector3(-w*.34,4,(k-1.5)*w*.15),3.6,1.7,rng.randf_range(5,8),7,leaves)
+				tree.rotation.y = k*.45
+		if i%9==0:
+			for t in 3:
+				box(self,"Crown",pos+Vector3.UP*(h+7+t*12),Vector3(w*(.74-.18*t),13,w*(.74-.18*t)),panes)
+			cylinder(self,"Spire",pos+Vector3.UP*(h+49),1.5,.12,25,8,white)
+	batch(self,"CurtainWalls",Vector3.ONE,panes,far_towers)
 	batch(self,"SkylineBands",Vector3.ONE,white,bands)
-	for k in 14:
-		var a := TAU*k/14.0
-		var p := Vector3(cos(a)*610,rng.randf_range(92,215),sin(a)*610)
-		for j in range(-2,3):
-			var r := 41.0-absf(j)*11.0
-			_oval(self,p+Vector3(-sin(a)*34*j,r*0.45,cos(a)*34*j),Vector3(48,r,45),white)
+	batch(self,"FacadeFins",Vector3.ONE,metal,fins)
+	batch(self,"MechanicalRoof",Vector3.ONE,metal,plants)
+	# Clustered cumulus with a single shared low-poly sphere mesh.
+	var clouds := MultiMesh.new()
+	clouds.transform_format = MultiMesh.TRANSFORM_3D
+	var puff := SphereMesh.new()
+	puff.radial_segments = 16
+	puff.rings = 9
+	puff.material = material(Color("#fbfdff"),0,1,.32)
+	clouds.mesh = puff
+	clouds.instance_count = 16*13
+	for k in 16:
+		var a := TAU*k/16.0
+		var p := Vector3(cos(a)*620,rng.randf_range(93,207),sin(a)*620)
+		for j in 13:
+			var offset := rng.randf_range(-85,85)
+			var r := rng.randf_range(26,52)*(1.0-absf(offset)*.005)
+			var loc := p+Vector3(-sin(a)*offset,r*.63+rng.randf_range(-7,10),cos(a)*offset)
+			clouds.set_instance_transform(k*13+j,Transform3D(Basis.from_scale(Vector3(2.6*r,1.6*r,2.4*r)),loc))
+	var bank := MultiMeshInstance3D.new()
+	bank.multimesh = clouds
+	bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bank)
 	for side in [-1.0,1.0]:
 		var crane := Node3D.new()
 		add_child(crane)
@@ -326,6 +391,9 @@ func _sky_deck() -> void:
 		for j in 14:
 			box(crane,"Brace",Vector3(0,j*6,0),Vector3(8.5,1,2),orange).rotation.z = PI/4 if j%2 else -PI/4
 		box(crane,"Jib",Vector3(-23,69,0),Vector3(94,4,5),orange)
+		for n in 22:
+			box(crane,"JibBrace",Vector3(-68+n*4.2,73,0),Vector3(6.2,.7,1),orange).rotation.z = PI/4 if n%2 else -PI/4
+		box(crane,"UpperRail",Vector3(-23,75,0),Vector3(94,.85,2),orange)
 		box(crane,"Ballast",Vector3(18,63,0),Vector3(10,8,6),metal)
 		box(crane,"Cab",Vector3(-6,64,0),Vector3(7,6,6),armor)
 		box(crane,"Cable",Vector3(-55,54,0),Vector3(0.5,26,0.5),metal)
@@ -339,6 +407,9 @@ func _sky_deck() -> void:
 	box(ship,"Gondola",Vector3(0,-17,0),Vector3(17,5,7),armor)
 	box(ship,"Tail",Vector3(-32,1,0),Vector3(10,32,2),orange).rotation.z = 0.25
 	box(ship,"Fin",Vector3(-32,0,0),Vector3(12,2,32),orange)
+	for n in 6:
+		box(ship,"CabinWindow",Vector3(-6.25+n*2.5,-17,0),Vector3(2,2.6,7.1),panes)
+	box(ship,"Keel",Vector3(0,-19.6,0),Vector3(18,.7,8),orange)
 	var drift := ship.create_tween().set_loops()
 	drift.tween_property(ship,"position:x",65.0,35.0).set_trans(Tween.TRANS_SINE)
 	drift.tween_property(ship,"position:x",-50.0,35.0).set_trans(Tween.TRANS_SINE)

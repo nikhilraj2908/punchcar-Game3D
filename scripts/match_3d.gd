@@ -58,6 +58,11 @@ var _victory_celebration: VictoryCelebration = null
 var _spectate_idx: int = 0
 var _spectate_kart: Kart3D = null
 var _spectate_mode_prev: bool = false
+var _respawn_countdown := 0.0
+var _skid_marks: Array[Dictionary] = []
+var _skid_mesh: BoxMesh = null
+var _skid_smoke_mesh: BoxMesh = null
+const MAX_SKID_MARKS := 340
 
 @onready var arena: Arena3D = $Arena3D
 @onready var karts_root: Node3D = $Karts
@@ -153,6 +158,7 @@ func start_match() -> void:
 	_spectate_idx = 0
 	_spectate_kart = null
 	_spectate_mode_prev = false
+	_respawn_countdown = 0.0
 	_rewards_awarded_this_round = false
 	_round_rewards.clear()
 	match_state = MatchState.PLAYING
@@ -172,6 +178,7 @@ func start_match() -> void:
 		f.queue_free()
 	alive_karts.clear()
 	_fx_items.clear()
+	_skid_marks.clear()
 	player_kart = null
 
 	var mode_cfg: Dictionary = GameConfig.MODES[GameConfig.mode_index]
@@ -276,6 +283,7 @@ func _spawn_kart(roster_idx: int) -> void:
 
 	if is_local_kart:
 		player_kart = k
+		_respawn_countdown = 0.0
 		_last_cam_target = pos
 		_last_cam_yaw = k.rotation.y
 		hud.bind_match(player_kart, arena)
@@ -295,6 +303,7 @@ func _spawn_kart(roster_idx: int) -> void:
 		k.gun_fired_3d.connect(_on_gun_fired)
 		k.drone_bomb_requested.connect(_on_drone_bomb_requested)
 		k.punch_fired_3d.connect(_on_kart_punch_fired)
+	k.skid_mark_3d.connect(_on_skid_mark)
 	alive_karts.append(k)
 
 
@@ -327,6 +336,7 @@ func _process(delta: float) -> void:
 	else:
 		Sound3D.set_listener(_last_cam_target, _camera_initialized)
 	_step_fx(delta)
+	_respawn_countdown = maxf(0.0, _respawn_countdown - delta)
 	if match_state == MatchState.PLAYING:
 		_update_camera(delta)
 		_sync_spectator_hud()
@@ -475,7 +485,7 @@ func _pick_spectate_kart(step: int = 0) -> Kart3D:
 
 
 func _cycle_spectator(step: int) -> void:
-	if not playing or match_state != MatchState.PLAYING:
+	if not playing or match_state != MatchState.PLAYING or GameConfig.mode_index != GameConfig.GameMode.LAST_CAR_STANDING:
 		return
 	var spec := _pick_spectate_kart(step)
 	if is_instance_valid(spec):
@@ -494,31 +504,49 @@ func _sync_spectator_hud() -> void:
 		hud.set_spectator_state(false, false, null, _survival_player_rank, alive_karts.size(), roster_names.size())
 		return
 	var is_surv := GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING
-	var spec_target: Kart3D = _spectate_kart if is_instance_valid(_spectate_kart) else _pick_spectate_kart(0)
 	if is_surv:
+		if is_instance_valid(player_kart):
+			hud.set_spectator_state(false, true, null, _survival_player_rank, alive_karts.size(), roster_names.size(), 0.0)
+			return
+		var spec_target: Kart3D = _spectate_kart if is_instance_valid(_spectate_kart) else _pick_spectate_kart(0)
 		if not _spectate_mode_prev:
 			_spectate_mode_prev = true
 			if is_instance_valid(spec_target):
 				hud.show_callout("SPECTATING: %s" % spec_target.kart_name.to_upper(), Color("#38bdf8"), 2.0, 24)
-		hud.set_spectator_state(true, false, spec_target, _survival_player_rank, alive_karts.size(), roster_names.size())
+		hud.set_spectator_state(true, false, spec_target, _survival_player_rank, alive_karts.size(), roster_names.size(), 0.0)
 	else:
-		hud.set_spectator_state(false, true, spec_target, _survival_player_rank, alive_karts.size(), roster_names.size())
+		# Blitz / 10-Kill Race: stay at the player's own area until respawn (never show other players' gameplay).
+		_spectate_mode_prev = false
+		_spectate_kart = null
+		hud.set_spectator_state(false, true, null, _survival_player_rank, alive_karts.size(), roster_names.size(), _respawn_countdown)
 
 
 func _update_camera(delta: float) -> void:
 	var focus_kart: Kart3D = null
+	var awaiting_respawn := false
 	if is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
 		focus_kart = player_kart
 		_spectate_kart = null
 		_last_cam_target = player_kart.global_position
 		_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 10.0, 1.0))
-	elif playing:
+	elif is_instance_valid(player_kart):
+		focus_kart = player_kart
+		var fall_focus := player_kart.global_position
+		fall_focus.y = maxf(fall_focus.y, 0.8)
+		_last_cam_target = _last_cam_target.lerp(fall_focus, minf(delta * 10.0, 1.0))
+		_last_cam_yaw += delta * 0.45
+	elif playing and GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
 		var spectator := _pick_spectate_kart(0)
 		if is_instance_valid(spectator):
 			focus_kart = spectator
 			_last_cam_target = _last_cam_target.lerp(spectator.global_position, minf(delta * 8.5, 1.0))
 			_last_cam_yaw = lerp_angle(_last_cam_yaw, spectator.rotation.y, minf(delta * 7.5, 1.0))
+	elif playing:
+		awaiting_respawn = true
+		_last_cam_target.y = lerpf(_last_cam_target.y, 2.8, minf(delta * 4.0, 1.0))
+		_last_cam_yaw += delta * 0.55
 	var target := _last_cam_target
+	target.y = maxf(target.y, 0.5)
 	var yaw := _last_cam_yaw
 
 	var offset := Vector3(0.0, 12.5, 22.0)
@@ -534,6 +562,9 @@ func _update_camera(delta: float) -> void:
 	elif GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
 		offset = Vector3(0.0, 48.0, 35.0)
 		look_ahead = Vector3(0.0, 1.5, 0.0)
+	if awaiting_respawn and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+		offset += Vector3(0.0, 4.5, 0.0)
+		look_ahead = Vector3(0.0, 1.4, 0.0)
 
 	var shake_vec := Vector3.ZERO
 	if _cam_shake > 0.0:
@@ -816,7 +847,10 @@ func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
 	var k_pos := kart.global_position
 	var r_idx := kart.roster_idx
 	var k_r_idx := killer.roster_idx if is_instance_valid(killer) else -1
+	var was_local := (kart == player_kart) or (r_idx == local_roster_idx)
 	_handle_elimination_common(kart, killer, k_pos)
+	if kart == player_kart:
+		player_kart = null
 	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
 		_rpc_kart_eliminated.rpc(r_idx, k_r_idx, k_pos)
 
@@ -828,11 +862,13 @@ func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
 			_finish_match()
 		return
 
+	if was_local:
+		_respawn_countdown = 2.0
 	var round_id := _round_generation
 	var respawn_timer := Timer.new()
 	var rt_id := respawn_timer.get_instance_id()
 	respawn_timer.one_shot = true
-	respawn_timer.wait_time = 2.5
+	respawn_timer.wait_time = 2.0
 	add_child(respawn_timer)
 	respawn_timer.timeout.connect(func():
 		if playing and round_id == _round_generation:
@@ -853,30 +889,44 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 	var r_idx := kart.roster_idx if is_instance_valid(kart) else -1
 	if r_idx >= 0 and r_idx < roster_streaks.size():
 		roster_streaks[r_idx] = 0
+	var lost_kill := false
+	var victim_new_kills := 0
+	if r_idx >= 0 and r_idx < roster_kills.size():
+		var prev_k: int = roster_kills[r_idx]
+		roster_kills[r_idx] = maxi(0, prev_k - 1)
+		victim_new_kills = roster_kills[r_idx]
+		lost_kill = (victim_new_kills < prev_k)
+		if is_instance_valid(kart):
+			kart.kills = victim_new_kills
 
 	_spawn_sparks(k_pos + Vector3(0.0, 1.5, 0.0), Color("#f97316"), 20)
 	_cam_shake = maxf(_cam_shake, 0.95)
 
-	if is_instance_valid(killer) and killer.roster_idx < roster_kills.size():
+	var victim_name := kart.kart_name if is_instance_valid(kart) else (_display_name_for_roster(r_idx) if r_idx >= 0 else "Rival")
+	var valid_killer := is_instance_valid(killer) and killer != kart and killer.roster_idx >= 0 and killer.roster_idx < roster_kills.size()
+	var is_local_victim := is_instance_valid(kart) and (kart == player_kart or r_idx == local_roster_idx)
+	var is_local_killer := valid_killer and (killer == player_kart or killer.roster_idx == local_roster_idx)
+
+	if valid_killer:
 		roster_kills[killer.roster_idx] += 1
 		roster_streaks[killer.roster_idx] += 1
 		killer.kills = roster_kills[killer.roster_idx]
 		killer.streak = roster_streaks[killer.roster_idx]
-		var victim_name := kart.kart_name if is_instance_valid(kart) else "Rival"
-		hud.add_feed("%s KO'd %s!" % [killer.kart_name, victim_name])
-		if killer == player_kart and killer.streak >= 2:
-			hud.show_callout("🔥 %dx STREAK!" % killer.streak, Color("#facc15"))
+		hud.add_feed("%s smashed %s!" % [killer.kart_name, victim_name])
+		if is_local_killer:
+			hud.show_smash_kill_banner(victim_name, killer.streak, killer.kills)
+			Sound3D.play_smash_happy(killer.streak, Sound3D.GAIN_PLAYER)
 	elif is_instance_valid(kart):
-		hud.add_feed("%s Ring Out!" % kart.kart_name)
+		hud.add_feed("%s Ring Out!" % victim_name)
 
-	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
-		if kart == player_kart:
-			_survival_player_rank = alive_karts.size() + 1
-			hud.show_callout("KNOCKED OUT (#%d) — SPECTATING" % _survival_player_rank, Color("#fb923c"), 2.4, 25)
-		return
+	var is_surv := GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING
+	if is_surv and is_local_victim:
+		_survival_player_rank = alive_karts.size() + 1
 
-	if kart == player_kart:
-		hud.show_callout("RING OUT — RESPAWNING", Color("#fb923c"), 2.5, 25)
+	if is_local_victim:
+		var killer_name := killer.kart_name if valid_killer else ""
+		hud.show_smashed_by_banner(killer_name, victim_new_kills, lost_kill, is_surv)
+		Sound3D.play_ko_sad(Sound3D.GAIN_PLAYER)
 
 
 func _spawn_sparks(pos: Vector3, col: Color, count: int) -> void:
@@ -984,6 +1034,83 @@ func _step_fx(delta: float) -> void:
 			node.scale = Vector3(s, 1.0, s)
 			var mat: StandardMaterial3D = fx["mat"]
 			mat.albedo_color.a = 1.0 - frac
+		elif fx["type"] == "smoke":
+			var vel_s: Vector3 = fx["vel"]
+			node.position += vel_s * delta
+			var s_smoke := lerpf(0.65, 1.75, frac)
+			node.scale = Vector3(s_smoke, s_smoke, s_smoke)
+			var smat: StandardMaterial3D = fx["mat"]
+			smat.albedo_color.a = float(fx["base_a"]) * (1.0 - frac)
+
+	for i in range(_skid_marks.size() - 1, -1, -1):
+		var sm: Dictionary = _skid_marks[i]
+		var snode: MeshInstance3D = sm["node"]
+		sm["ttl"] = float(sm["ttl"]) - delta
+		if not is_instance_valid(snode) or float(sm["ttl"]) <= 0.0:
+			if is_instance_valid(snode):
+				snode.queue_free()
+			_skid_marks.remove_at(i)
+			continue
+		var life_frac := float(sm["ttl"]) / float(sm["max_ttl"])
+		if life_frac < 0.45:
+			var kmat: StandardMaterial3D = sm["mat"]
+			kmat.albedo_color.a = float(sm["base_a"]) * (life_frac / 0.45)
+
+
+func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool) -> void:
+	if not playing:
+		return
+	if _skid_mesh == null:
+		_skid_mesh = BoxMesh.new()
+		_skid_mesh.size = Vector3(0.40, 0.025, 0.78)
+	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
+	var fwd := fwd_dir - norm * fwd_dir.dot(norm)
+	if fwd.length_squared() < 0.01:
+		fwd = Vector3.FORWARD
+	fwd = fwd.normalized()
+	var z_axis := -fwd
+	var x_axis := norm.cross(z_axis).normalized()
+	var basis_align := Basis(x_axis, norm, z_axis).orthonormalized()
+	var base_a := clampf(0.58 + intensity * 0.34, 0.48, 0.90)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(0.03, 0.035, 0.05, clampf(base_a + 0.08, 0.55, 0.94)) if is_brake else Color(0.06, 0.07, 0.10, base_a * 0.90)
+	var width_scale: float = 1.24 if is_brake else 1.0
+	var wheels: Array[Vector3] = [left_pos, right_pos]
+	for wpos in wheels:
+		while _skid_marks.size() >= MAX_SKID_MARKS:
+			var oldest: Dictionary = _skid_marks[0]
+			var onode: Node = oldest.get("node")
+			if is_instance_valid(onode):
+				onode.queue_free()
+			_skid_marks.remove_at(0)
+		var m := MeshInstance3D.new()
+		m.mesh = _skid_mesh
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.transform = Transform3D(basis_align.scaled(Vector3(width_scale, 1.0, 1.0)), wpos + norm * 0.065)
+		m.material_override = mat
+		fx_root.add_child(m)
+		_skid_marks.append({"node": m, "mat": mat, "base_a": base_a, "ttl": 5.5, "max_ttl": 5.5})
+	if _rng.randf() < (0.78 if is_brake else 0.50):
+		if _skid_smoke_mesh == null:
+			_skid_smoke_mesh = BoxMesh.new()
+			_skid_smoke_mesh.size = Vector3(0.55, 0.42, 0.55)
+		var sm_mat := StandardMaterial3D.new()
+		sm_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		sm_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		var sm_alpha: float = 0.48 if is_brake else 0.34
+		sm_mat.albedo_color = Color(0.86, 0.90, 0.96, sm_alpha)
+		var spawn_w: Vector3 = left_pos if _rng.randf() < 0.5 else right_pos
+		var sn := MeshInstance3D.new()
+		sn.mesh = _skid_smoke_mesh
+		sn.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		sn.position = spawn_w + norm * 0.25
+		sn.rotation = Vector3(_rng.randf() * TAU, _rng.randf() * TAU, 0.0)
+		sn.material_override = sm_mat
+		fx_root.add_child(sn)
+		var svel := norm * _rng.randf_range(2.2, 4.0) - fwd * _rng.randf_range(1.0, 3.0)
+		_fx_items.append({"type": "smoke", "node": sn, "mat": sm_mat, "base_a": sm_alpha, "vel": svel, "ttl": 0.45, "max_ttl": 0.45})
 
 
 func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
@@ -1124,6 +1251,11 @@ func _enter_victory_sequence(payload: Dictionary) -> void:
 		if is_instance_valid(n):
 			n.queue_free()
 	_fx_items.clear()
+	for sm in _skid_marks:
+		var sn: Node = sm.get("node")
+		if is_instance_valid(sn):
+			sn.queue_free()
+	_skid_marks.clear()
 
 	for k in alive_karts:
 		if is_instance_valid(k):
@@ -1432,12 +1564,19 @@ func _rpc_kart_eliminated(r_idx: int, killer_r: int, k_pos: Vector3) -> void:
 	var k := _find_kart_by_roster(r_idx)
 	var killer: Kart3D = _find_kart_by_roster(killer_r) if killer_r >= 0 else null
 	var involves := (k == player_kart) or (killer == player_kart)
+	var was_local := (is_instance_valid(k) and k == player_kart) or (r_idx == local_roster_idx)
 	var ko_gain := Sound3D.GAIN_PLAYER if involves else Sound3D.gain_for_car(k, false) if is_instance_valid(k) else 0.3
 	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
 	_handle_elimination_common(k, killer, k_pos)
 	if is_instance_valid(k):
+		if k == player_kart:
+			player_kart = null
 		k.is_alive = false
 		k.queue_free()
+	elif was_local:
+		player_kart = null
+	if was_local and GameConfig.mode_index != GameConfig.GameMode.LAST_CAR_STANDING:
+		_respawn_countdown = 2.0
 
 
 @rpc("authority", "call_remote", "reliable")

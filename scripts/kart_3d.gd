@@ -11,8 +11,10 @@ signal gun_fired_3d(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3)
 signal drone_bomb_requested(shooter: Kart3D)
 signal punch_fired_3d(kart: Kart3D, is_mega: bool, charge: float, front_pos: Vector3)
 signal power_use_requested
+signal skid_mark_3d(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool)
 
 const GRAVITY := 34.0
+const MAX_KMH_SPEED := 32.26 # int(32.26 * 3.1) == 100 KM/H cap
 const BODY_MODELS := [
 	preload("res://assets/models/sports_body.glb"), preload("res://assets/models/bulky_body.glb"),
 	preload("res://assets/models/buggy_body.glb"), preload("res://assets/models/tank_body.glb")]
@@ -100,6 +102,11 @@ var _ai_unstuck_turn := 1.0
 var _ai_unstuck_cd := 0.0
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
+var _skid_emit_timer := 0.0
+var _up_kick_timer := 0.0
+var _last_skid_pos := Vector3(99999.0, 0.0, 99999.0)
+var _net_prev_yaw := 0.0
+var _net_prev_speed := 0.0
 
 var _body_root: Node3D
 var _steer_fl: Node3D
@@ -122,7 +129,8 @@ var _hover_ring: MeshInstance3D
 var _jam_ring: MeshInstance3D
 var _lock_marker: MeshInstance3D
 var _streak_aura: Node3D
-var _leader_crown: MeshInstance3D
+var _leader_crown: Node3D
+var _leader_crown_halo: MeshInstance3D
 var _name_label: Label3D
 var _hp_bar_bg: MeshInstance3D
 var _hp_bar_fill: MeshInstance3D
@@ -435,21 +443,10 @@ func build_visuals() -> void:
 	_streak_aura.add_child(_make_torus(3.4, 3.7, 0.95, Color("#facc15")))
 	add_child(_streak_aura)
 
-	_leader_crown = MeshInstance3D.new()
-	var cm := CylinderMesh.new()
-	cm.top_radius = 0.75
-	cm.bottom_radius = 0.55
-	cm.height = 0.65
-	cm.radial_segments = 6
-	_leader_crown.mesh = cm
-	_leader_crown.position = Vector3(0.0, 3.2, 0.0)
+	_leader_crown = _build_leader_crown()
+	_leader_crown.scale = Vector3.ONE * 1.12
+	_leader_crown.position = Vector3(0.0, 5.05, 0.0)
 	_leader_crown.visible = false
-	var cmat := StandardMaterial3D.new()
-	cmat.albedo_color = Color("#facc15")
-	cmat.emission_enabled = true
-	cmat.emission = Color("#facc15")
-	cmat.emission_energy_multiplier = 1.6
-	_leader_crown.material_override = cmat
 	add_child(_leader_crown)
 
 	# Nameplate
@@ -994,11 +991,12 @@ func _update_nitro_visuals(preview_mode: bool = false) -> void:
 		boost_param = 1.0
 		spd_param = 1.35
 	elif not hidden:
-		var spd_norm := clampf(spd / 21.5, 0.0, 1.0)
-		len_scale = lerpf(0.45, 1.10, spd_norm)
-		rad_scale = lerpf(0.76, 1.04, spd_norm)
-		boost_param = lerpf(0.14, 0.48, spd_norm)
-		spd_param = lerpf(0.42, 1.0, spd_norm)
+		var spd_norm := clampf(spd / 32.26, 0.0, 1.0)
+		var sprint_bonus := clampf((spd - 22.8) / 9.5, 0.0, 1.0)
+		len_scale = lerpf(0.45, 1.12, clampf(spd / 21.5, 0.0, 1.0)) + sprint_bonus * 0.30
+		rad_scale = lerpf(0.76, 1.04, spd_norm) + sprint_bonus * 0.14
+		boost_param = lerpf(0.14, 0.48, clampf(spd / 21.5, 0.0, 1.0)) + sprint_bonus * 0.36
+		spd_param = lerpf(0.42, 1.0, spd_norm) + sprint_bonus * 0.20
 
 	for entry in _nitro_flames:
 		var root: Node3D = entry["root"]
@@ -1305,7 +1303,7 @@ func _physics_process(delta: float) -> void:
 	_tick_powers(delta)
 
 	if is_player:
-		_read_keyboard()
+		_read_human_input(delta, false)
 	elif not is_human_remote:
 		_update_ai(delta)
 
@@ -1384,52 +1382,199 @@ func apply_network_snapshot(snap: Array, instant: bool = false) -> void:
 
 func _step_remote_kart(delta: float) -> void:
 	if is_player and input_enabled and is_alive and not is_falling:
-		var kb_x := Input.get_axis("move_left", "move_right")
-		turn_axis = -kb_x if absf(kb_x) > 0.05 else -steer_input.x
-		var joy_active := absf(kb_x) <= 0.05 and steer_input.length() > 0.15
-		var iso_joy := joy_active and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D
-		_remote_iso_steer = iso_joy
-		reverse_held = Input.is_action_pressed("move_down") or touch_reverse or (not iso_joy and not GameConfig.auto_accelerate and steer_input.y > 0.45)
-		if reverse_held:
-			throttle_input = -1.0
-		elif iso_joy:
-			throttle_input = clampf(steer_input.length(), 0.45, 1.0)
-		elif Input.is_action_pressed("move_up") or GameConfig.auto_accelerate or (joy_active and steer_input.y <= 0.45):
-			throttle_input = 1.0
-		else:
-			throttle_input = 0.0
-		punch_held = Input.is_action_pressed("punch") or touch_punch
-		if Input.is_action_just_pressed("use_power"):
-			power_use_requested.emit()
+		_read_human_input(delta, true)
 	if not is_alive or is_falling:
 		return
 	if _net_initialized:
+		var prev_net_yaw := rotation.y
 		var lerp_t := minf(delta * 20.0, 1.0)
 		global_position = global_position.lerp(_net_target_pos, lerp_t)
 		var yaw_diff := wrapf(_net_target_yaw - rotation.y, -PI, PI)
 		_steer_visual = lerpf(_steer_visual, clampf(yaw_diff * 4.0, -1.0, 1.0), minf(delta * 14.0, 1.0))
 		rotation.y = lerp_angle(rotation.y, _net_target_yaw, lerp_t)
+		if delta > 0.0001 and global_position.y > -0.8:
+			var yaw_rate := absf(wrapf(rotation.y - prev_net_yaw, -PI, PI)) / delta
+			var decel := (_net_prev_speed - speed) / delta
+			var is_brake := (reverse_held and speed > 4.2) or (decel > 50.0 and _net_prev_speed > 6.5)
+			var is_drift := absf(speed) > 10.5 and (yaw_rate > 1.85 or tyre_jam_timer > 0.0)
+			if is_brake or is_drift:
+				var inten: float = clampf((_net_prev_speed - 3.0) / 14.0, 0.48, 1.0) if is_brake else clampf((yaw_rate - 1.45) / 2.2, 0.42, 1.0)
+				if not has_power(GameConfig.PowerType.PIT_HOVER):
+					_try_emit_skid_wheels(delta, -transform.basis.z, Vector3.UP, is_brake, inten)
+			else:
+				_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
+		_net_prev_speed = speed
+		_net_prev_yaw = rotation.y
 	_apply_glove_visual_pose()
 	_update_wheels_and_visuals(delta)
 
 
-func _read_keyboard() -> void:
+func _read_human_input(delta: float, remote_power_signal: bool) -> void:
+	_up_kick_timer = maxf(0.0, _up_kick_timer - delta)
 	var kb_x := Input.get_axis("move_left", "move_right")
 	turn_axis = -kb_x if absf(kb_x) > 0.05 else -steer_input.x
 	var joy_active := absf(kb_x) <= 0.05 and steer_input.length() > 0.15
 	var iso_joy := joy_active and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D
+	_remote_iso_steer = iso_joy
 	reverse_held = Input.is_action_pressed("move_down") or touch_reverse or (not iso_joy and not GameConfig.auto_accelerate and steer_input.y > 0.45)
 	if reverse_held:
+		_up_kick_timer = 0.0
 		throttle_input = -1.0
-	elif iso_joy:
-		throttle_input = clampf(steer_input.length(), 0.45, 1.0)
-	elif Input.is_action_pressed("move_up") or GameConfig.auto_accelerate or (joy_active and steer_input.y <= 0.45):
-		throttle_input = 1.0
 	else:
-		throttle_input = 0.0
+		var up_held := Input.is_action_pressed("move_up") or (not iso_joy and joy_active and steer_input.y < -0.78)
+		if Input.is_action_just_pressed("move_up") and GameConfig.auto_accelerate:
+			_up_kick_timer = 0.55
+		var sprinting := up_held or (GameConfig.auto_accelerate and _up_kick_timer > 0.0)
+		if sprinting:
+			throttle_input = 1.45
+		elif iso_joy:
+			throttle_input = clampf(steer_input.length(), 0.45, 1.0)
+		elif GameConfig.auto_accelerate or (joy_active and steer_input.y <= 0.45):
+			throttle_input = 1.0
+		else:
+			throttle_input = 0.0
 	punch_held = Input.is_action_pressed("punch") or touch_punch
 	if Input.is_action_just_pressed("use_power"):
-		use_power_3d()
+		if remote_power_signal:
+			power_use_requested.emit()
+		else:
+			use_power_3d()
+
+
+func _read_keyboard() -> void:
+	_read_human_input(0.016, false)
+
+
+func _build_leader_crown() -> Node3D:
+	var root := Node3D.new()
+	var gold_mat := StandardMaterial3D.new()
+	gold_mat.albedo_color = Color("#f59e0b")
+	gold_mat.metallic = 0.86
+	gold_mat.roughness = 0.18
+	gold_mat.emission_enabled = true
+	gold_mat.emission = Color("#b45309")
+	gold_mat.emission_energy_multiplier = 1.45
+
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color("#0f172a")
+	trim_mat.metallic = 0.50
+	trim_mat.roughness = 0.32
+
+	var trim := MeshInstance3D.new()
+	var trm := CylinderMesh.new()
+	trm.top_radius = 0.96
+	trm.bottom_radius = 0.78
+	trm.height = 0.18
+	trm.radial_segments = 18
+	trim.mesh = trm
+	trim.position = Vector3(0.0, -0.27, 0.0)
+	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	trim.material_override = trim_mat
+	root.add_child(trim)
+
+	var cushion := MeshInstance3D.new()
+	var csh := SphereMesh.new()
+	csh.radius = 0.56
+	csh.height = 0.58
+	cushion.mesh = csh
+	cushion.position = Vector3(0.0, 0.06, 0.0)
+	cushion.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cushion.material_override = trim_mat
+	root.add_child(cushion)
+
+	var base := MeshInstance3D.new()
+	var bm := CylinderMesh.new()
+	bm.top_radius = 0.88
+	bm.bottom_radius = 0.70
+	bm.height = 0.34
+	bm.radial_segments = 18
+	base.mesh = bm
+	base.position = Vector3(0.0, -0.04, 0.0)
+	base.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	base.material_override = gold_mat
+	root.add_child(base)
+
+	var tip_mat := StandardMaterial3D.new()
+	tip_mat.albedo_color = Color("#facc15")
+	tip_mat.emission_enabled = true
+	tip_mat.emission = Color("#f59e0b")
+	tip_mat.emission_energy_multiplier = 2.0
+
+	var gem_mat := StandardMaterial3D.new()
+	gem_mat.albedo_color = Color("#06b6d4")
+	gem_mat.emission_enabled = true
+	gem_mat.emission = Color("#22d3ee")
+	gem_mat.emission_energy_multiplier = 2.4
+
+	for i in 5:
+		var ang := float(i) * TAU / 5.0
+		var prong := MeshInstance3D.new()
+		var pm := CylinderMesh.new()
+		pm.top_radius = 0.04
+		pm.bottom_radius = 0.22
+		pm.height = 0.58
+		pm.radial_segments = 8
+		prong.mesh = pm
+		prong.position = Vector3(sin(ang) * 0.70, 0.34, cos(ang) * 0.70)
+		prong.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		prong.material_override = gold_mat
+		root.add_child(prong)
+
+		var tip := MeshInstance3D.new()
+		var tm := SphereMesh.new()
+		tm.radius = 0.115
+		tm.height = 0.23
+		tm.radial_segments = 8
+		tm.rings = 4
+		tip.mesh = tm
+		tip.position = Vector3(sin(ang) * 0.70, 0.65, cos(ang) * 0.70)
+		tip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		tip.material_override = tip_mat
+		root.add_child(tip)
+
+	for s in [-1.0, 1.0]:
+		var gem := MeshInstance3D.new()
+		var gm := SphereMesh.new()
+		gm.radius = 0.14
+		gm.height = 0.28
+		gm.radial_segments = 8
+		gm.rings = 4
+		gem.mesh = gm
+		gem.position = Vector3(0.0, 0.02, float(s) * 0.82)
+		gem.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		gem.material_override = gem_mat
+		root.add_child(gem)
+
+	_leader_crown_halo = MeshInstance3D.new()
+	var hm := TorusMesh.new()
+	hm.inner_radius = 1.08
+	hm.outer_radius = 1.16
+	hm.rings = 24
+	hm.ring_segments = 6
+	_leader_crown_halo.mesh = hm
+	_leader_crown_halo.position = Vector3(0.0, 0.22, 0.0)
+	_leader_crown_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.albedo_color = Color("#f59e0b")
+	_leader_crown_halo.material_override = hmat
+	root.add_child(_leader_crown_halo)
+
+	var top_ring := MeshInstance3D.new()
+	var am := TorusMesh.new()
+	am.inner_radius = 0.42
+	am.outer_radius = 0.50
+	am.rings = 18
+	am.ring_segments = 6
+	top_ring.mesh = am
+	top_ring.position = Vector3(0.0, 0.96, 0.0)
+	top_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var amat := StandardMaterial3D.new()
+	amat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	amat.albedo_color = Color("#22d3ee")
+	top_ring.material_override = amat
+	root.add_child(top_ring)
+	return root
 
 
 func _build_hp_bar() -> void:
@@ -1490,9 +1635,14 @@ func _update_movement(delta: float) -> void:
 	var boost_mult := (1.35 + boost_speed_bonus) if boost_timer > 0.0 else 1.0
 
 	var is_human := is_player or is_human_remote
-	var max_spd := (20.6 if is_human else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult
+	var speed_cap := MAX_KMH_SPEED * jam_mult
+	var cruise_spd := minf((20.6 if is_human else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult, speed_cap)
+	var sprint_active := is_human and throttle_input > 1.25
+	var max_spd: float = speed_cap if sprint_active else cruise_spd
 	var max_rev := -10.5 * jam_mult
 	var turn_spd := (3.6 if tyre_jam_timer <= 0.0 else 1.6) * (1.0 + turn_upg * 0.075)
+	var prev_speed := speed
+	var prev_yaw := rotation.y
 
 	if is_human:
 		var iso_joy := _remote_iso_steer if is_human_remote else (absf(Input.get_axis("move_left", "move_right")) <= 0.05 and steer_input.length() > 0.15 and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D)
@@ -1525,8 +1675,11 @@ func _update_movement(delta: float) -> void:
 	forward = forward.normalized()
 
 	if throttle_input > 0.1:
-		var accel := 58.0 if speed < 0.0 else 46.0
-		speed = move_toward(speed, max_spd, accel * delta)
+		if speed > max_spd:
+			speed = move_toward(speed, max_spd, 14.0 * delta)
+		else:
+			var accel := 58.0 if speed < 0.0 else (52.0 if sprint_active else 46.0)
+			speed = move_toward(speed, max_spd, accel * delta)
 	elif throttle_input < -0.1:
 		var decel := 58.0 if speed > 0.0 else 40.0
 		speed = move_toward(speed, max_rev, decel * delta)
@@ -1544,6 +1697,7 @@ func _update_movement(delta: float) -> void:
 	velocity.z = horiz.z
 	velocity.y -= GRAVITY * delta
 	move_and_slide()
+	_check_and_emit_skid(delta, forward, prev_speed, prev_yaw, (reverse_held or throttle_input < -0.1))
 
 	# Check kart-to-kart collisions (Bulldozer rams rivals!)
 	for i in get_slide_collision_count():
@@ -1562,6 +1716,52 @@ func _update_movement(delta: float) -> void:
 					victim.apply_hit_3d(self, push * 82.0 + Vector3(0.0, 13.0, 0.0), 22.0, true)
 				else:
 					victim.knockback_vel += push * 14.0
+
+
+func _check_and_emit_skid(delta: float, forward: Vector3, prev_speed: float, prev_yaw: float, braking_input: bool) -> void:
+	if delta <= 0.0001 or not is_on_floor() or has_power(GameConfig.PowerType.PIT_HOVER):
+		_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
+		return
+	var hvel := Vector3(velocity.x, 0.0, velocity.z)
+	var hspd := hvel.length()
+	var yaw_rate := absf(wrapf(rotation.y - prev_yaw, -PI, PI)) / delta
+	var lateral_slip: float = absf(hvel.normalized().cross(forward).y) if hspd > 2.5 else 0.0
+	var is_brake := braking_input and prev_speed > 4.2
+	var is_drift := hspd > 8.5 and (yaw_rate > 2.05 or lateral_slip > 0.16 or (absf(_steer_visual) > 0.62 and hspd > 10.5) or (tyre_jam_timer > 0.0 and hspd > 4.0))
+	if not is_brake and not is_drift:
+		_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
+		return
+	var inten: float = clampf((prev_speed - 3.0) / 14.0, 0.52, 1.0) if is_brake else clampf(maxf((yaw_rate - 1.5) / 2.2, lateral_slip * 3.0), 0.40, 1.0)
+	_try_emit_skid_wheels(delta, forward, get_floor_normal(), is_brake, inten)
+
+
+func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, is_brake: bool, intensity: float) -> void:
+	_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
+	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < 0.145:
+		return
+	_skid_emit_timer = 0.018
+	_last_skid_pos = global_position
+	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
+	var rl_raw := to_global(Vector3(-_hull_width * 0.54, 0.35, 1.52))
+	var rr_raw := to_global(Vector3(_hull_width * 0.54, 0.35, 1.52))
+	var rl_pos := Vector3(rl_raw.x, global_position.y + 0.12, rl_raw.z)
+	var rr_pos := Vector3(rr_raw.x, global_position.y + 0.12, rr_raw.z)
+	var space := get_world_3d().direct_space_state
+	if space != null:
+		var q_l := PhysicsRayQueryParameters3D.create(rl_raw + Vector3(0.0, 0.85, 0.0), rl_raw - Vector3(0.0, 1.35, 0.0), 1)
+		var hit_l := space.intersect_ray(q_l)
+		if not hit_l.is_empty():
+			var hp_l: Vector3 = hit_l["position"] as Vector3
+			if absf(hp_l.y - global_position.y) < 1.35:
+				rl_pos = hp_l
+				norm = (hit_l["normal"] as Vector3).normalized()
+		var q_r := PhysicsRayQueryParameters3D.create(rr_raw + Vector3(0.0, 0.85, 0.0), rr_raw - Vector3(0.0, 1.35, 0.0), 1)
+		var hit_r := space.intersect_ray(q_r)
+		if not hit_r.is_empty():
+			var hp_r: Vector3 = hit_r["position"] as Vector3
+			if absf(hp_r.y - global_position.y) < 1.35:
+				rr_pos = hp_r
+	skid_mark_3d.emit(rl_pos, rr_pos, forward, norm, intensity, is_brake)
 
 
 func _step_glove(delta: float) -> void:
@@ -1753,7 +1953,13 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		_streak_aura.rotation.y += delta * 4.0
 	if is_instance_valid(_leader_crown):
 		_leader_crown.visible = is_leader
-		_leader_crown.rotation.y += delta * 2.0
+		if is_leader:
+			_leader_crown.rotation.y += delta * 2.2
+			_leader_crown.position.y = 5.05 + sin(_time * 3.8) * 0.14
+			if is_instance_valid(_leader_crown_halo):
+				var hpulse := 1.0 + 0.11 * sin(_time * 5.2)
+				_leader_crown_halo.scale = Vector3(hpulse, 1.0, hpulse)
+				_leader_crown_halo.rotation.y -= delta * 2.6
 
 
 func collect_power_3d(p_type: int) -> void:

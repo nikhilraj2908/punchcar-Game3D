@@ -273,7 +273,7 @@ func _ready() -> void:
 
 func _is_automated_test() -> bool:
 	for arg in OS.get_cmdline_args():
-		if "tests/" in arg or "SmokeTest" in arg or "VisualTest" in arg:
+		if "tests/" in arg or "SmokeTest" in arg or "VisualTest" in arg or "repro_" in arg or "scratch" in arg or arg == "--script":
 			return true
 	return false
 
@@ -619,6 +619,7 @@ func save_progress() -> void:
 	cfg.set_value("shop", "purchased_paints", purchased_paints)
 	cfg.set_value("shop", "purchased_gloves", purchased_gloves)
 
+	cfg.set_value("settings", "settings_version", 1)
 	cfg.set_value("settings", "mode_index", mode_index)
 	cfg.set_value("settings", "arena_index", arena_index)
 	cfg.set_value("settings", "bot_count", bot_count)
@@ -679,7 +680,11 @@ func load_progress() -> void:
 	arena_index = int(cfg.get_value("settings", "arena_index", arena_index))
 	bot_count = int(cfg.get_value("settings", "bot_count", bot_count))
 	camera_style = int(cfg.get_value("settings", "camera_style", camera_style))
-	auto_accelerate = bool(cfg.get_value("settings", "auto_accelerate", auto_accelerate))
+	var settings_ver := int(cfg.get_value("settings", "settings_version", 0))
+	if settings_ver < 1:
+		auto_accelerate = true
+	else:
+		auto_accelerate = bool(cfg.get_value("settings", "auto_accelerate", auto_accelerate))
 	muted = bool(cfg.get_value("settings", "muted", muted))
 	_sanitize_loadout_and_upgrades()
 

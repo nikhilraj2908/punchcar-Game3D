@@ -488,6 +488,10 @@ func _is_spot_hazard_free(arena: Arena3D, pos: Vector3, surv_radius: float) -> b
 			if Vector2(pos.x - sx * 38.0, pos.z - sz * 34.0).length() < 20.5:
 				return false
 
+	# Clear of Sky Deck twin-level crossings at (+-143, z in -60..60).
+	if GameConfig.arena_index == 4 and absf(absf(pos.x) - 143.0) < 22.0 and absf(pos.z) < 68.0:
+		return false
+
 	# Clear of tire stacks, active crates & mystery boxes.
 	for tc in [Vector2(-140, -86), Vector2(140, -86), Vector2(-140, 86), Vector2(140, 86), Vector2(-52, -92), Vector2(52, 92)]:
 		if Vector2(pos.x, pos.z).distance_to(tc) < 13.0:

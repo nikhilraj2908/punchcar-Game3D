@@ -10,6 +10,10 @@ const DUST_TEX_PATH := "res://assets/victory/particles/dust_puff.png"
 
 var _stage_anchor := Node3D.new()
 var _crown := Node3D.new()
+var _crown_halo: MeshInstance3D
+var _crown_halo2: MeshInstance3D
+var _crown_beam: MeshInstance3D
+var _crown_light: OmniLight3D
 var _floor_glow: MeshInstance3D
 var _floor_mat: ShaderMaterial
 var _rim_light: OmniLight3D
@@ -35,13 +39,20 @@ func _ready() -> void:
 
 func setup_for_stage(stage_pos: Vector3, stage_yaw: float, arena_idx: int, crown_height: float = 3.35) -> void:
 	_time = 0.0
-	_crown_base_y = crown_height
+	_crown_base_y = crown_height + 0.42
 	global_position = Vector3.ZERO
 	_stage_anchor.global_position = stage_pos
 	_stage_anchor.rotation.y = stage_yaw
 	_crown.position = Vector3(0.0, _crown_base_y, 0.0)
 	_crown.rotation = Vector3.ZERO
 	_configure_for_arena(arena_idx)
+	if is_instance_valid(_crown_light):
+		_crown_light.light_energy = 2.4 if arena_idx == 4 else 1.8
+		_crown_light.omni_range = 5.5
+	if is_instance_valid(_crown_beam):
+		var bmat := _crown_beam.material_override as StandardMaterial3D
+		if bmat != null:
+			bmat.albedo_color = Color(0.98, 0.75, 0.08, 0.92) if arena_idx == 4 else Color(1.0, 0.88, 0.25, 0.85)
 	visible = true
 	if is_instance_valid(_confetti_gpu):
 		_confetti_gpu.restart()
@@ -76,6 +87,19 @@ func step_effects(delta: float, active_idle: bool) -> void:
 	if is_instance_valid(_crown):
 		_crown.rotation.y += delta * 1.15
 		_crown.position.y = _crown_base_y + sin(_time * 2.4) * 0.18
+		var halo_pulse := 1.0 + 0.08 * sin(_time * 4.2)
+		if is_instance_valid(_crown_halo):
+			_crown_halo.rotation.z = sin(_time * 1.4) * 0.06
+			_crown_halo.scale = Vector3(halo_pulse, 1.0, halo_pulse)
+		if is_instance_valid(_crown_halo2):
+			_crown_halo2.rotation.y -= delta * 2.1
+			_crown_halo2.rotation.x = 0.12 + sin(_time * 2.3) * 0.08
+		if is_instance_valid(_crown_beam):
+			_crown_beam.position.y = 1.15 + 0.06 * sin(_time * 4.5)
+			_crown_beam.scale = Vector3(halo_pulse, 1.0, halo_pulse)
+		if is_instance_valid(_crown_light):
+			var base_e: float = 2.4 if _is_daylight else 1.8
+			_crown_light.light_energy = base_e * (0.9 + 0.18 * sin(_time * 4.6))
 	for i in range(_punch_rings.size() - 1, -1, -1):
 		var item: Dictionary = _punch_rings[i]
 		var node: MeshInstance3D = item["node"]
@@ -106,6 +130,115 @@ func cleanup_effects() -> void:
 	visible = false
 
 
+func _decorate_crown_highlight() -> void:
+	if not is_instance_valid(_crown):
+		return
+	_crown.scale = Vector3.ONE * 1.18
+	for child in _crown.get_children():
+		if child is MeshInstance3D:
+			var mi := child as MeshInstance3D
+			var mat := mi.material_override as StandardMaterial3D
+			if mat != null and mat.emission_enabled and mat.emission.r > 0.6:
+				mat.albedo_color = Color("#f59e0b")
+				mat.metallic = 0.86
+				mat.roughness = 0.20
+				mat.emission = Color("#b45309")
+				mat.emission_energy_multiplier = 1.05
+		mi_cast_off(child)
+
+	# Dark high-contrast rim collar & royal cushion so gold prongs read crisply even in Sky Deck daylight
+	var trim := MeshInstance3D.new()
+	var tm_trim := CylinderMesh.new()
+	tm_trim.top_radius = 1.06
+	tm_trim.bottom_radius = 0.90
+	tm_trim.height = 0.18
+	tm_trim.radial_segments = 20
+	trim.mesh = tm_trim
+	trim.position = Vector3(0.0, -0.27, 0.0)
+	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var trim_mat := StandardMaterial3D.new()
+	trim_mat.albedo_color = Color("#0f172a")
+	trim_mat.metallic = 0.55
+	trim_mat.roughness = 0.30
+	trim.material_override = trim_mat
+	_crown.add_child(trim)
+
+	var cushion := MeshInstance3D.new()
+	var cm_cush := SphereMesh.new()
+	cm_cush.radius = 0.68
+	cm_cush.height = 0.72
+	cm_cush.radial_segments = 16
+	cm_cush.rings = 8
+	cushion.mesh = cm_cush
+	cushion.position = Vector3(0.0, 0.06, 0.0)
+	cushion.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var cush_mat := StandardMaterial3D.new()
+	cush_mat.albedo_color = Color("#1e1b4b")
+	cush_mat.roughness = 0.55
+	cushion.material_override = cush_mat
+	_crown.add_child(cushion)
+
+	_crown_halo = MeshInstance3D.new()
+	var th := TorusMesh.new()
+	th.inner_radius = 1.24
+	th.outer_radius = 1.32
+	th.rings = 28
+	th.ring_segments = 8
+	_crown_halo.mesh = th
+	_crown_halo.position = Vector3(0.0, -0.32, 0.0)
+	_crown_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hmat := StandardMaterial3D.new()
+	hmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat.albedo_color = Color("#f59e0b")
+	_crown_halo.material_override = hmat
+	_crown.add_child(_crown_halo)
+
+	_crown_halo2 = MeshInstance3D.new()
+	var th2 := TorusMesh.new()
+	th2.inner_radius = 0.72
+	th2.outer_radius = 0.80
+	th2.rings = 28
+	th2.ring_segments = 8
+	_crown_halo2.mesh = th2
+	_crown_halo2.position = Vector3(0.0, 0.94, 0.0)
+	_crown_halo2.rotation.x = 0.12
+	_crown_halo2.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var hmat2 := StandardMaterial3D.new()
+	hmat2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	hmat2.albedo_color = Color("#06b6d4")
+	_crown_halo2.material_override = hmat2
+	_crown.add_child(_crown_halo2)
+
+	# Sleek floating overhead highlight halo ring above prongs (no murky haze cone)
+	_crown_beam = MeshInstance3D.new()
+	var bm := TorusMesh.new()
+	bm.inner_radius = 0.40
+	bm.outer_radius = 0.49
+	bm.rings = 24
+	bm.ring_segments = 8
+	_crown_beam.mesh = bm
+	_crown_beam.position = Vector3(0.0, 1.15, 0.0)
+	_crown_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bmat := StandardMaterial3D.new()
+	bmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	bmat.albedo_color = Color("#f59e0b")
+	_crown_beam.material_override = bmat
+	_crown.add_child(_crown_beam)
+
+	_crown_light = OmniLight3D.new()
+	_crown_light.position = Vector3(0.0, 0.40, 0.0)
+	_crown_light.light_color = Color("#f59e0b")
+	_crown_light.light_energy = 2.0
+	_crown_light.omni_range = 5.5
+	_crown_light.shadow_enabled = false
+	_crown.add_child(_crown_light)
+
+
+func mi_cast_off(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func _build_effects() -> void:
 	_stage_anchor.name = "StageAnchor"
 	add_child(_stage_anchor)
@@ -125,6 +258,7 @@ func _build_effects() -> void:
 
 	# 2. Floating stylized 3D golden crown
 	_build_3d_crown()
+	_decorate_crown_highlight()
 	_stage_anchor.add_child(_crown)
 
 	# 3. Soft golden rim light & key fill (shadows OFF for mobile perf)

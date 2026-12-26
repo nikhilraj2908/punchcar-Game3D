@@ -26,7 +26,7 @@ var _rev_center := Vector2(280.0, 625.0)
 var _punch_center := Vector2(1135.0, 560.0)
 var _power_center := Vector2(965.0, 600.0)
 
-var _controls_layer: Control
+var _controls_layer: TouchOverlay
 var _radar: RadarView
 var _timer_lbl: Label
 var _stats_lbl: Label
@@ -58,6 +58,7 @@ var _test_power_cursor := -1
 var _vis_gen := 0
 var _is_spectating := false
 var _is_respawning := false
+var _respawn_eta := 0.0
 var _spectate_target: Kart3D = null
 var _spectator_bar: Panel
 var _spec_title_lbl: Label
@@ -65,6 +66,14 @@ var _spec_target_lbl: Label
 var _spec_prev_btn: Button
 var _spec_next_btn: Button
 var _spec_exit_btn: Button
+var _ko_banner: Panel
+var _ko_banner_fx: SmashBannerFX
+var _ko_banner_top: Label
+var _ko_banner_main: Label
+var _ko_banner_sub: Label
+var _ko_banner_bar: ColorRect
+var _ko_banner_ttl := 0.0
+var _ko_banner_tween: Tween = null
 
 
 func _ready() -> void:
@@ -83,10 +92,12 @@ func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
 	_joy_knob = _joy_center
 	_is_spectating = false
 	_is_respawning = false
+	_respawn_eta = 0.0
 	_spectate_target = null
 	if is_instance_valid(_spectator_bar):
 		_spectator_bar.visible = false
 	if is_instance_valid(_controls_layer):
+		_controls_layer.reset_touches()
 		_controls_layer.visible = true
 		_controls_layer.modulate.a = 1.0
 	if is_instance_valid(_radar):
@@ -147,6 +158,15 @@ func _process(delta: float) -> void:
 			_callout_lbl.scale = _callout_lbl.scale.lerp(Vector2.ONE, minf(delta * 14.0, 1.0))
 			if _callout_ttl <= 0.0:
 				_callout_lbl.visible = false
+	if _ko_banner_ttl > 0.0:
+		_ko_banner_ttl -= delta
+		if is_instance_valid(_ko_banner_fx):
+			_ko_banner_fx.anim_time += delta
+			_ko_banner_fx.queue_redraw()
+		if is_instance_valid(_ko_banner) and _ko_banner_ttl < 0.35 and (_ko_banner_tween == null or not _ko_banner_tween.is_running()):
+			_ko_banner.modulate.a = clampf(_ko_banner_ttl / 0.35, 0.0, 1.0)
+		if _ko_banner_ttl <= 0.0 and is_instance_valid(_ko_banner):
+			_ko_banner.visible = false
 
 	if is_instance_valid(_radar):
 		_radar.queue_redraw()
@@ -233,9 +253,10 @@ func _process(delta: float) -> void:
 	elif _is_respawning:
 		_power_bar.visible = false
 		_debuff_lbl.visible = false
-		_speed_lbl.text = "OUT"
+		var eta_sec := ceili(maxf(0.0, _respawn_eta))
+		_speed_lbl.text = "IN %ds" % eta_sec if _respawn_eta > 0.05 else "OUT"
 		_health_bar.value = 0.0
-		_health_lbl.text = "RESPAWNING..."
+		_health_lbl.text = "RESPAWNING IN %ds..." % eta_sec if _respawn_eta > 0.05 else "RESPAWNING..."
 		_bridge_lbl.text = "RETURNING TO GATE"
 		_bridge_lbl.add_theme_color_override("font_color", Color("#fb923c"))
 
@@ -285,7 +306,11 @@ func show_countdown(txt: String) -> void:
 func set_gameplay_visible(vis: bool, fade_dur: float = 0.35) -> void:
 	_vis_gen += 1
 	var my_gen := _vis_gen
-	if not vis:
+	if vis:
+		if is_instance_valid(_ko_banner):
+			_ko_banner.visible = false
+		_ko_banner_ttl = 0.0
+	else:
 		_is_spectating = false
 		_is_respawning = false
 		_spectate_target = null
@@ -301,9 +326,12 @@ func set_gameplay_visible(vis: bool, fade_dur: float = 0.35) -> void:
 			_player_marker.visible = false
 		if is_instance_valid(_callout_lbl):
 			_callout_lbl.visible = false
+		if is_instance_valid(_ko_banner):
+			_ko_banner.visible = false
+		_ko_banner_ttl = 0.0
 		_callout_ttl = 0.0
 	for child in get_children():
-		if child == _results_panel or child == _spectator_bar:
+		if child == _results_panel or child == _spectator_bar or child == _ko_banner:
 			continue
 		if child is CanvasItem:
 			var ci := child as CanvasItem
@@ -329,18 +357,20 @@ func set_gameplay_visible(vis: bool, fade_dur: float = 0.35) -> void:
 					ci.modulate.a = 0.0
 
 
-func set_spectator_state(spectating: bool, respawning: bool, target: Kart3D, rank: int, alive_cnt: int, total_cnt: int) -> void:
+func set_spectator_state(spectating: bool, respawning: bool, target: Kart3D, rank: int, alive_cnt: int, total_cnt: int, respawn_eta: float = 0.0) -> void:
 	_is_spectating = spectating
 	_is_respawning = respawning and not spectating
+	_respawn_eta = respawn_eta if _is_respawning else 0.0
 	_spectate_target = target
 	if is_instance_valid(_radar):
-		_radar.spectate_target = target if (spectating or respawning) else null
+		_radar.spectate_target = target if spectating else null
 	if spectating:
 		steer_vector = Vector2.ZERO
 		reverse_held = false
 		punch_held = false
 		_joy_touch_id = -1
 		if is_instance_valid(_controls_layer):
+			_controls_layer.reset_touches()
 			_controls_layer.visible = false
 		if is_instance_valid(_spectator_bar):
 			_spectator_bar.visible = true
@@ -362,6 +392,7 @@ func set_spectator_state(spectating: bool, respawning: bool, target: Kart3D, ran
 		if is_instance_valid(_spectator_bar):
 			_spectator_bar.visible = false
 		if is_instance_valid(_controls_layer):
+			_controls_layer.reset_touches()
 			_controls_layer.visible = true
 			_controls_layer.modulate.a = 0.35
 	else:
@@ -381,6 +412,116 @@ func show_callout(txt: String, col: Color = Color("#facc15"), dur: float = 1.6, 
 	_callout_lbl.scale = Vector2(1.32, 1.32)
 	_callout_lbl.visible = true
 	_callout_ttl = dur
+
+
+func show_smash_kill_banner(victim_name: String, streak_count: int, total_kills: int) -> void:
+	if not is_instance_valid(_ko_banner):
+		return
+	if is_instance_valid(_callout_lbl):
+		_callout_lbl.visible = false
+		_callout_ttl = 0.0
+	if _ko_banner_tween != null and _ko_banner_tween.is_running():
+		_ko_banner_tween.kill()
+
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.045, 0.125, 0.24, 0.94)
+	st.border_color = Color("#facc15")
+	st.set_border_width_all(3)
+	st.set_corner_radius_all(14)
+	st.shadow_color = Color(1.0, 0.78, 0.15, 0.45)
+	st.shadow_size = 16
+	_ko_banner.add_theme_stylebox_override("panel", st)
+	_ko_banner_bar.color = Color("#22d3ee")
+
+	var top_txt := "SMASH KO!  +1 KILL"
+	if streak_count >= 4:
+		top_txt = "UNSTOPPABLE!  %dX SMASH STREAK!" % streak_count
+	elif streak_count == 3:
+		top_txt = "TRIPLE SMASH!  ON FIRE!  +1 KILL"
+	elif streak_count == 2:
+		top_txt = "DOUBLE SMASH!  +1 KILL"
+	_ko_banner_top.text = top_txt
+	_ko_banner_top.add_theme_color_override("font_color", Color("#facc15"))
+
+	var clean_v := victim_name.strip_edges().to_upper()
+	if clean_v.is_empty():
+		clean_v = "RIVAL"
+	_ko_banner_main.text = "YOU SMASHED %s!" % clean_v
+	_ko_banner_main.add_theme_color_override("font_color", Color("#ffffff"))
+
+	_ko_banner_sub.text = "KILLS: %d   •   AWESOME SMASH!" % total_kills
+	_ko_banner_sub.add_theme_color_override("font_color", Color("#67e8f9"))
+
+	_ko_banner_fx.happy_mode = true
+	_ko_banner_fx.anim_time = 0.0
+	_ko_banner_fx.queue_redraw()
+
+	_ko_banner.visible = true
+	_ko_banner.pivot_offset = _ko_banner.size * 0.5
+	_ko_banner.offset_top = -46
+	_ko_banner.offset_bottom = 48
+	_ko_banner.modulate.a = 0.0
+	_ko_banner.scale = Vector2(0.52, 0.52)
+	_ko_banner.rotation = -0.045
+	_ko_banner_ttl = 2.4
+
+	_ko_banner_tween = create_tween().set_parallel(true)
+	_ko_banner_tween.tween_property(_ko_banner, "modulate:a", 1.0, 0.14)
+	_ko_banner_tween.tween_property(_ko_banner, "scale", Vector2.ONE, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_ko_banner_tween.tween_property(_ko_banner, "rotation", 0.0, 0.36).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+
+func show_smashed_by_banner(killer_name: String, new_kills: int, lost_kill: bool, is_survival: bool) -> void:
+	if not is_instance_valid(_ko_banner):
+		return
+	if is_instance_valid(_callout_lbl):
+		_callout_lbl.visible = false
+		_callout_ttl = 0.0
+	if _ko_banner_tween != null and _ko_banner_tween.is_running():
+		_ko_banner_tween.kill()
+
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.06, 0.055, 0.085, 0.92)
+	st.border_color = Color("#6e3b46")
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(12)
+	st.shadow_color = Color(0.0, 0.0, 0.0, 0.55)
+	st.shadow_size = 10
+	_ko_banner.add_theme_stylebox_override("panel", st)
+	_ko_banner_bar.color = Color("#64748b")
+
+	var clean_k := killer_name.strip_edges().to_upper()
+	if clean_k.is_empty():
+		_ko_banner_top.text = "FALLEN OUT..."
+		_ko_banner_main.text = "YOU CRASHED OUT..."
+	else:
+		_ko_banner_top.text = "KNOCKED OUT..."
+		_ko_banner_main.text = "%s SMASHED YOU..." % clean_k
+	_ko_banner_top.add_theme_color_override("font_color", Color("#94a3b8"))
+	_ko_banner_main.add_theme_color_override("font_color", Color("#d8b4bc"))
+
+	var kill_txt := "KILLS: %d (-1)" % new_kills if lost_kill else "KILLS: %d" % new_kills
+	var state_txt := "SPECTATING OTHER CARS..." if is_survival else "RESPAWNING SHORTLY..."
+	_ko_banner_sub.text = "%s   •   %s" % [kill_txt, state_txt]
+	_ko_banner_sub.add_theme_color_override("font_color", Color("#94a3b8"))
+
+	_ko_banner_fx.happy_mode = false
+	_ko_banner_fx.anim_time = 0.0
+	_ko_banner_fx.queue_redraw()
+
+	_ko_banner.visible = true
+	_ko_banner.pivot_offset = _ko_banner.size * 0.5
+	_ko_banner.scale = Vector2.ONE
+	_ko_banner.rotation = 0.0
+	_ko_banner.offset_top = -62
+	_ko_banner.offset_bottom = 32
+	_ko_banner.modulate.a = 0.0
+	_ko_banner_ttl = 2.4
+
+	_ko_banner_tween = create_tween().set_parallel(true)
+	_ko_banner_tween.tween_property(_ko_banner, "modulate:a", 0.96, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_ko_banner_tween.tween_property(_ko_banner, "offset_top", -42.0, 0.42).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	_ko_banner_tween.tween_property(_ko_banner, "offset_bottom", 52.0, 0.42).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 
 func trigger_hit_feedback(is_outgoing: bool, is_mega: bool = false, is_blocked: bool = false) -> void:
@@ -621,6 +762,58 @@ func _build_ui() -> void:
 	_callout_lbl.visible = false
 	_callout_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_callout_lbl)
+
+	# Smash-Karts Kill / Smashed-By Banner
+	_ko_banner = Panel.new()
+	_ko_banner.name = "SmashKillBanner"
+	_ko_banner.anchor_left = 0.5
+	_ko_banner.anchor_right = 0.5
+	_ko_banner.anchor_top = 0.23
+	_ko_banner.anchor_bottom = 0.23
+	_ko_banner.offset_left = -280
+	_ko_banner.offset_right = 280
+	_ko_banner.offset_top = -46
+	_ko_banner.offset_bottom = 48
+	_ko_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ko_banner.visible = false
+	add_child(_ko_banner)
+
+	_ko_banner_fx = SmashBannerFX.new()
+	_ko_banner_fx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ko_banner_fx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ko_banner.add_child(_ko_banner_fx)
+
+	_ko_banner_bar = ColorRect.new()
+	_ko_banner_bar.color = Color("#22d3ee")
+	_ko_banner_bar.position = Vector2(18, 4)
+	_ko_banner_bar.size = Vector2(524, 3)
+	_ko_banner_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_ko_banner.add_child(_ko_banner_bar)
+
+	_ko_banner_top = Label.new()
+	_ko_banner_top.position = Vector2(16, 10)
+	_ko_banner_top.size = Vector2(528, 22)
+	_ko_banner_top.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_ko_banner_top)
+	_ko_banner_top.add_theme_font_size_override("font_size", 15)
+	_ko_banner.add_child(_ko_banner_top)
+
+	_ko_banner_main = Label.new()
+	_ko_banner_main.position = Vector2(14, 31)
+	_ko_banner_main.size = Vector2(532, 34)
+	_ko_banner_main.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_ko_banner_main.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	SKIN.label_style(_ko_banner_main)
+	_ko_banner_main.add_theme_font_size_override("font_size", 26)
+	_ko_banner.add_child(_ko_banner_main)
+
+	_ko_banner_sub = Label.new()
+	_ko_banner_sub.position = Vector2(16, 66)
+	_ko_banner_sub.size = Vector2(528, 20)
+	_ko_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	SKIN.label_style(_ko_banner_sub, false)
+	_ko_banner_sub.add_theme_font_size_override("font_size", 13)
+	_ko_banner.add_child(_ko_banner_sub)
 
 	# Bottom center speedometer
 	var sp_panel := Panel.new()
@@ -932,6 +1125,10 @@ class TouchOverlay extends Control:
 	var _punch_id := -1
 	var _rev_id := -1
 
+	func reset_touches() -> void:
+		_punch_id = -1
+		_rev_id = -1
+
 	func _input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch and not event.pressed:
 			_on_up(event.index)
@@ -1128,3 +1325,30 @@ class HitFeedbackOverlay extends Control:
 				draw_line(center + dir * r0, center + dir * r1, ray_col, 4.0 if hud._hit_is_mega else 2.5, true)
 		else:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(col.r, col.g, col.b, 0.18 * a))
+
+
+class SmashBannerFX extends Control:
+	var happy_mode := true
+	var anim_time := 0.0
+
+	func _draw() -> void:
+		var c := size * 0.5
+		if happy_mode:
+			for i in 12:
+				var ang := TAU * float(i) / 12.0 + anim_time * 0.9
+				var r0 := 28.0
+				var r1 := size.x * 0.48
+				var ray_col := Color(0.99, 0.85, 0.18, 0.10) if i % 2 == 0 else Color(0.14, 0.86, 0.98, 0.08)
+				draw_line(c + Vector2(cos(ang), sin(ang) * 0.28) * r0, c + Vector2(cos(ang), sin(ang) * 0.28) * r1, ray_col, 3.0, true)
+			var sparks := [Vector2(34, 24), Vector2(size.x - 34, 26), Vector2(56, size.y - 22), Vector2(size.x - 56, size.y - 22)]
+			for si in sparks.size():
+				var sp: Vector2 = sparks[si]
+				var pulse := 6.0 + sin(anim_time * 9.0 + float(si) * 1.4) * 2.5
+				var col := Color("#facc15") if si % 2 == 0 else Color("#22d3ee")
+				draw_line(sp - Vector2(pulse, 0), sp + Vector2(pulse, 0), col, 2.2, true)
+				draw_line(sp - Vector2(0, pulse), sp + Vector2(0, pulse), col, 2.2, true)
+		else:
+			for i in 9:
+				var x := 44.0 + float(i) * ((size.x - 88.0) / 8.0)
+				var y := fmod(anim_time * 38.0 + float(i) * 19.0, maxf(24.0, size.y - 16.0))
+				draw_line(Vector2(x, y), Vector2(x - 2.0, minf(size.y - 6.0, y + 12.0)), Color(0.55, 0.62, 0.72, 0.20), 1.5, true)

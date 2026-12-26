@@ -63,6 +63,12 @@ func _ready() -> void:
 	_build_stadium_and_clouds()
 	_build_floor_and_walls()
 	_build_diagonal_bridge()
+	if GameConfig.arena_index == 4:
+		for side in [-1,1]:
+			var crossing := preload("res://scripts/sky_crossing.gd").new()
+			crossing.name = "WestCrossing" if side < 0 else "EastCrossing"
+			crossing.position.x = side * 143
+			geometry_root.add_child(crossing)
 	_build_12_gates()
 	_build_l_barriers()
 	_build_tire_stacks()
@@ -216,10 +222,11 @@ func _build_environment() -> void:
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_exposure = 1.1
 	if theme["id"] == "skydeck":
-		smat.sky_curve = 0.22
 		smat.ground_bottom_color = Color("#86c9eb")
 		e.ambient_light_energy = 0.92
-		e.fog_density = 0.00042
+		e.fog_density = 0.00067
+		smat.sky_curve = 0.35
+		e.tonemap_exposure = 1.02
 		e.glow_enabled = false
 	env.environment = e
 	add_child(env)
@@ -357,7 +364,7 @@ func _add_wall(pos: Vector3, sz: Vector3, neon_col: Color) -> void:
 	b.size = sz
 	mesh.mesh = b
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#1e293b")
+	mat.albedo_color = Color("#6895b9") if GameConfig.arena_index == 4 else Color("#1e293b")
 	mat.metallic = 0.5
 	mat.roughness = 0.45
 	mesh.material_override = mat
@@ -406,6 +413,11 @@ func _build_diagonal_bridge() -> void:
 	deck_mat.metallic = 0.35
 	deck_mat.roughness = 0.5
 
+	if GameConfig.arena_index == 4:
+		deck_mat.albedo_color = Color("#e7f1ff")
+		deck_mat.albedo_texture = VISUALS.SURFACES[4]
+		deck_mat.metallic = .06
+		deck_mat.roughness = .78
 	# Flat center deck (76 long x 23 wide)
 	var deck_len := BRIDGE_DECK_HALF_L * 2.0
 	var deck_w := BRIDGE_HALF_W * 2.0
@@ -977,6 +989,12 @@ func _build_mystery_boxes() -> void:
 		Vector3(-135.0, 2.3, 45.0), Vector3(135.0, 2.3, -45.0),
 		Vector3(-48.0, 2.3, -72.0), Vector3(48.0, 2.3, 72.0),
 	]
+	if GameConfig.arena_index == 4:
+		# Split the four displaced boxes between upper and lower routes.
+		for k in 2:
+			var x := -143.0 if k == 0 else 143.0
+			spawns[4+k*2] = Vector3(x,2.3,0)
+			spawns[5+k*2] = Vector3(x,11.3,0)
 	# 2 Mystery Boxes on the diagonal bridge
 	for local_pt: Vector2 in [Vector2(-11.0, -8.0), Vector2(11.0, 8.0)]:
 		var rx: float = local_pt.x * cos(BRIDGE_ANGLE) + local_pt.y * sin(BRIDGE_ANGLE)

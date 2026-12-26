@@ -151,11 +151,25 @@ func play_pit_fall(gain: float = GAIN_ARENA) -> void:
 
 
 func play_ko(streak: int = 1, gain: float = GAIN_PLAYER) -> void:
+	var _unused := streak
 	if gain <= 0.005:
 		return
 	_play_tone(190.0, 42.0, 0.36, 0.36 * gain)
-	if streak >= 2:
-		_play_arpeggio([523.25, 659.25, 783.99], 0.06, 0.14, 0.24 * gain)
+
+
+func play_smash_happy(streak: int = 1, gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	if streak >= 3:
+		_play_arpeggio([587.33, 739.99, 880.0, 1174.66, 1479.98], 0.045, 0.16, 0.28 * gain)
+	else:
+		_play_arpeggio([523.25, 659.25, 783.99, 1046.5], 0.05, 0.15, 0.26 * gain)
+
+
+func play_ko_sad(gain: float = GAIN_PLAYER) -> void:
+	if gain <= 0.005:
+		return
+	_play_arpeggio([311.13, 277.18, 220.0], 0.11, 0.24, 0.22 * gain)
 
 
 func play_victory(gain: float = GAIN_PLAYER) -> void:
