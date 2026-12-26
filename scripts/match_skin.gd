@@ -109,7 +109,9 @@ static func arena_card(parent:Control, name:String, title:String, art:Texture2D,
 	# Keep the bright native frame and exact cropped scene art separate.
 	UI.image_rect(b,art,Rect2(4,4,r.size.x-8,r.size.y-27),true)
 	UI.rect(b,Rect2(4,r.size.y-25,r.size.x-8,21),Color("#0b1925"))
-	var cap := UI.label(b,title,Rect2(4,r.size.y-26,r.size.x-8,23),15,WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
-	cap.add_theme_font_size_override("font_size",15)
+	var fsz := 11 if (r.size.x < 118.0 and title.length() >= 14) else (12 if (r.size.x < 118.0 and title.length() >= 11) else (14 if r.size.x < 118.0 else 15))
+	var cap := UI.label(b,title,Rect2(2,r.size.y-26,r.size.x-4,23),fsz,WHITE,true,HORIZONTAL_ALIGNMENT_CENTER)
+	cap.add_theme_font_size_override("font_size",fsz)
+	cap.clip_text = true
 	b.tooltip_text = title
 	return b

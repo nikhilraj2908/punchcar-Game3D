@@ -1,0 +1,7 @@
+Skate Park add-on for Punch Car Royale
+1. Save your project and close Godot. Extract this archive at the folder containing project.godot.
+2. Open the project and let Godot finish importing park.glb and its textures.
+3. In Godot's FileSystem open res://addons/skate_entry/install.gd. With the script active use the Script editor's File > Run (Ctrl+Shift+X). This runs once. Do not attach it to a scene.
+4. Check Output for "Skate Park installed". If asked, reload the changed scripts from disk. Reopen the project. Choose Play > Skate Park.
+The installer adds hooks to scripts/game_config.gd, scripts/lobby_3d.gd, scripts/arena_3d.gd and scripts/match_3d.gd. Backups are under Project > Open User Data Folder > skate_backup_<timestamp>. To undo, close the editor and copy the four backups back into scripts/.
+The gate sequence runs during the initial 3.2 second countdown and replays. Respawns use the same open lanes with immediate control. Install the same version on each LAN device. See assets/skate/CREDITS.txt for the supplied model credit. Include the credit and links in distributed game credits and confirm rights before release.

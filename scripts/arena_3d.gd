@@ -57,9 +57,18 @@ var _survival_ring: MeshInstance3D
 @onready var crates_root: Node3D = $Crates
 
 
+var skate_entry = null
+
 func _ready() -> void:
 	_rng.randomize()
 	_build_environment()
+	if GameConfig.ARENAS[GameConfig.arena_index]["id"] == "skatepark":
+		skate_entry = preload("res://addons/skate_entry/park.gd").new()
+		add_child(skate_entry)
+		skate_entry.build(self)
+		_build_mystery_boxes()
+		_build_survival_ring()
+		return
 	_build_stadium_and_clouds()
 	_build_floor_and_walls()
 	_build_diagonal_bridge()
@@ -73,6 +82,10 @@ func _ready() -> void:
 	_build_l_barriers()
 	_build_tire_stacks()
 	_build_boost_pads()
+	if GameConfig.arena_index == 4:
+		for x in [-68,68]:
+			for z in [-81,81]:
+				_add_sky_jump(Vector3(x,0,z),0.0 if z>0 else PI)
 	_build_initial_pits()
 	_build_breakable_crates()
 	_build_mystery_boxes()
@@ -84,15 +97,26 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_cloud_group):
 		_cloud_group.rotation.y += delta * 0.012
 
-	# Animate gate shutters closing
+	# Animate gate shutters opening, holding open, and smoothly closing
 	for g in gate_shutters:
-		var open_amt: float = g["open"]
-		if open_amt > 0.0:
-			open_amt = maxf(0.0, open_amt - delta * 0.45)
-			g["open"] = open_amt
-			var shutter: MeshInstance3D = g["shutter"]
-			if is_instance_valid(shutter):
-				shutter.position.y = lerpf(2.8, 7.8, open_amt)
+		var delay_t: float = float(g.get("delay", 0.0))
+		if delay_t > 0.0:
+			g["delay"] = maxf(0.0, delay_t - delta)
+			continue
+		var hold_t: float = float(g.get("hold", 0.0))
+		var anim_v: float = float(g.get("anim", g.get("open", 0.0)))
+		var open_spd: float = float(g.get("open_spd", 3.6))
+		if hold_t > 0.0:
+			g["hold"] = maxf(0.0, hold_t - delta)
+			anim_v = minf(1.0, anim_v + delta * open_spd)
+		elif anim_v > 0.0:
+			anim_v = maxf(0.0, anim_v - delta * 1.1)
+		g["anim"] = anim_v
+		g["open"] = anim_v
+		var shutter: MeshInstance3D = g["shutter"]
+		if is_instance_valid(shutter):
+			shutter.position.y = lerpf(2.8, 6.65, anim_v)
+			shutter.scale.y = lerpf(1.0, 0.15, anim_v)
 
 	# Animate & respawn Mystery Boxes
 	for mi in mystery_boxes.size():
@@ -193,8 +217,11 @@ func set_survival_ring(radius: float, active: bool) -> void:
 		_survival_ring.scale = Vector3(s, 1.0, s)
 
 
-func open_gate(gate_idx: int) -> void:
+func open_gate(gate_idx: int, hold_secs: float = 1.6, fast: bool = false, delay_secs: float = 0.0) -> void:
 	if gate_idx >= 0 and gate_idx < gate_shutters.size():
+		gate_shutters[gate_idx]["delay"] = maxf(0.0, delay_secs)
+		gate_shutters[gate_idx]["hold"] = maxf(float(gate_shutters[gate_idx].get("hold", 0.0)), hold_secs)
+		gate_shutters[gate_idx]["open_spd"] = 7.5 if fast else 2.2
 		gate_shutters[gate_idx]["open"] = 1.0
 
 
@@ -211,22 +238,28 @@ func _build_environment() -> void:
 	smat.ground_horizon_color = theme["sky_hor"]
 	sky.sky_material = smat
 	e.sky = sky
+	var tid: String = String(theme["id"])
+	var is_light := (tid == "skydeck" or tid == "skatepark")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("#c9d9ef")
-	e.ambient_light_energy = 0.72
-	e.fog_enabled = true
+	e.ambient_light_color = Color("#b8dcff") if is_light else Color("#c9d9ef")
+	e.ambient_light_energy = 0.48 if is_light else 0.72
+	e.fog_enabled = not is_light
 	e.fog_light_color = theme["sky_hor"]
 	e.fog_density = 0.00065
-	e.glow_enabled = true
+	e.glow_enabled = not is_light
 	e.glow_intensity = 0.7
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
-	e.tonemap_exposure = 1.1
-	if theme["id"] == "skydeck":
-		smat.ground_bottom_color = Color("#86c9eb")
-		e.ambient_light_energy = 0.92
-		e.fog_density = 0.00067
-		smat.sky_curve = 0.35
-		e.tonemap_exposure = 1.02
+	e.tonemap_exposure = 0.92 if is_light else 1.1
+	e.adjustment_enabled = is_light
+	if is_light:
+		e.adjustment_contrast = 1.18
+		e.adjustment_saturation = 1.24
+		e.adjustment_brightness = 0.97
+	if tid == "skydeck":
+		var coastline := ShaderMaterial.new()
+		coastline.shader = preload("res://assets/gameplay/arena/sky_coast.gdshader")
+		coastline.set_shader_parameter("bay",preload("res://assets/gameplay/arena/sky_bay.png"))
+		sky.sky_material = coastline
 		e.glow_enabled = false
 	env.environment = e
 	add_child(env)
@@ -237,9 +270,9 @@ func _build_environment() -> void:
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
 	add_child(sun)
-	if theme["id"] == "skydeck":
+	if is_light:
 		sun.light_color = Color("#fff6e5")
-		sun.light_energy = 1.85
+		sun.light_energy = 1.38 if tid == "skydeck" else 1.34
 		return
 
 	var cyan_fill := OmniLight3D.new()
@@ -364,7 +397,7 @@ func _add_wall(pos: Vector3, sz: Vector3, neon_col: Color) -> void:
 	b.size = sz
 	mesh.mesh = b
 	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#6895b9") if GameConfig.arena_index == 4 else Color("#1e293b")
+	mat.albedo_color = Color("#3b6d96") if GameConfig.arena_index == 4 else Color("#1e293b")
 	mat.metallic = 0.5
 	mat.roughness = 0.45
 	mesh.material_override = mat
@@ -414,7 +447,7 @@ func _build_diagonal_bridge() -> void:
 	deck_mat.roughness = 0.5
 
 	if GameConfig.arena_index == 4:
-		deck_mat.albedo_color = Color("#e7f1ff")
+		deck_mat.albedo_color = Color("#9bb8d4")
 		deck_mat.albedo_texture = VISUALS.SURFACES[4]
 		deck_mat.metallic = .06
 		deck_mat.roughness = .78
@@ -533,25 +566,29 @@ func _build_12_gates() -> void:
 		g_node.add_child(pad)
 		for x in [-3.8,3.8]:
 			VISUALS.box(g_node,"SpawnPadLight",Vector3(x,0.19,0),Vector3(0.38,0.09,6),pad_mat)
-		VISUALS.box(g_node,"GateHeader",Vector3(0,7.1,6),Vector3(10.3,1.8,1.5),pillar_mat)
-		VISUALS.box(g_node,"HeaderNeon",Vector3(0,7.95,5.15),Vector3(9.6,0.28,0.2),pad_mat)
+		# Enclosed gate launch bay connecting to perimeter wall + front doorway & shutter at z = -2.8
+		for sx in [-4.55, 4.55]:
+			VISUALS.box(g_node,"GateBayWall",Vector3(sx,3.8,2.5),Vector3(0.65,7.6,10.6),pillar_mat)
+		VISUALS.box(g_node,"GateBayRoof",Vector3(0.0,7.45,2.5),Vector3(9.8,0.85,10.6),pillar_mat)
+		VISUALS.box(g_node,"GateHeader",Vector3(0,7.1,-2.8),Vector3(10.4,1.8,1.5),pillar_mat)
+		VISUALS.box(g_node,"HeaderNeon",Vector3(0,7.95,-3.65),Vector3(9.6,0.28,0.2),pad_mat)
 
-		# Gate pillars at wall edge (z = +6 in gate-local space)
+		# Gate pillars flanking doorway at z = -2.8
 		for sx in [-4.5, 4.5]:
 			var pil := MeshInstance3D.new()
 			var pm := BoxMesh.new()
 			pm.size = Vector3(1.2, 7.6, 1.4)
 			pil.mesh = pm
-			pil.position = Vector3(sx, 3.8, 6.0)
+			pil.position = Vector3(sx, 3.8, -2.8)
 			pil.material_override = pillar_mat
 			g_node.add_child(pil)
 
-		# Sliding Shutter
+		# Sliding Shutter right at doorway front (z = -2.8) so karts emerge out from behind it
 		var shutter := MeshInstance3D.new()
 		var sm := BoxMesh.new()
 		sm.size = Vector3(7.8, 5.4, 0.45)
 		shutter.mesh = sm
-		shutter.position = Vector3(0.0, 2.8, 6.0)
+		shutter.position = Vector3(0.0, 2.8, -2.8)
 		shutter.material_override = shutter_mat
 		g_node.add_child(shutter)
 		var amber := VISUALS.material(Color("#ffab36"),0.25,0.45,1.1)
@@ -567,10 +604,10 @@ func _build_12_gates() -> void:
 		gate_label.pixel_size = 0.042
 		gate_label.outline_size = 10
 		gate_label.modulate = Color("#50e8ff")
-		gate_label.position = Vector3(0.0, 7.5, 5.62)
+		gate_label.position = Vector3(0.0, 7.1, -3.66)
 		gate_label.rotation.y = PI
 		g_node.add_child(gate_label)
-		gate_shutters.append({"shutter": shutter, "open": 0.0})
+		gate_shutters.append({"shutter": shutter, "open": 0.0, "anim": 0.0, "hold": 0.0, "delay": 0.0, "open_spd": 2.2})
 
 
 func _build_l_barriers() -> void:
@@ -668,6 +705,8 @@ func _build_boost_pads() -> void:
 		Vector3(-68.0, 0.04, 0.0),
 		Vector3(68.0, 0.04, 0.0),
 	]
+	if GameConfig.arena_index == 4:
+		pad_mat = VISUALS.material(Color("#54edff"),0,.28,1.45)
 	for pos in pad_coords:
 		var area := Area3D.new()
 		area.position = pos
@@ -686,7 +725,7 @@ func _build_boost_pads() -> void:
 		var bm := BoxMesh.new()
 		bm.size = Vector3(8.2, 0.1, 12.0)
 		m.mesh = bm
-		m.material_override = VISUALS.material(Color("#14362f"),0.35,0.5)
+		m.material_override = VISUALS.material(Color("#0077b5") if GameConfig.arena_index==4 else Color("#14362f"),0.35,0.5)
 		area.add_child(m)
 		for lane in [-1.0,1.0]:
 			VISUALS.box(area,"BoostRail",Vector3(lane*3.6,0.12,0),Vector3(0.42,0.12,11.6),pad_mat)
@@ -1001,6 +1040,8 @@ func _build_mystery_boxes() -> void:
 		var rz: float = -local_pt.x * sin(BRIDGE_ANGLE) + local_pt.y * cos(BRIDGE_ANGLE)
 		spawns.append(Vector3(rx, BRIDGE_Y + 2.3, rz))
 
+	if skate_entry != null:
+		spawns = skate_entry.pickups()
 	var m_mat := StandardMaterial3D.new()
 	m_mat.albedo_color = Color("#06b6d4")
 	m_mat.emission_enabled = true
@@ -1071,7 +1112,74 @@ func _style_mystery(entry: Dictionary) -> void:
 	label.text = GameConfig.get_power_name(p_type)
 
 
+var _jump_pads: Array[Node3D] = []
+var _jump_lock := {}
+
+func _add_sky_jump(at: Vector3, yaw: float) -> void:
+	var pad := StaticBody3D.new()
+	pad.name = "LaunchRamp"
+	pad.position = at
+	pad.rotation.y = yaw
+	pad.collision_layer = 1
+	pad.collision_mask = 2
+	geometry_root.add_child(pad)
+	_jump_pads.append(pad)
+	# A smaller reverse slope keeps the landing side traversable.
+	var hull := ConvexPolygonShape3D.new()
+	var pts := PackedVector3Array()
+	for x in [-7.0,7.0]:
+		pts.append(Vector3(x,-.06,7.3))
+		pts.append(Vector3(x,3,-7))
+		pts.append(Vector3(x,-.06,-14.15))
+	hull.points = pts
+	var col := CollisionShape3D.new()
+	col.shape = hull
+	pad.add_child(col)
+	var shell := VISUALS.material(Color("#0b4478"),.25,.45)
+	var amber := VISUALS.material(Color("#ff7909"),.05,.5,.36)
+	var cyan := VISUALS.material(Color("#4afaff"),0,.32,1.7)
+	var face := VISUALS.material(Color("#008ec8"),.22,.38)
+	var mesh := SurfaceTool.new()
+	mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for idx in [0,1,2,3,5,4,0,3,4,0,4,1,1,4,5,1,5,2,0,2,5,0,5,3]:
+		mesh.add_vertex(pts[idx])
+	mesh.generate_normals()
+	var base := MeshInstance3D.new()
+	base.mesh = mesh.commit()
+	base.material_override = shell
+	pad.add_child(base)
+	var top := Node3D.new()
+	top.position.y = 1.5
+	top.rotation.x = atan2(3,14)
+	pad.add_child(top)
+	VISUALS.box(top,"BoostBlue",Vector3.ZERO,Vector3(13.8,.09,14.3),face)
+	VISUALS.box(pad,"ReturnSlope",Vector3(0,1.5,-10.5),Vector3(14,.1,7.61),shell).rotation.x = -atan2(3,7)
+	for side in [-1,1]:
+		VISUALS.box(top,"AmberRail",Vector3(side*6.68,.06,0),Vector3(.58,.2,14.3),amber)
+		VISUALS.box(top,"LightRail",Vector3(side*6.14,.10,0),Vector3(.31,.14,14.3),cyan)
+		for row in 3:
+			VISUALS.box(top,"JumpArrow",Vector3(side*2.36,.1,row*3.9-4),Vector3(5.7,.1,1.03),cyan,-side*.51)
+	VISUALS.box(top,"Lip",Vector3(0,.09,-6.9),Vector3(13.7,.16,.48),cyan)
+
+func _check_sky_jump(k: Kart3D) -> void:
+	var id := k.get_instance_id()
+	if _time < float(_jump_lock.get(id, -1.0)):
+		return
+	for pad in _jump_pads:
+		var p := pad.to_local(k.global_position)
+		if absf(p.x)>6.8 or p.z > -4.1 or p.z < -7.4 or p.y < 1.6 or p.y > 3.65:
+			continue
+		var forward := -pad.global_basis.z
+		if k.velocity.dot(forward) < 5.0 or -k.global_basis.z.dot(forward) < .72 or k.velocity.y < -1:
+			continue
+		_jump_lock[id] = _time+1.5
+		boost_pad_hit.emit(k)
+		k.velocity.y = maxf(k.velocity.y,18.5)
+		return
+
 func reset_round() -> void:
+	if skate_entry != null: skate_entry.reset()
+	_jump_lock.clear()
 	match_active = false
 	for i in range(pits.size() - 1, -1, -1):
 		if pits[i]["is_trap"]:
@@ -1106,6 +1214,8 @@ func _physics_process(_delta: float) -> void:
 		var k := node as Kart3D
 		if not k.is_alive or k.is_falling:
 			continue
+		if not _jump_pads.is_empty():
+			_check_sky_jump(k)
 		for p in pits:
 			if p.get("is_trap", false) and (int(p["owner_id"]) == k.get_instance_id() or (int(p.get("owner_roster", -1)) >= 0 and int(p.get("owner_roster", -1)) == k.roster_idx)):
 				continue
@@ -1162,3 +1272,5 @@ func _build_survival_ring() -> void:
 	mat.emission_energy_multiplier = 2.0
 	_survival_ring.material_override = mat
 	geometry_root.add_child(_survival_ring)
+
+# Skate Park integration

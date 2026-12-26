@@ -109,10 +109,10 @@ func build(index: int) -> void:
 	neon = material(accent, 0.25, 0.3, 1.8)
 	warning = material(amber, 0.15, 0.4, 1.3)
 	if index == 4:
-		metal = material(Color("#e6f5ff"))
-		armor = material(Color("#177dc6"))
-		neon = material(accent)
-		warning = material(Color("#ff9118"))
+		metal = material(Color("#bad4ea"))
+		armor = material(Color("#0f65ab"))
+		neon = material(accent, 0.1, 0.35, 0.6)
+		warning = material(Color("#ff8508"), 0.1, 0.4, 0.4)
 	_build_perimeter()
 	match index:
 		0: _stadium()
@@ -326,6 +326,8 @@ func _sky_deck() -> void:
 		if i%2:
 			pos *= 1.56
 		var h := rng.randf_range(14,82) + (54 if i%9==0 else 0)
+		if absf(cos(a))<.24 or absf(sin(a))<.17:
+			h = rng.randf_range(-17,-6)
 		var w := rng.randf_range(24,46)
 		if i%7 == 0:
 			cylinder(self,"PanoramaTower",pos+Vector3.UP*(h-92)*.5,w*.52,w*.52,h+92,28,curved)
@@ -360,27 +362,24 @@ func _sky_deck() -> void:
 	batch(self,"SkylineBands",Vector3.ONE,white,bands)
 	batch(self,"FacadeFins",Vector3.ONE,metal,fins)
 	batch(self,"MechanicalRoof",Vector3.ONE,metal,plants)
-	# Clustered cumulus with a single shared low-poly sphere mesh.
-	var clouds := MultiMesh.new()
-	clouds.transform_format = MultiMesh.TRANSFORM_3D
-	var puff := SphereMesh.new()
-	puff.radial_segments = 16
-	puff.rings = 9
-	puff.material = material(Color("#fbfdff"),0,1,.32)
-	clouds.mesh = puff
-	clouds.instance_count = 16*13
-	for k in 16:
-		var a := TAU*k/16.0
-		var p := Vector3(cos(a)*620,rng.randf_range(93,207),sin(a)*620)
-		for j in 13:
-			var offset := rng.randf_range(-85,85)
-			var r := rng.randf_range(26,52)*(1.0-absf(offset)*.005)
-			var loc := p+Vector3(-sin(a)*offset,r*.63+rng.randf_range(-7,10),cos(a)*offset)
-			clouds.set_instance_transform(k*13+j,Transform3D(Basis.from_scale(Vector3(2.6*r,1.6*r,2.4*r)),loc))
-	var bank := MultiMeshInstance3D.new()
-	bank.multimesh = clouds
-	bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(bank)
+	# Keep view corridors through to the coastal panorama.
+	var foliage := material(Color("#77b629"))
+	var palm := material(Color("#13a168"))
+	var soil := material(Color("#334f46"))
+	for sx in [-1,1]:
+		for sz in [-1,1]:
+			var base := Vector3(160*sx,8.8,125*sz)
+			box(self,"Terrace",base-Vector3.UP*5,Vector3(26,10,9),white)
+			box(self,"Soil",base,Vector3(24,.6,8),soil)
+			for n in 7:
+				_oval(self,base+Vector3(3*n-9,1,0),Vector3(2.7,2.3,2.6),foliage if n%2 else palm)
+			for n in [-1,1]:
+				var stem := base+Vector3(7*n,0,0)
+				cylinder(self,"Palm",stem+Vector3.UP*4,.46,.29,8,8,soil)
+				for leaf in 7:
+					var a := TAU*leaf/7.0
+					var frond := cylinder(self,"Frond",stem+Vector3(cos(a)*2.1,7.7,sin(a)*2.1),.97,.04,5.4,5,palm if leaf%2 else foliage)
+					frond.rotation = Vector3(0,-a,-1.74)
 	for side in [-1.0,1.0]:
 		var crane := Node3D.new()
 		add_child(crane)
@@ -409,6 +408,10 @@ func _sky_deck() -> void:
 	box(ship,"Fin",Vector3(-32,0,0),Vector3(12,2,32),orange)
 	for n in 6:
 		box(ship,"CabinWindow",Vector3(-6.25+n*2.5,-17,0),Vector3(2,2.6,7.1),panes)
+	for x in [-20,0,20]:
+		var hoop := ring(ship,"HullRib",14.04*sqrt(1.0-pow(x/38.0,2)),.27,0,metal)
+		hoop.rotation.z=PI*.5
+		hoop.position.x=x
 	box(ship,"Keel",Vector3(0,-19.6,0),Vector3(18,.7,8),orange)
 	var drift := ship.create_tween().set_loops()
 	drift.tween_property(ship,"position:x",65.0,35.0).set_trans(Tween.TRANS_SINE)

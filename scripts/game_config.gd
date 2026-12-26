@@ -168,6 +168,7 @@ const ARENAS := [
 	{"id": "glacier", "name": "Ice Glacier", "sky_top": Color("#0c2b48"), "sky_hor": Color("#7dd3fc"), "floor": Color("#335370"), "accent": Color("#67e8f9"), "pit": Color("#38bdf8")},
 	{"id": "volcano", "name": "Volcano", "sky_top": Color("#2a0a0a"), "sky_hor": Color("#7c2d12"), "floor": Color("#291c1a"), "accent": Color("#fb923c"), "pit": Color("#ef4444")},
 	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#c2cdd6"), "accent": Color("#0087ec"), "pit": Color("#ff750e")},
+	{"id":"skatepark","name":"Skate Park","sky_top":Color("#2889ed"),"sky_hor":Color("#cdefff"),"floor":Color("#bbbfc4"),"accent":Color("#13d4ff"),"pit":Color("#ff7628")},
 ]
 
 var loading_target: String = "res://scenes/Lobby3D.tscn"
@@ -721,3 +722,5 @@ func reset_progress(fresh_level_1: bool = false) -> void:
 	select_fleet(0)
 	_sanitize_loadout_and_upgrades()
 	save_progress()
+
+# Skate Park integration

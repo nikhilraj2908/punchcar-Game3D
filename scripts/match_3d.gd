@@ -48,6 +48,9 @@ var _round_generation := 0
 var _power_block_hint_at := -10.0
 var _last_leaderboard := ""
 var _camera_initialized := false
+var _gate_intro_timer := 0.0
+var _gate_intro_gate_idx := 7
+var _gate_intro_side := 1.0
 var _survival_player_rank := 0
 var _net_sync_timer := 0.0
 var _waiting_for_peers := false
@@ -154,6 +157,8 @@ func start_match() -> void:
 	_round_generation += 1
 	_last_leaderboard = ""
 	_camera_initialized = false
+	_gate_intro_timer = 0.0
+	_gate_intro_gate_idx = 7
 	_survival_player_rank = 0
 	_spectate_idx = 0
 	_spectate_kart = null
@@ -252,7 +257,9 @@ func _spawn_kart(roster_idx: int) -> void:
 	# Same south-centre Gate 07 slot as the web reference (index 7).
 	var gate_idx := (7 + roster_idx) % maxi(1, arena.gate_positions.size())
 	var pos: Vector3 = arena.gate_positions[gate_idx] if not arena.gate_positions.is_empty() else Vector3(0, 1, 20)
-	arena.open_gate(gate_idx)
+	var gate_hold := (countdown_timer + 1.55) if countdown_timer > 0.0 else 1.95
+	var gate_delay := 0.65 if countdown_timer > 0.0 else 0.0
+	arena.open_gate(gate_idx, gate_hold, countdown_timer <= 0.0, gate_delay)
 	karts_root.add_child(k)
 	k.look_at_from_position(pos, Vector3.ZERO, Vector3.UP)
 
@@ -286,6 +293,10 @@ func _spawn_kart(roster_idx: int) -> void:
 		_respawn_countdown = 0.0
 		_last_cam_target = pos
 		_last_cam_yaw = k.rotation.y
+		_gate_intro_gate_idx = gate_idx
+		_gate_intro_timer = 1.65
+		_gate_intro_side = _pick_gate_intro_side(gate_idx)
+		_camera_initialized = false
 		hud.bind_match(player_kart, arena)
 		k.power_use_requested.connect(_on_local_use_power)
 
@@ -305,6 +316,10 @@ func _spawn_kart(roster_idx: int) -> void:
 		k.punch_fired_3d.connect(_on_kart_punch_fired)
 	k.skid_mark_3d.connect(_on_skid_mark)
 	alive_karts.append(k)
+	if arena.skate_entry != null:
+		arena.skate_entry.enter(k,gate_idx,countdown_timer>0.0)
+		if is_local_kart and countdown_timer > 0.0:
+			_gate_intro_timer = 0.0
 
 
 func _find_kart_by_roster(r_idx: int) -> Kart3D:
@@ -337,6 +352,8 @@ func _process(delta: float) -> void:
 		Sound3D.set_listener(_last_cam_target, _camera_initialized)
 	_step_fx(delta)
 	_respawn_countdown = maxf(0.0, _respawn_countdown - delta)
+	if playing and countdown_timer <= 0.0 and _gate_intro_timer > 0.0:
+		_gate_intro_timer = maxf(0.0, _gate_intro_timer - delta)
 	if match_state == MatchState.PLAYING:
 		_update_camera(delta)
 		_sync_spectator_hud()
@@ -566,21 +583,69 @@ func _update_camera(delta: float) -> void:
 		offset += Vector3(0.0, 4.5, 0.0)
 		look_ahead = Vector3(0.0, 1.4, 0.0)
 
+	var desired_cam := target + offset
+	var desired_look := target + look_ahead
+	if _gate_intro_timer > 0.0 and is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
+		var exit_elapsed := maxf(0.0, 1.65 - _gate_intro_timer - 0.40)
+		var u: float = 0.0 if countdown_timer > 0.0 else clampf(exit_elapsed / 1.25, 0.0, 1.0)
+		var s: float = u * u * (3.0 - 2.0 * u)
+		var g_idx: int = _gate_intro_gate_idx
+		var gate_pos: Vector3 = arena.gate_positions[g_idx] if (g_idx >= 0 and g_idx < arena.gate_positions.size()) else target
+		var orbit_ang: float = yaw + lerpf(_gate_intro_side * 2.45, 0.0, s)
+		var intro_dir := Vector3(sin(orbit_ang), 0.0, cos(orbit_ang))
+		var orbit_dist: float = lerpf(21.5, Vector2(offset.x, offset.z).length(), s)
+		var orbit_h: float = lerpf(6.8, offset.y, s)
+		var pivot := gate_pos.lerp(target, s)
+		var intro_cam := pivot + intro_dir * orbit_dist + Vector3(0.0, orbit_h, 0.0)
+		if GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
+			intro_cam = (gate_pos + intro_dir * 21.5 + Vector3(0.0, 6.8, 0.0)).lerp(target + offset, s)
+		intro_cam.x = clampf(intro_cam.x, -Arena3D.HALF_W + 4.5, Arena3D.HALF_W - 4.5)
+		intro_cam.z = clampf(intro_cam.z, -Arena3D.HALF_H + 4.5, Arena3D.HALF_H - 4.5)
+		var gate_look := player_kart.global_position.lerp(gate_pos, 0.30 * (1.0 - s)) + Vector3(0.0, 2.2, 0.0)
+		desired_cam = intro_cam
+		desired_look = gate_look.lerp(desired_look, s)
+
 	var shake_vec := Vector3.ZERO
 	if _cam_shake > 0.0:
 		_cam_shake = maxf(0.0, _cam_shake - delta * 2.8)
 		shake_vec = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * _cam_shake * 1.1
 
 	if not _camera_initialized:
-		camera.global_position = target + offset
+		camera.global_position = desired_cam
 		_camera_initialized = true
 	else:
-		camera.global_position = camera.global_position.lerp(target + offset, clampf(delta * 9.0, 0.0, 1.0)) + shake_vec
-	camera.look_at(target + look_ahead, Vector3.UP)
+		var lerp_rate := 12.0 if _gate_intro_timer > 0.0 else 9.0
+		camera.global_position = camera.global_position.lerp(desired_cam, clampf(delta * lerp_rate, 0.0, 1.0)) + shake_vec
+	camera.look_at(desired_look, Vector3.UP)
 
 	var spd := absf(focus_kart.speed) if is_instance_valid(focus_kart) else 0.0
 	var target_fov := 50.0 if GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D else clampf(56.0 + spd * 0.22, 56.0, 65.0)
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 5.0, 0.0, 1.0))
+
+
+func _pick_gate_intro_side(g_idx: int) -> float:
+	if g_idx < 0 or g_idx >= arena.gate_positions.size():
+		return 1.0
+	var gate_pos: Vector3 = arena.gate_positions[g_idx]
+	var gate_yaw: float = arena.gate_yaws[g_idx]
+	var space := get_world_3d().direct_space_state
+	var origin := gate_pos + Vector3(-sin(gate_yaw), 0.0, -cos(gate_yaw)) * 4.0 + Vector3(0.0, 2.8, 0.0)
+	var best_side := 1.0
+	var best_score := -INF
+	for s_cand: float in [1.0, -1.0]:
+		var ang := gate_yaw + s_cand * 2.45
+		var cand := gate_pos + Vector3(sin(ang), 0.0, cos(ang)) * 21.5 + Vector3(0.0, 6.8, 0.0)
+		if absf(cand.x) > Arena3D.HALF_W - 6.0 or absf(cand.z) > Arena3D.HALF_H - 6.0:
+			continue
+		var score := -cand.length() * 0.01
+		if space != null:
+			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, cand, 1))
+			if not hit.is_empty():
+				score -= 100.0
+		if score > best_score:
+			best_score = score
+			best_side = s_cand
+	return best_side
 
 
 func _cycle_camera() -> void:
@@ -1604,3 +1669,5 @@ func _rpc_match_finished(payload: Dictionary) -> void:
 	for i in mini(kills_arr.size(), roster_kills.size()):
 		roster_kills[i] = int(kills_arr[i])
 	_enter_victory_sequence(payload)
+
+# Skate Park integration

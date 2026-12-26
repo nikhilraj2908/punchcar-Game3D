@@ -9,7 +9,7 @@ void fragment(){
 	vec2 border=min(tile,1.0-tile);
 	float join=min(border.x,border.y);
 	float grain=fract(sin(dot(floor(p*18.0),vec2(11.73,3.77)))*1992.2);
-	vec3 c=vec3(.485,.54,.60)*(.955+grain*.065);
+	vec3 c=vec3(.36,.40,.46)*(.94+grain*.08);
 	c*=.75+.25*smoothstep(.001,.011,join);
 	vec3 blue=vec3(.006,.245,.76);
 	vec3 orange=vec3(1.0,.23,.006);
@@ -19,6 +19,17 @@ void fragment(){
 	if(abs(track+3.5)<.24 && mod(p.x+p.y,8.0)<4.0){c=vec3(.93);}
 	if(abs(p.x-143.0)<11.0 && p.y>61.0 && p.y<74.0 && mod(p.y+abs(p.x-143.0)*.48,5.0)<2.3){c=orange;}
 	if(abs(p.y-9.4)<.34 && p.x>116.0 && p.x<163.0){c=blue;}
+	// Pairs of tyre traces along the bend and hard braking into the jumps.
+	vec2 bend = pos.xz - sign(pos.xz)*vec2(89.0,56.0);
+	float arc = abs(abs(length(bend)-34.0)-1.52);
+	float fade = smoothstep(0.0,12.0,bend.x*sign(pos.x))*(1.0-smoothstep(22.0,35.0,bend.y*sign(pos.y)));
+	float line = 1.0-smoothstep(.13,.42,arc);
+	c *= 1.0-line*fade*(.12+.10*grain);
+	float brake = abs(abs(p.x-68.0)-1.51);
+	c *= 1.0-(1.0-smoothstep(.12,.38,brake))*smoothstep(87.0,90.0,p.y)*(1.0-smoothstep(90.0,102.0,p.y))*.17;
+	if(abs(p.x-68.0)<6.3 && p.y>90.0 && p.y<99.0 && mod(p.y-abs(p.x-68.0)*.48,3.5)<1.2){
+		c=mix(blue,vec3(.04,.78,1.),.58);
+	}
 	ALBEDO=c;
 	ROUGHNESS=.81;
 }

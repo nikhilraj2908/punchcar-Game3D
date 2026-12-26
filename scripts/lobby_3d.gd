@@ -18,6 +18,7 @@ const ARENA_CARDS := [
 	preload("res://assets/ui/match/card_glacier.png"),
 	preload("res://assets/ui/match/card_volcano.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
+	preload("res://assets/skate/preview.png"),
 ]
 const GARAGE_ART := preload("res://assets/ui/garage/garage_environment.png")
 const GARAGE_CARD_IMAGES := [
@@ -45,6 +46,7 @@ const ARENA_IMAGES := [
 	preload("res://assets/ui/match/hero_glacier.png"),
 	preload("res://assets/ui/match/hero_volcano.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
+	preload("res://assets/skate/preview.png"),
 ]
 
 const PARTS := preload("res://assets/ui/garage/equipment.png")
@@ -1533,3 +1535,5 @@ func _build_powers_modal() -> void:
 		_rebuild_ui()
 	, true, 20)
 	close.grab_focus()
+
+# Skate Park integration

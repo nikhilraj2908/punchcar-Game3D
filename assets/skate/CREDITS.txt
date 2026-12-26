@@ -1,0 +1,6 @@
+Skate Park Battle Arena by amogusstrikesback2
+https://sketchfab.com/3d-models/skate-park-battle-arena-7ef68d6b790348c9b0050c1b01e6b7cd
+https://sketchfab.com/amogusstrikesback2
+The supplied model metadata identifies the license as Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+Original model supplied unchanged as park.glb. The selection render and game adaptation reframe the park, remove unrelated reference objects, and add collision, entry gates and game pickups.

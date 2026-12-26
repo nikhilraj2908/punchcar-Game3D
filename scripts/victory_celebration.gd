@@ -423,6 +423,10 @@ func _find_safe_presentation_transform(arena: Arena3D, kart: Kart3D, surv_radius
 		Vector3(-56.0, 0.0, -82.0),
 		Vector3(56.0, 0.0, -82.0),
 	]
+	if GameConfig.arena_index == 5:
+		candidates.insert(0, Vector3(0.0, 0.0, 0.0))
+		candidates.insert(1, Vector3(-42.0, 0.0, 38.0))
+		candidates.insert(2, Vector3(42.0, 0.0, 38.0))
 	if is_instance_valid(kart) and not kart.is_falling:
 		candidates.insert(0, Vector3(kart.global_position.x, 0.0, kart.global_position.z))
 	# Dense grid ring backup in case survival ring shrank heavily.
@@ -504,7 +508,7 @@ func _is_spot_hazard_free(arena: Arena3D, pos: Vector3, surv_radius: float) -> b
 	for mb in arena.mystery_boxes:
 		if mb.get("active", false):
 			var mpos: Vector3 = mb["pos"]
-			if Vector2(pos.x - mpos.x, pos.z - mpos.z).length() < 8.5:
+			if Vector2(pos.x - mpos.x, pos.z - mpos.z).length() < 12.5:
 				return false
 
 	return true
