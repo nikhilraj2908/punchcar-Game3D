@@ -76,11 +76,17 @@ func _ready() -> void:
 	check(not lobby._garage_backdrop.visible, "garage art hidden on match setup")
 	var title_art := lobby._ui_root.get_node_or_null("MatchTitleArt") as TextureRect
 	check(title_art != null and title_art.texture == lobby.MATCH_HEADER,"approved match title artwork")
-	var art_buttons := {"BackButton":lobby.MATCH_BACK,"PowersButton":lobby.MATCH_POWERS,"StartButton":lobby.MATCH_START}
-	for name in art_buttons:
-		var b := lobby._ui_root.get_node_or_null(name) as Button
-		var skin: StyleBoxTexture = b.get_theme_stylebox("normal") as StyleBoxTexture if b != null else null
-		check(skin!=null and skin.texture==art_buttons[name],"original graphic "+name)
+	var back_btn := lobby._ui_root.get_node_or_null("BackButton") as Button
+	var back_skin: StyleBoxTexture = back_btn.get_theme_stylebox("normal") as StyleBoxTexture if back_btn != null else null
+	check(back_skin != null and back_skin.texture == lobby.MATCH_BACK, "original graphic BackButton")
+	var start_btn := lobby._ui_root.get_node_or_null("StartButton") as Button
+	var start_skin: StyleBoxTexture = start_btn.get_theme_stylebox("normal") as StyleBoxTexture if start_btn != null else null
+	check(start_skin != null and start_skin.texture != null, "gradient StartButton graphic")
+	var dd_names := ["ModeDropdown", "BotsDropdown", "CameraDropdown", "AutoDropdown", "PowersButton"]
+	var dds_ok := true
+	for dn in dd_names:
+		dds_ok = dds_ok and (lobby._ui_root.get_node_or_null(dn) is Button)
+	check(dds_ok and lobby._match_dropdown == "", "match setup dropdowns and powers link built")
 	var all_cards := true
 	for i in GameConfig.ARENAS.size():
 		var card := lobby._ui_root.get_node_or_null("Arena%d"%i) as Button
@@ -90,20 +96,17 @@ func _ready() -> void:
 				if child is TextureRect and child.texture == lobby.ARENA_CARDS[i]:
 					found = true
 		all_cards = all_cards and found
-	check(all_cards,"all four original arena card artworks")
+	check(all_cards,"all six original arena card artworks")
 	var sized := true
 	for tex in lobby.ARENA_IMAGES:
 		sized = sized and tex.get_width()>=900 and tex.get_height()>=500
-	check(sized,"four large arena illustrations")
+	check(sized,"large arena illustrations")
 	var controls_fit := true
 	var page_rect := Rect2(Vector2.ZERO,lobby._ui_root.size)
 	for child in lobby._ui_root.get_children():
 		if child is Button:
 			controls_fit = controls_fit and page_rect.encloses(Rect2(child.position,child.size))
 	check(controls_fit,"match button hitboxes fit canvas")
-	var active_style := (lobby._ui_root.get_node("Mode0") as Button).get_theme_stylebox("normal") as StyleBoxTexture
-	var inactive_style := (lobby._ui_root.get_node("Mode1") as Button).get_theme_stylebox("normal") as StyleBoxTexture
-	check(active_style!=null and inactive_style!=null and active_style.texture!=inactive_style.texture,"selected and inactive mode textures differ")
 	var was_muted := GameConfig.muted
 	await press(lobby,"SoundButton")
 	check(GameConfig.muted!=was_muted,"match sound toggle")
@@ -115,21 +118,42 @@ func _ready() -> void:
 		textures.append(lobby._arena_hero.texture)
 		check(GameConfig.arena_index == i and lobby._arena_hero.texture == lobby.ARENA_IMAGES[i], "arena theme selection %d" % i)
 	check(textures[0] != textures[1] and textures[1] != textures[2] and textures[2] != textures[3] and textures[3] != textures[4], "distinct arena art")
+	await press(lobby, "ModeDropdown")
+	check(lobby._match_dropdown == "mode" and lobby._ui_root.get_node_or_null("Mode0") != null and lobby._ui_root.get_node_or_null("Mode1") != null, "mode dropdown opens options")
 	await press(lobby, "Mode1")
-	check(GameConfig.mode_index == 1, "match mode")
-	var selected_now := (lobby._ui_root.get_node("Mode1") as Button).get_theme_stylebox("normal") as StyleBoxTexture
-	var unselected_now := (lobby._ui_root.get_node("Mode0") as Button).get_theme_stylebox("normal") as StyleBoxTexture
-	check(selected_now!=null and unselected_now!=null and selected_now.texture==active_style.texture and unselected_now.texture==inactive_style.texture,"neon match-mode selection moves with user input")
+	check(GameConfig.mode_index == 1 and lobby._match_dropdown == "", "match mode selection closes dropdown")
+	await press(lobby, "BotsDropdown")
+	check(lobby._match_dropdown == "bots" and lobby._ui_root.get_node_or_null("Bot7") != null, "bots dropdown opens")
 	await press(lobby, "Bot7")
-	check(GameConfig.bot_count == 7, "bot count")
+	check(GameConfig.bot_count == 7 and lobby._match_dropdown == "", "bot count")
+	await press(lobby, "CameraDropdown")
+	check(lobby._match_dropdown == "camera" and lobby._ui_root.get_node_or_null("Camera2") != null, "camera dropdown opens")
 	await press(lobby, "Camera2")
-	check(GameConfig.camera_style == 2, "camera style")
+	check(GameConfig.camera_style == 2 and lobby._match_dropdown == "", "camera style")
+	await press(lobby, "AutoDropdown")
+	check(lobby._match_dropdown == "auto" and lobby._ui_root.get_node_or_null("AutoOff") != null, "auto-drive dropdown opens")
 	await press(lobby, "AutoOff")
-	check(not GameConfig.auto_accelerate, "auto-drive toggle")
+	check(not GameConfig.auto_accelerate and lobby._match_dropdown == "", "auto-drive toggle")
 	await press(lobby, "PowersButton")
-	check(lobby._powers_modal_open and (lobby._ui_root.get_node("StartButton") as Button).disabled, "powers modal blocks background buttons")
-	await press(lobby, "ClosePowers")
-	check(not lobby._powers_modal_open, "powers modal closes")
+	var svc: Control = lobby.get("_garage_svc") as Control
+	var powers_ok: bool = lobby.get("_page") == 4 and lobby._ui_root.name == "PowersPage" and svc != null and not svc.visible
+	var dd_skin = lobby.MATCH_DD
+	for i in GameConfig.POWER_ORDER.size():
+		var card: Node = lobby._ui_root.get_node_or_null("PowerCard%d" % i)
+		var p_type: int = GameConfig.POWER_ORDER[i]
+		var exp_tex: Texture2D = dd_skin.GIFT_TEXTURES[p_type]
+		var found_gift := false
+		if card != null:
+			for ch in card.get_children():
+				if ch is TextureRect and (ch as TextureRect).texture == exp_tex:
+					found_gift = true
+		powers_ok = powers_ok and found_gift
+	check(powers_ok, "powers page shows all 9 existing gift power artworks")
+	await press(lobby, "ConfirmLoadoutButton")
+	check(lobby._page == 2, "confirm loadout returns to match setup")
+	await press(lobby, "PowersButton")
+	await press(lobby, "BackToSetupButton")
+	check(lobby._page == 2, "back to setup returns to match setup")
 	await press(lobby, "BackButton")
 	check(lobby._page == 0 and GameConfig.paint_index == 4 and GameConfig.glove_index == 3, "back returns home & preserves customization")
 	await press(lobby, "CustomizeButton")
@@ -169,6 +193,7 @@ func _ready() -> void:
 	await press(lobby, "BackToLobbyButton")
 	await press(lobby, "PlayButton")
 	check(lobby._page == 2 and GameConfig.arena_index == GameConfig.ARENAS.size() - 1 and GameConfig.mode_index == 1 and GameConfig.camera_style == 2, "match preferences retained")
+	await press(lobby, "BotsDropdown")
 	await press(lobby, "Bot0")
 	await press(lobby, "StartButton")
 	var match_loader := await wait_scene("Loading3D")

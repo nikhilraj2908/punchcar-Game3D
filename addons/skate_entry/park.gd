@@ -43,24 +43,18 @@ func build(arena) -> void:
 	var collision := CollisionShape3D.new()
 	var mesh := ConcavePolygonShape3D.new()
 	mesh.backface_collision = true
-	mesh.set_faces(fit*points)
+	var world_pts: PackedVector3Array = fit * points
+	mesh.set_faces(world_pts)
 	collision.shape = mesh
 	ground.add_child(collision)
 	for s in [-1,1]:
 		_guard(ground,Vector3(s*154,36,0),Vector3(2,88,266))
 		_guard(ground,Vector3(0,36,s*129.5),Vector3(312,88,2))
 	_guard(ground,Vector3(0,-1.25,0),Vector3(307,1.5,254))
-	for side in [-1,1]:
-		for lateral in [94,68,42,16,-10,-36]:
-			var lane := Node3D.new()
-			lane.name = "Gate%02d" % (lanes.size()+1)
-			add_child(lane)
-			lane.position = Vector3(side*134*SCALE,0,side*lateral*SCALE)
-			lane.rotation.y = side*PI*.5
-			lanes.append(lane)
-			arena.gate_positions.append(lane.to_global(Vector3(0,.05,7)))
-			arena.gate_yaws.append(lane.rotation.y)
-			_frame(lane,lanes.size())
+	arena.gate_positions.clear()
+	arena.gate_yaws.clear()
+	arena.gate_shutters.clear()
+	arena.open_spawn_points = Art.collect_flat_open_spawns(world_pts, Rect2(-114.0, -90.0, 228.0, 180.0), -0.35, 3.2, pickups())
 	# Keep asset credit visible in the environment.
 	for s in [-1,1]:
 		var label := Label3D.new()
@@ -127,23 +121,10 @@ func reset() -> void:
 	elapsed = 0.0
 	_handed_off = false
 	entries.clear()
-	for i in doors.size():
-		var door: Node3D = doors[i]
-		door.visible = true
-		door.scale.y = 1.0
-		door.position.y = 0.0
-		if i < door_timers.size():
-			door_timers[i] = 0.0
 
 
-func enter(kart: Node3D, index: int, initial: bool) -> void:
-	var lane := lanes[index]
-	kart.rotation = lane.rotation
-	if initial:
-		entries.append({"car": kart, "slot": index})
-	else:
-		if index >= 0 and index < door_timers.size():
-			door_timers[index] = 1.65
+func enter(_kart: Node3D, _index: int, _initial: bool) -> void:
+	pass
 
 
 func _clean_skate_materials(model: Node3D) -> void:
@@ -192,44 +173,5 @@ func _clean_skate_materials(model: Node3D) -> void:
 				mi.set_surface_override_material(s, sm)
 
 
-func _process(delta: float) -> void:
-	var game := get_parent().get_parent()
-	if not game or not ("camera" in game): return
-	var cam: Camera3D = game.camera
-	if not is_instance_valid(cam): return
-	var arena := get_parent()
-	var starting: bool = not arena.match_active and game.countdown_timer>0 and elapsed<3.2
-	elapsed = minf(3.2,elapsed+delta) if starting else 3.2
-	var lift := smoothstep(.18,1.12,elapsed)
-	var drive := smoothstep(.93,2.92,elapsed)
-	for i in doors.size():
-		var door: Node3D = doors[i]
-		var dlift := lift
-		if not starting:
-			var dt: float = door_timers[i] if i < door_timers.size() else 0.0
-			if dt > 0.0:
-				door_timers[i] = maxf(0.0, dt - delta)
-				dlift = smoothstep(0.0, 0.28, 1.65 - door_timers[i]) if door_timers[i] > 0.4 else smoothstep(0.0, 0.4, door_timers[i])
-			else:
-				dlift = 0.0
-		door.visible = dlift < 0.999
-		door.scale.y = maxf(0.001, 1.0 - dlift)
-		door.position.y = 7.57 * dlift
-	for entry in entries:
-		var k = entry.car
-		if not is_instance_valid(k): continue
-		var lane := lanes[entry.slot]
-		k.global_position = lane.to_global(Vector3(0,.05,lerpf(7,-15,drive)))
-		if k==game.player_kart and elapsed<2.25:
-			var eye := lane.to_global(Vector3(6,4.5,-23))
-			cam.look_at_from_position(eye,lane.to_global(Vector3(0,3.5,-drive*12)),Vector3.UP)
-			game._camera_initialized=false
-	if elapsed >= 2.25 and not _handed_off:
-		_handed_off = true
-		game._camera_initialized = true
-	if elapsed>=3.2: entries.clear()
-	if not is_instance_valid(game.player_kart): return
-	for lane in lanes:
-		var a := lane.to_local(cam.global_position)
-		var b := lane.to_local(game.player_kart.global_position)+Vector3.UP*1.5
-		lane.get_node("Header").visible = elapsed<2.25 or AABB(Vector3(-8.5,7.3,-1.6),Vector3(17,3,3.2)).intersects_segment(a,b)==null
+func _process(_delta: float) -> void:
+	pass

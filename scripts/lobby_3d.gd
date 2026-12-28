@@ -52,8 +52,10 @@ const ARENA_IMAGES := [
 
 const PARTS := preload("res://assets/ui/garage/equipment.png")
 const EQUIP := preload("res://assets/ui/garage/equip.svg")
+const MATCH_DD := preload("res://scripts/match_dropdown_skin.gd")
 var _tuning := false
 var _page := 0
+var _match_dropdown := ""
 var _powers_modal_open := false
 var _home_modal := ""
 var _shop_tab := 0
@@ -174,7 +176,7 @@ func _sync_garage_stage_rect() -> void:
 			_garage_backdrop.texture = HOME_BG
 			_garage_backdrop.position = Vector2.ZERO
 			_garage_backdrop.size = Vector2(w, maxf(720.0, float(m["h"])))
-	elif _page == 3:
+	elif _page == 3 or _page == 4:
 		if is_instance_valid(_garage_backdrop):
 			_garage_backdrop.texture = GARAGE_ART
 			_garage_backdrop.position = Vector2.ZERO
@@ -367,9 +369,12 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and not event.pressed and event.index == _touch_index:
 		_touch_index = -1
 		_rotate_pause = 2.0
-	if (_powers_modal_open or not _home_modal.is_empty()) and event.is_action_pressed("ui_cancel"):
+	if (_powers_modal_open or not _home_modal.is_empty() or not _match_dropdown.is_empty() or _page == 4) and event.is_action_pressed("ui_cancel"):
+		if _page == 4 and not _powers_modal_open and _home_modal.is_empty():
+			_page = 2
 		_powers_modal_open = false
 		_home_modal = ""
+		_match_dropdown = ""
 		_shop_feedback = ""
 		_rebuild_ui()
 		get_viewport().set_input_as_handled()
@@ -382,7 +387,7 @@ func _rebuild_ui() -> void:
 	var w := float(m["w"])
 	var h := float(m["h"])
 	_ui_root = Control.new()
-	_ui_root.name = "HomePage" if _page == 0 else ("GaragePage" if _page == 1 else ("MatchSetupPage" if _page == 2 else "ProfilePage"))
+	_ui_root.name = "HomePage" if _page == 0 else ("GaragePage" if _page == 1 else ("MatchSetupPage" if _page == 2 else ("ProfilePage" if _page == 3 else "PowersPage")))
 	_ui_root.size = Vector2(w, h)
 	_ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.add_child(_ui_root)
@@ -394,7 +399,7 @@ func _rebuild_ui() -> void:
 	_deck.visible = _page == 1
 	_stage_camera.fov = 35.5 if _page == 0 else 36.5
 	_garage_svc.visible = (_page == 0 or _page == 1)
-	_garage_backdrop.visible = (_page == 0 or _page == 1 or _page == 3)
+	_garage_backdrop.visible = (_page == 0 or _page == 1 or _page == 3 or _page == 4)
 	_dragging = false
 	_touch_index = -1
 	if _page == 0:
@@ -408,9 +413,12 @@ func _rebuild_ui() -> void:
 	elif _page == 2:
 		_build_match_header()
 		_build_match_setup_page()
-	else:
+	elif _page == 3:
 		_build_profile_page()
 		_build_profile_header()
+	else:
+		_build_powers_page()
+		_build_powers_header()
 	if _powers_modal_open:
 		_build_powers_modal()
 	elif not _home_modal.is_empty():
@@ -1492,95 +1500,256 @@ func _build_match_header() -> void:
 	,false,14)
 	UI.image_rect(snd,MATCH_SPEAKER,Rect2(10,7,26,21),false)
 
+func _toggle_match_dropdown(key: String) -> void:
+	_match_dropdown = "" if _match_dropdown == key else key
+	_rebuild_ui()
+
+
+func _bot_options() -> Array:
+	return [
+		[11, "11 BOTS", "(Max)", "Full 12-car arena chaos"],
+		[7, "7 BOTS", "(Medium)", "Balanced 8-car skirmish"],
+		[0, "0 BOTS", "(Solo)", "LAN room friends or practice only"],
+	]
+
+
+func _camera_options() -> Array:
+	return [
+		["SMASH 3D", "(Standard)", "Dynamic behind-car battle cam"],
+		["ACTION", "(Close)", "Low and punchy chase view"],
+		["ISO 2.5D", "(Top-Down)", "High tactical arena overhead"],
+	]
+
+
+func _auto_options() -> Array:
+	return [
+		[true, "ON", "(Auto Cruise)", "Automatic throttle while you steer & punch"],
+		[false, "OFF", "(Manual Control)", "Full manual throttle, braking & drifting"],
+	]
+
+
 func _build_match_setup_page() -> void:
 	var m := _match_metrics()
-	var w:float=m["w"]
-	var y:float=m["y"]
-	var lx:float=m["left_x"]
-	var lw:float=m["left_w"]
-	var rx:float=m["right_x"]
-	var rw:float=m["right_w"]
-	var ix:=rx+24.0
-	var iw:=rw-48.0
-	var current:Dictionary=GameConfig.ARENAS[GameConfig.arena_index]
-	# Reference: wide illustration without the old redundant caption overlays.
-	UI.rect(_ui_root,Rect2(0,y+52,w,668),Color("#06141e"))
-	_arena_hero=UI.image_rect(_ui_root,ARENA_IMAGES[GameConfig.arena_index],Rect2(lx,y+59,lw,394),true)
-	_arena_hero.name="ArenaHero"
-	UI.panel(_ui_root,Rect2(lx,y+59,lw,394),Color.TRANSPARENT,Color("#28566b"),13,2)
-	MATCH_SKIN.section(_ui_root,String(current["name"]).to_upper(),lx+12,y+457,lw-24,30)
-	GARAGE.rule(_ui_root,Rect2(lx+50,y+493,minf(lw-70,420),3),GARAGE.AMBER)
-	var ag:=8.0
-	var aw:float=(lw-ag*(GameConfig.ARENAS.size()-1))/GameConfig.ARENAS.size()
+	var w: float = m["w"]
+	var h: float = m["h"]
+	var y: float = m["y"]
+	var lx: float = m["left_x"]
+	var lw: float = m["left_w"]
+	var rx: float = m["right_x"]
+	var rw: float = m["right_w"]
+	var ix := rx + 20.0
+	var iw := rw - 40.0
+	var current: Dictionary = GameConfig.ARENAS[GameConfig.arena_index]
+
+	UI.rect(_ui_root, Rect2(0.0, y + 52.0, w, maxf(668.0, h - y - 52.0)), Color("#05131e"))
+
+	# Left Column: Selected Arena hero showcase, 6 arena cards, Back to Garage CTA.
+	_arena_hero = MATCH_DD.selected_arena_frame(_ui_root, ARENA_IMAGES[GameConfig.arena_index], String(current["name"]), Rect2(lx, y + 60.0, lw, 412.0))
+	var ag := 6.0
+	var aw: float = (lw - ag * (GameConfig.ARENAS.size() - 1)) / GameConfig.ARENAS.size()
 	for i in GameConfig.ARENAS.size():
-		var arena:Dictionary=GameConfig.ARENAS[i]
-		MATCH_SKIN.arena_card(_ui_root,"Arena%d"%i,String(arena["name"]),ARENA_CARDS[i],Rect2(lx+i*(aw+ag),y+513,aw,105),GameConfig.arena_index==i,func():
-			GameConfig.arena_index=i
+		var arena: Dictionary = GameConfig.ARENAS[i]
+		MATCH_SKIN.arena_card(_ui_root, "Arena%d" % i, String(arena["name"]), ARENA_CARDS[i], Rect2(lx + i * (aw + ag), y + 484.0, aw, 108.0), GameConfig.arena_index == i, func():
+			GameConfig.arena_index = i
+			_match_dropdown = ""
 			GameConfig.save_progress()
 			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		)
-	MATCH_SKIN.art_button(_ui_root,"BackButton","BACK TO GARAGE",MATCH_BACK,Rect2(lx-1,y+640,minf(lw,323),61),func():
-		_page=0
+	MATCH_SKIN.art_button(_ui_root, "BackButton", "BACK TO GARAGE", MATCH_BACK, Rect2(lx - 1.0, y + 610.0, minf(lw, 316.0), 62.0), func():
+		_match_dropdown = ""
+		_page = 0
 		_rebuild_ui()
 	)
-	# Match parameters panel. Every button is a live native Godot control.
-	UI.panel(_ui_root,Rect2(rx,y+57,rw,480),MATCH_SKIN.PANEL,MATCH_SKIN.BORDER,15,1)
-	MATCH_SKIN.section(_ui_root,"MATCH MODE",ix,y+61,iw,23)
-	for i in GameConfig.MODES.size():
-		var mode:Dictionary=GameConfig.MODES[i]
-		var mode_r:=Rect2(ix,y+96+i*69,iw,60)
-		var b:=MATCH_SKIN.button(_ui_root,"Mode%d"%i,"",mode_r,func():
-			GameConfig.mode_index=i
-			GameConfig.save_progress()
-			LanManager.sync_room_match_settings()
-			_rebuild_ui()
-		,GameConfig.mode_index==i)
-		UI.label(b,String(mode["title"]).to_upper(),Rect2(27,2,iw-44,31),25,MATCH_SKIN.WHITE,true)
-		UI.label(b,String(mode["desc"]),Rect2(28,32,iw-45,24),16,MATCH_SKIN.MUTED)
-		b.tooltip_text = String(mode["title"])+": "+String(mode["desc"])
-	MATCH_SKIN.rule(_ui_root,Rect2(rx+15,y+306,rw-30,2))
-	MATCH_SKIN.section(_ui_root,"BOTS",ix,y+310,iw,23)
-	var gap:=9.0
-	var bw:float=(iw-gap*2)/3
-	var bots:=[11,7,0]
-	for i in bots.size():
-		var count:int=bots[i]
-		MATCH_SKIN.button(_ui_root,"Bot%d"%count,str(count),Rect2(ix+i*(bw+gap),y+345,bw,33),func():
-			GameConfig.bot_count=count
-			GameConfig.save_progress()
-			LanManager.sync_room_match_settings()
-			_rebuild_ui()
-		,GameConfig.bot_count==count,21)
-	MATCH_SKIN.rule(_ui_root,Rect2(rx+15,y+391,rw-30,2))
-	MATCH_SKIN.section(_ui_root,"CAMERA STYLE",ix,y+394,iw,22)
-	var cameras:=["SMASH 3D","ACTION","ISO 2.5D"]
-	for i in cameras.size():
-		MATCH_SKIN.button(_ui_root,"Camera%d"%i,cameras[i],Rect2(ix+i*(bw+gap),y+428,bw,36),func():
-			GameConfig.camera_style=i
-			GameConfig.save_progress()
-			_rebuild_ui()
-		,GameConfig.camera_style==i,17)
-	MATCH_SKIN.rule(_ui_root,Rect2(rx+15,y+483,rw-30,2))
-	MATCH_SKIN.section(_ui_root,"AUTO-DRIVE",ix,y+489,iw*.52,21)
-	var auto_gap:=7.0
-	var auto_w:=minf(108.0,iw*.22)
-	MATCH_SKIN.button(_ui_root,"AutoOn","ON",Rect2(ix+iw-auto_w*2-auto_gap,y+493,auto_w,33),func():
-		GameConfig.auto_accelerate=true
-		GameConfig.save_progress()
+
+	# Right Column: Sleek dropdown-driven Match Configuration card + Start Match CTA.
+	UI.panel(_ui_root, Rect2(rx, y + 60.0, rw, 532.0), Color(0.028, 0.072, 0.125, 0.94), Color("#265978"), 12, 2)
+	GARAGE.rule(_ui_root, Rect2(rx + 28.0, y + 60.0, rw * 0.42, 2.0), MATCH_DD.BORDER_GLOW)
+	UI.label(_ui_root, "/", Rect2(rx + 20.0, y + 70.0, 18.0, 28.0), 20, MATCH_DD.ACCENT_ORANGE, true)
+	UI.label(_ui_root, "MATCH CONFIGURATION", Rect2(rx + 36.0, y + 70.0, rw - 56.0, 28.0), 20, UI.WHITE, true)
+	MATCH_SKIN.rule(_ui_root, Rect2(rx + 18.0, y + 104.0, rw - 36.0, 2.0))
+
+	var cur_mode: Dictionary = GameConfig.MODES[clampi(GameConfig.mode_index, 0, GameConfig.MODES.size() - 1)]
+	MATCH_DD.field_label(_ui_root, "MATCH MODE", ix, y + 114.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "ModeDropdown", "clock", String(cur_mode["title"]).to_upper(), "", String(cur_mode["desc"]), _match_dropdown == "mode", _match_dropdown == "" or _match_dropdown == "mode", Rect2(ix, y + 135.0, iw, 62.0), func():
+		_toggle_match_dropdown("mode")
+	)
+
+	var bot_main := "%d BOTS" % GameConfig.bot_count
+	var bot_tag := ""
+	for bo in _bot_options():
+		if int(bo[0]) == GameConfig.bot_count:
+			bot_main = String(bo[1])
+			bot_tag = String(bo[2])
+			break
+	MATCH_DD.field_label(_ui_root, "NUMBER OF BOTS", ix, y + 210.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "BotsDropdown", "bot", bot_main, bot_tag, "", _match_dropdown == "bots", _match_dropdown == "bots", Rect2(ix, y + 231.0, iw, 50.0), func():
+		_toggle_match_dropdown("bots")
+	)
+
+	var cam_opts := _camera_options()
+	var cam_idx := clampi(GameConfig.camera_style, 0, cam_opts.size() - 1)
+	var cur_cam: Array = cam_opts[cam_idx]
+	MATCH_DD.field_label(_ui_root, "CAMERA STYLE", ix, y + 294.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "CameraDropdown", "camera", String(cur_cam[0]), String(cur_cam[1]), "", _match_dropdown == "camera", _match_dropdown == "camera", Rect2(ix, y + 315.0, iw, 50.0), func():
+		_toggle_match_dropdown("camera")
+	)
+
+	var auto_main := "ON" if GameConfig.auto_accelerate else "OFF"
+	var auto_tag := "(Auto Cruise)" if GameConfig.auto_accelerate else "(Manual Control)"
+	MATCH_DD.field_label(_ui_root, "AUTO-DRIVE", ix, y + 378.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "AutoDropdown", "wheel", auto_main, auto_tag, "", _match_dropdown == "auto", _match_dropdown == "auto", Rect2(ix, y + 399.0, iw, 50.0), func():
+		_toggle_match_dropdown("auto")
+	)
+
+	MATCH_DD.field_label(_ui_root, "TACTICAL POWERS", ix, y + 462.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "PowersButton", "bolt", "%d POWERS EQUIPPED" % GameConfig.POWER_ORDER.size(), "", "", false, false, Rect2(ix, y + 483.0, iw, 50.0), func():
+		_match_dropdown = ""
+		_page = 4
 		_rebuild_ui()
-	,GameConfig.auto_accelerate,18)
-	MATCH_SKIN.button(_ui_root,"AutoOff","OFF",Rect2(ix+iw-auto_w,y+493,auto_w,33),func():
-		GameConfig.auto_accelerate=false
-		GameConfig.save_progress()
-		_rebuild_ui()
-	,not GameConfig.auto_accelerate,18)
-	var powers_w:=minf(rw-20,350.0)
-	MATCH_SKIN.art_button(_ui_root,"PowersButton","VIEW 9 TACTICAL POWERS",MATCH_POWERS,Rect2(rx+rw-powers_w,y+546,powers_w,56),func():
-		_powers_modal_open=true
+	, true)
+
+	MATCH_DD.start_cta(_ui_root, "StartButton", Rect2(rx, y + 604.0, rw, 74.0), func():
+		_match_dropdown = ""
+		_start_match()
+	)
+
+	if not _match_dropdown.is_empty() and not _powers_modal_open:
+		_build_match_dropdown_overlay(m)
+
+
+func _build_match_dropdown_overlay(m: Dictionary) -> void:
+	var w: float = m["w"]
+	var h: float = m["h"]
+	var y: float = m["y"]
+	var ix: float = float(m["right_x"]) + 20.0
+	var iw: float = float(m["right_w"]) - 40.0
+
+	var dismiss := Button.new()
+	dismiss.name = "DropdownBackdrop"
+	dismiss.position = Vector2.ZERO
+	dismiss.size = Vector2(w, maxf(720.0, h))
+	dismiss.text = ""
+	var dim := UI.style(Color(0.0, 0.02, 0.04, 0.28), Color.TRANSPARENT, 0, 0)
+	for st_name in ["normal", "hover", "pressed", "focus"]:
+		dismiss.add_theme_stylebox_override(st_name, dim)
+	dismiss.pressed.connect(func():
+		_match_dropdown = ""
 		_rebuild_ui()
 	)
-	MATCH_SKIN.art_button(_ui_root,"StartButton","START MATCH",MATCH_START,Rect2(rx-3,y+615,rw+2,94),_start_match)
+	_ui_root.add_child(dismiss)
+
+	match _match_dropdown:
+		"mode":
+			var dr := Rect2(ix, y + 201.0, iw, 198.0)
+			MATCH_DD.drawer_panel(_ui_root, dr)
+			for i in GameConfig.MODES.size():
+				var mode: Dictionary = GameConfig.MODES[i]
+				MATCH_DD.drawer_option(_ui_root, "Mode%d" % i, String(mode["title"]).to_upper(), String(mode["desc"]), GameConfig.mode_index == i, Rect2(ix + 10.0, dr.position.y + 10.0 + float(i) * 60.0, iw - 20.0, 54.0), func():
+					GameConfig.mode_index = i
+					_match_dropdown = ""
+					GameConfig.save_progress()
+					LanManager.sync_room_match_settings()
+					_rebuild_ui()
+				)
+		"bots":
+			var bots := _bot_options()
+			var dr := Rect2(ix, y + 285.0, iw, 178.0)
+			MATCH_DD.drawer_panel(_ui_root, dr)
+			for i in bots.size():
+				var bo: Array = bots[i]
+				var count: int = int(bo[0])
+				MATCH_DD.drawer_option(_ui_root, "Bot%d" % count, "%s %s" % [String(bo[1]), String(bo[2])], String(bo[3]), GameConfig.bot_count == count, Rect2(ix + 10.0, dr.position.y + 10.0 + float(i) * 54.0, iw - 20.0, 48.0), func():
+					GameConfig.bot_count = count
+					_match_dropdown = ""
+					GameConfig.save_progress()
+					LanManager.sync_room_match_settings()
+					_rebuild_ui()
+				)
+		"camera":
+			var cams := _camera_options()
+			var dr := Rect2(ix, y + 369.0, iw, 178.0)
+			MATCH_DD.drawer_panel(_ui_root, dr)
+			for i in cams.size():
+				var cam: Array = cams[i]
+				MATCH_DD.drawer_option(_ui_root, "Camera%d" % i, "%s %s" % [String(cam[0]), String(cam[1])], String(cam[2]), GameConfig.camera_style == i, Rect2(ix + 10.0, dr.position.y + 10.0 + float(i) * 54.0, iw - 20.0, 48.0), func():
+					GameConfig.camera_style = i
+					_match_dropdown = ""
+					GameConfig.save_progress()
+					_rebuild_ui()
+				)
+		"auto":
+			var autos := _auto_options()
+			var dr := Rect2(ix, y + 453.0, iw, 124.0)
+			MATCH_DD.drawer_panel(_ui_root, dr)
+			for i in autos.size():
+				var opt: Array = autos[i]
+				var enabled: bool = bool(opt[0])
+				var node_id := "AutoOn" if enabled else "AutoOff"
+				MATCH_DD.drawer_option(_ui_root, node_id, "%s %s" % [String(opt[1]), String(opt[2])], String(opt[3]), GameConfig.auto_accelerate == enabled, Rect2(ix + 10.0, dr.position.y + 10.0 + float(i) * 54.0, iw - 20.0, 48.0), func():
+					GameConfig.auto_accelerate = enabled
+					_match_dropdown = ""
+					GameConfig.save_progress()
+					_rebuild_ui()
+				)
+
+
+func _build_powers_header() -> void:
+	var m := _garage_metrics()
+	var w: float = m["w"]
+	var y: float = m["y"]
+	UI.rect(_ui_root, Rect2(0.0, y, w, 52.0), Color("#071320"))
+	GARAGE.rule(_ui_root, Rect2(0.0, y + 50.0, w, 2.0), Color("#1b8eb0"))
+	BUTTONS.slate_button(_ui_root, "PowersTopBackButton", "«  BACK TO MATCH SETUP", Rect2(18.0, y + 8.0, 212.0, 36.0), func():
+		_page = 2
+		_rebuild_ui()
+	, 12)
+	var cx := w * 0.5
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 315.0, y), Vector2(cx + 315.0, y), Vector2(cx + 285.0, y + 50.0), Vector2(cx - 285.0, y + 50.0)]), Color("#0f2334"))
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 315.0, y), Vector2(cx - 309.0, y), Vector2(cx - 280.0, y + 50.0), Vector2(cx - 286.0, y + 50.0)]), GARAGE.AMBER)
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx + 309.0, y), Vector2(cx + 315.0, y), Vector2(cx + 286.0, y + 50.0), Vector2(cx + 280.0, y + 50.0)]), GARAGE.AMBER)
+	UI.label(_ui_root, "PUNCH CAR /", Rect2(cx - 295.0, y + 4.0, 216.0, 42.0), 20, GARAGE.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.label(_ui_root, "ARENA GIFT POWERS", Rect2(cx - 70.0, y + 4.0, 355.0, 42.0), 20, GARAGE.AMBER, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var coin_p := HOME.panel(_ui_root, Rect2(w - 208.0, y + 8.0, 190.0, 36.0), 8)
+	HOME.coin_icon(coin_p, Rect2(8.0, 4.0, 28.0, 28.0))
+	UI.label(coin_p, "%s COINS" % PROFILE.fmt_num(GameConfig.coins), Rect2(42.0, 4.0, 142.0, 28.0), 16, Color("#fbbf24"), true)
+	UI.label(_ui_root, "ALL 9 POWERS EQUIPPED — COLLECT MYSTERY BOXES IN THE ARENA TO TRIGGER (5s DURATION EACH)", Rect2(18.0, y + 57.0, w - 180.0, 24.0), 13, Color("#d4e9ff"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(w - 146.0, y + 56.0, 128.0, 26.0), func():
+		GameConfig.muted = not GameConfig.muted
+		GameConfig.save_progress()
+		_rebuild_ui()
+	, 12)
+
+
+func _build_powers_page() -> void:
+	var m := _garage_metrics()
+	var w: float = m["w"]
+	var h: float = m["h"]
+	var y: float = m["y"]
+	UI.rect(_ui_root, Rect2(0.0, y + 52.0, w, maxf(668.0, h - y - 52.0)), Color(0.016, 0.048, 0.092, 0.78))
+	var lx := 26.0
+	var gx := 15.0
+	var gy := 14.0
+	var cw := (w - lx * 2.0 - gx * 2.0) / 3.0
+	var ch := 171.0
+	var top_y := y + 90.0
+	for i in GameConfig.POWER_ORDER.size():
+		var p_type: int = GameConfig.POWER_ORDER[i]
+		var info: Dictionary = GameConfig.POWERS[p_type]
+		var col := i % 3
+		var row := int(i / 3.0)
+		var cr := Rect2(lx + float(col) * (cw + gx), top_y + float(row) * (ch + gy), cw, ch)
+		MATCH_DD.power_card(_ui_root, "PowerCard%d" % i, p_type, info, cr)
+	var fy := y + 648.0
+	BUTTONS.slate_button(_ui_root, "BackToSetupButton", "«  BACK TO SETUP", Rect2(lx, fy + 2.0, 206.0, 48.0), func():
+		_page = 2
+		_rebuild_ui()
+	, 14)
+	UI.label(_ui_root, "All 9 Arena Powers are active in your tactical loadout", Rect2(lx + 218.0, fy + 8.0, w - lx * 2.0 - 486.0, 36.0), 15, Color("#b8cfe3"), false, HORIZONTAL_ALIGNMENT_CENTER)
+	MATCH_DD.cta_button(_ui_root, "ConfirmLoadoutButton", "CONFIRM LOADOUT  »", Rect2(w - lx - 252.0, fy, 252.0, 52.0), func():
+		_page = 2
+		_rebuild_ui()
+	, 18)
 
 func _start_match() -> void:
 	if LanManager.is_online():

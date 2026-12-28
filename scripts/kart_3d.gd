@@ -101,6 +101,16 @@ var _ai_stuck_timer := 0.0
 var _ai_unstuck_timer := 0.0
 var _ai_unstuck_turn := 1.0
 var _ai_unstuck_cd := 0.0
+var _ai_throttle := 1.0
+var _ai_orbit_accum := 0.0
+var _ai_roam_target := Vector3.ZERO
+var _ai_roam_timer := 0.0
+var _ai_progress_timer := 0.0
+var _ai_progress_pos := Vector3.ZERO
+var _ai_crowd_timer := 0.0
+var _ai_avoid_target: Kart3D = null
+var _ai_avoid_timer := 0.0
+var _ai_flank_sign := 1.0
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 var _skid_emit_timer := 0.0
@@ -170,6 +180,15 @@ func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p
 	is_human_remote = false
 	remote_controlled = false
 	_net_initialized = false
+	_rng.seed = int(Time.get_ticks_usec()) ^ (p_roster * 7919 + 13)
+	_ai_flank_sign = -1.0 if (p_roster % 2 == 0) else 1.0
+	_ai_timer = float(p_roster % 5) * 0.22
+	_ai_roam_timer = 0.0
+	_ai_progress_timer = 0.0
+	_ai_progress_pos = Vector3.ZERO
+	_ai_orbit_accum = 0.0
+	_ai_crowd_timer = 0.0
+	_ai_throttle = 1.0
 	upg_speed = GameConfig.upg_speed if (p_spd < 0 and p_is_player) else (1 if p_spd < 0 else p_spd)
 	upg_punch = GameConfig.upg_punch if (p_pnc < 0 and p_is_player) else (0 if p_pnc < 0 else p_pnc)
 	upg_turn = GameConfig.upg_turn if (p_trn < 0 and p_is_player) else (1 if p_trn < 0 else p_trn)
@@ -1762,7 +1781,7 @@ func _update_movement(delta: float) -> void:
 			_steer_visual = _smooth_turn
 	else:
 		if _ai_unstuck_timer > 0.0:
-			rotation.y += _ai_unstuck_turn * turn_spd * 0.92 * delta
+			rotation.y += _ai_unstuck_turn * turn_spd * 0.96 * delta
 			_steer_visual = _ai_unstuck_turn * 0.9
 			throttle_input = -1.0
 		elif steer_input.length() > 0.08:
@@ -1770,6 +1789,9 @@ func _update_movement(delta: float) -> void:
 			var diff := wrapf(target_yaw - rotation.y, -PI, PI)
 			rotation.y += clampf(diff, -turn_spd * delta, turn_spd * delta)
 			_steer_visual = clampf(diff, -1.0, 1.0)
+			throttle_input = clampf(_ai_throttle, -1.0, 1.0)
+		else:
+			_steer_visual = lerpf(_steer_visual, 0.0, minf(delta * 10.0, 1.0))
 			throttle_input = 1.0
 
 	var forward := -transform.basis.z
@@ -1777,11 +1799,12 @@ func _update_movement(delta: float) -> void:
 	forward = forward.normalized()
 
 	if throttle_input > 0.1:
-		if speed > max_spd:
-			speed = move_toward(speed, max_spd, 14.0 * delta)
+		var tgt_spd := max_spd if is_human else max_spd * clampf(throttle_input, 0.25, 1.0)
+		if speed > tgt_spd:
+			speed = move_toward(speed, tgt_spd, (14.0 if is_human else 28.0) * delta)
 		else:
 			var accel := 58.0 if speed < 0.0 else (52.0 if sprint_active else 46.0)
-			speed = move_toward(speed, max_spd, accel * delta)
+			speed = move_toward(speed, tgt_spd, accel * delta)
 	elif throttle_input < -0.1:
 		var decel := 58.0 if speed > 0.0 else 40.0
 		speed = move_toward(speed, max_rev, decel * delta)
@@ -2331,83 +2354,357 @@ func _trigger_elimination(killer: Kart3D) -> void:
 
 func _update_ai(delta: float) -> void:
 	_ai_unstuck_cd = maxf(0.0, _ai_unstuck_cd - delta)
+	_ai_avoid_timer = maxf(0.0, _ai_avoid_timer - delta)
+	if _ai_avoid_timer <= 0.0:
+		_ai_avoid_target = null
+
 	if _ai_unstuck_timer > 0.0:
 		_ai_unstuck_timer = maxf(0.0, _ai_unstuck_timer - delta)
 		punch_held = false
 		return
+
+	_ai_roam_timer = maxf(0.0, _ai_roam_timer - delta)
+
+	var arena := get_parent().get_parent().get_node_or_null("Arena3D") as Arena3D
 	var horiz_spd := Vector2(velocity.x, velocity.z).length()
-	if throttle_input > 0.5 and horiz_spd < 2.0 and _ai_unstuck_cd <= 0.0:
+	if _ai_progress_pos == Vector3.ZERO:
+		_ai_progress_pos = global_position
+	_ai_progress_timer += delta
+	if _ai_progress_timer >= 1.15:
+		var moved_2d := Vector2(global_position.x - _ai_progress_pos.x, global_position.z - _ai_progress_pos.z).length()
+		_ai_progress_timer = 0.0
+		_ai_progress_pos = global_position
+		if moved_2d < 4.2 and _ai_unstuck_cd <= 0.0:
+			_ai_trigger_unstuck(arena, true)
+			return
+
+	if _ai_throttle > 0.45 and horiz_spd < 2.2 and _ai_unstuck_cd <= 0.0:
 		_ai_stuck_timer += delta
-		if _ai_stuck_timer >= 0.85:
-			_ai_stuck_timer = 0.0
-			_ai_unstuck_timer = 0.72
-			_ai_unstuck_cd = 1.6
-			_ai_unstuck_turn = -1.0 if _rng.randf() < 0.5 else 1.0
-			punch_held = false
+		if _ai_stuck_timer >= 0.72:
+			_ai_trigger_unstuck(arena, true)
 			return
 	else:
-		_ai_stuck_timer = maxf(0.0, _ai_stuck_timer - delta * 2.0)
+		_ai_stuck_timer = maxf(0.0, _ai_stuck_timer - delta * 2.5)
 
 	_ai_timer -= delta
-	if _ai_timer <= 0.0 or not is_instance_valid(_ai_target) or not _ai_target.is_alive:
-		_ai_timer = _rng.randf_range(0.8, 1.6)
-		_ai_target = null
-		var best := INF
-		for n in get_parent().get_children():
-			if n == self or not (n is Kart3D):
-				continue
-			var other := n as Kart3D
-			if not other.is_alive or other.is_falling:
-				continue
-			var d := global_position.distance_to(other.global_position)
-			if d < best:
-				best = d
-				_ai_target = other
+	if _ai_timer <= 0.0 or not is_instance_valid(_ai_target) or not _ai_target.is_alive or _ai_target.is_falling or _ai_target == _ai_avoid_target:
+		_ai_timer = _rng.randf_range(0.95, 1.75)
+		_ai_target = _ai_select_target()
 
 	var desired := Vector2.ZERO
+	var goal_dist := 999.0
+	var is_roaming := _ai_roam_timer > 0.0
 	punch_held = false
-	var arena := get_parent().get_parent().get_node_or_null("Arena3D") as Arena3D
 
-	# Seek nearby Mystery Box if not holding a power
+	# Priority 1: temporary disperse / roam lane after breaking out of a pile or orbit loop.
+	if is_roaming:
+		var to_roam := Vector2(_ai_roam_target.x - global_position.x, _ai_roam_target.z - global_position.z)
+		goal_dist = to_roam.length()
+		if goal_dist < 10.0:
+			_ai_roam_timer = 0.0
+			is_roaming = false
+		else:
+			desired = to_roam.normalized()
+
+	# Priority 2: seek uncrowded nearby Mystery Box if not holding a power.
 	var sought_box := false
-	if held_power == GameConfig.PowerType.NONE and arena != null:
-		var best_box_d := 46.0
-		for m in arena.mystery_boxes:
-			if not m["active"]:
-				continue
-			var mp: Vector3 = m["pos"]
-			var d := Vector2(mp.x - global_position.x, mp.z - global_position.z).length()
-			if d < best_box_d:
-				best_box_d = d
-				desired = Vector2(mp.x - global_position.x, mp.z - global_position.z).normalized()
-				sought_box = true
+	if not is_roaming and held_power == GameConfig.PowerType.NONE and arena != null:
+		var box_pos := _ai_find_uncrowded_box(arena)
+		if box_pos != Vector3.INF:
+			var to_box := Vector2(box_pos.x - global_position.x, box_pos.z - global_position.z)
+			goal_dist = to_box.length()
+			desired = to_box.normalized()
+			sought_box = true
 
-	if not sought_box:
+	# Priority 3: spread engagement & flanking pursuit toward chosen opponent.
+	if not is_roaming and not sought_box:
 		if is_instance_valid(_ai_target):
 			var diff := _ai_target.global_position - global_position
-			desired = Vector2(diff.x, diff.z).normalized()
-			var dist := Vector2(diff.x, diff.z).length()
-			punch_held = (dist < 48.0 and _rng.randf() < 0.75) if has_power(GameConfig.PowerType.MACHINE_GUN) else (dist < 10.5 and _rng.randf() < 0.25)
-			if held_power != GameConfig.PowerType.NONE and (dist < 24.0 or held_power == GameConfig.PowerType.MACHINE_GUN or held_power == GameConfig.PowerType.IRON_SHIELD):
-				if _rng.randf() < 0.08:
-					use_power_3d()
+			var flat := Vector2(diff.x, diff.z)
+			goal_dist = flat.length()
+			var base_dir := flat.normalized() if goal_dist > 0.05 else Vector2(sin(rotation.y), cos(rotation.y))
+			if goal_dist > 14.0:
+				var perp := Vector2(-base_dir.y, base_dir.x) * _ai_flank_sign
+				desired = (base_dir + perp * 0.28).normalized()
+			else:
+				desired = base_dir
 		else:
 			desired = Vector2(-global_position.x, -global_position.z).normalized()
-			punch_held = false
 
-	# Pit & Wall Avoidance
+	desired = _ai_apply_separation(delta, arena, desired)
+	desired = _ai_avoid_hazards_and_walls(arena, desired)
+	steer_input = desired.normalized() if desired.length() > 0.01 else Vector2.ZERO
+
+	# Angle-modulated throttle + continuous orbit detector prevents fixed-radius circling around targets/boxes.
+	var angle_diff := 0.0
+	if steer_input.length() > 0.08:
+		var target_yaw := atan2(-steer_input.x, -steer_input.y)
+		angle_diff = wrapf(target_yaw - rotation.y, -PI, PI)
+		var abs_diff := absf(angle_diff)
+		if abs_diff > 2.05 and goal_dist < 14.0:
+			_ai_throttle = -0.35
+		elif abs_diff > 1.25:
+			_ai_throttle = 0.28
+		elif abs_diff > 0.72:
+			_ai_throttle = 0.62
+		else:
+			_ai_throttle = 1.0
+
+		if abs_diff > 0.78 and horiz_spd > 4.0 and goal_dist < 22.0:
+			_ai_orbit_accum += abs_diff * delta * 2.4
+			if _ai_orbit_accum >= 5.2:
+				_ai_trigger_unstuck(arena, true)
+				return
+		else:
+			_ai_orbit_accum = maxf(0.0, _ai_orbit_accum - delta * 4.5)
+	else:
+		_ai_throttle = 1.0
+		_ai_orbit_accum = 0.0
+
+	if not is_roaming and not sought_box and is_instance_valid(_ai_target):
+		var facing_target := absf(angle_diff) < 0.72 or has_power(GameConfig.PowerType.SPIN_360)
+		if has_power(GameConfig.PowerType.MACHINE_GUN):
+			punch_held = goal_dist < 48.0 and absf(angle_diff) < 0.62
+		elif goal_dist < 9.6 and facing_target:
+			punch_held = (_glove_state == 0)
+		if held_power != GameConfig.PowerType.NONE and (goal_dist < 24.0 or held_power == GameConfig.PowerType.MACHINE_GUN or held_power == GameConfig.PowerType.IRON_SHIELD):
+			if _rng.randf() < 0.08:
+				use_power_3d()
+
+
+func _ai_trigger_unstuck(arena: Arena3D, break_cluster: bool) -> void:
+	_ai_stuck_timer = 0.0
+	_ai_orbit_accum = 0.0
+	_ai_crowd_timer = 0.0
+	_ai_unstuck_timer = 0.56
+	_ai_unstuck_cd = 1.45
+	_ai_unstuck_turn = -1.0 if _rng.randf() < 0.5 else 1.0
+	punch_held = false
+	if break_cluster:
+		if is_instance_valid(_ai_target):
+			_ai_avoid_target = _ai_target
+			_ai_avoid_timer = 3.2
+		_ai_target = null
+		_ai_pick_roam_point(arena)
+
+
+func _ai_pick_roam_point(arena: Arena3D) -> void:
+	var best_pt := Vector3.ZERO
+	var best_score := -INF
+	var parent := get_parent()
+	if arena != null and not arena.open_spawn_points.is_empty():
+		var pts := arena.open_spawn_points
+		for _try in 8:
+			var cand: Vector3 = pts[_rng.randi_range(0, pts.size() - 1)]
+			var d := Vector2(cand.x - global_position.x, cand.z - global_position.z).length()
+			if d < 24.0:
+				continue
+			var crowd := _count_cars_near(parent, cand, 22.0)
+			var score := minf(d, 95.0) - float(crowd) * 35.0 - absf(cand.y - global_position.y) * 2.5
+			if score > best_score:
+				best_score = score
+				best_pt = cand
+	else:
+		for _try in 8:
+			var cand := Vector3(_rng.randf_range(-Arena3D.HALF_W + 28.0, Arena3D.HALF_W - 28.0), global_position.y, _rng.randf_range(-Arena3D.HALF_H + 26.0, Arena3D.HALF_H - 26.0))
+			if arena != null and _is_near_pit(arena, cand, 13.0):
+				continue
+			var d := Vector2(cand.x - global_position.x, cand.z - global_position.z).length()
+			if d < 28.0:
+				continue
+			var crowd := _count_cars_near(parent, cand, 24.0)
+			var score := minf(d, 95.0) - float(crowd) * 35.0
+			if score > best_score:
+				best_score = score
+				best_pt = cand
+	_ai_roam_target = best_pt
+	_ai_roam_timer = 2.0 if best_score > -INF else 0.0
+
+
+func _count_cars_near(parent: Node, pos: Vector3, radius: float) -> int:
+	if parent == null:
+		return 0
+	var count := 0
+	for n in parent.get_children():
+		if n == self or not (n is Kart3D):
+			continue
+		var k := n as Kart3D
+		if k.is_alive and not k.is_falling and Vector2(k.global_position.x - pos.x, k.global_position.z - pos.z).length() < radius:
+			count += 1
+	return count
+
+
+func _is_near_pit(arena: Arena3D, pos: Vector3, extra: float) -> bool:
+	for p in arena.pits:
+		var pp: Vector3 = p["pos"]
+		if Vector2(pos.x - pp.x, pos.z - pp.z).length() < float(p["radius"]) + extra:
+			return true
+	return false
+
+
+func _ai_select_target() -> Kart3D:
+	var parent := get_parent()
+	if parent == null:
+		return null
+	var karts: Array[Kart3D] = []
+	for n in parent.get_children():
+		if n is Kart3D:
+			var k := n as Kart3D
+			if k != self and k.is_alive and not k.is_falling:
+				karts.append(k)
+	if karts.is_empty():
+		return null
+
+	var best_kart: Kart3D = null
+	var best_score := INF
+	for other in karts:
+		var diff := other.global_position - global_position
+		var flat_d := Vector2(diff.x, diff.z).length()
+		var score := flat_d + absf(diff.y) * 4.2
+		var hunter_count := 0
+		var crowd_count := 0
+		for peer in karts:
+			if peer == other:
+				continue
+			if peer._ai_target == other and not peer.is_player:
+				hunter_count += 1
+			if peer.global_position.distance_to(other.global_position) < 22.0:
+				crowd_count += 1
+		score += float(hunter_count) * 34.0
+		if crowd_count >= 2:
+			score += float(crowd_count - 1) * 26.0
+		if other == _ai_avoid_target and karts.size() > 1:
+			score += 90.0
+		if other == _ai_target:
+			score -= 12.0
+		if other.is_player and hunter_count < 2 and flat_d < 40.0:
+			score -= 6.0
+		score += _rng.randf_range(0.0, 8.0)
+		if score < best_score:
+			best_score = score
+			best_kart = other
+	return best_kart
+
+
+func _ai_find_uncrowded_box(arena: Arena3D) -> Vector3:
+	var parent := get_parent()
+	var best_pos := Vector3.INF
+	var best_d := 26.0
+	for m in arena.mystery_boxes:
+		if not m["active"]:
+			continue
+		var mp: Vector3 = m["pos"]
+		if absf(mp.y - global_position.y) > 4.5:
+			continue
+		var d := Vector2(mp.x - global_position.x, mp.z - global_position.z).length()
+		if d >= best_d:
+			continue
+		var contested := false
+		var near_box := 0
+		if parent != null:
+			for n in parent.get_children():
+				if n == self or not (n is Kart3D):
+					continue
+				var peer := n as Kart3D
+				if not peer.is_alive or peer.is_falling:
+					continue
+				var pd := Vector2(mp.x - peer.global_position.x, mp.z - peer.global_position.z).length()
+				if pd < 11.5:
+					near_box += 1
+				if pd < d * 0.85 or near_box >= 2:
+					contested = true
+					break
+		if not contested:
+			best_d = d
+			best_pos = mp
+	return best_pos
+
+
+func _ai_apply_separation(delta: float, arena: Arena3D, desired: Vector2) -> Vector2:
+	var parent := get_parent()
+	if parent == null:
+		return desired
+	var close_others := 0
+	var out := desired
+	for n in parent.get_children():
+		if n == self or not (n is Kart3D):
+			continue
+		var other := n as Kart3D
+		if not other.is_alive or other.is_falling:
+			continue
+		var away := Vector2(global_position.x - other.global_position.x, global_position.z - other.global_position.z)
+		var d := away.length()
+		if d < 12.5:
+			close_others += 1
+		var min_sep := 5.5 if other == _ai_target else 11.0
+		if d < min_sep and d > 0.05:
+			var nrm := away / d
+			out += nrm * ((min_sep - d) / min_sep) * 1.95
+	if close_others >= 3 and _ai_roam_timer <= 0.0:
+		_ai_crowd_timer += delta
+		if _ai_crowd_timer >= 1.6:
+			_ai_crowd_timer = 0.0
+			_ai_avoid_target = _ai_target
+			_ai_avoid_timer = 3.0
+			_ai_pick_roam_point(arena)
+	else:
+		_ai_crowd_timer = maxf(0.0, _ai_crowd_timer - delta * 2.0)
+	return out
+
+
+func _ai_avoid_hazards_and_walls(arena: Arena3D, desired: Vector2) -> Vector2:
+	var out := desired
 	if arena != null and not has_power(GameConfig.PowerType.PIT_HOVER):
 		for p in arena.pits:
 			var pp: Vector3 = p["pos"]
-			var pr: float = float(p["radius"]) + 9.0
+			var pr := float(p["radius"]) + 9.5
 			var away := Vector2(global_position.x - pp.x, global_position.z - pp.z)
 			var dist := away.length()
 			if dist < pr and dist > 0.05:
-				desired += away.normalized() * ((pr - dist) / pr) * 3.5
+				var out_n := away / dist
+				var tan_a := Vector2(-out_n.y, out_n.x)
+				if tan_a.dot(desired) < 0.0:
+					tan_a = -tan_a
+				var urgency := (pr - dist) / pr
+				out += out_n * (urgency * 3.2) + tan_a * (0.9 + urgency * 1.3)
 
-	if absf(global_position.x) > Arena3D.HALF_W - 18.0:
-		desired.x += -signf(global_position.x) * 2.5
-	if absf(global_position.z) > Arena3D.HALF_H - 18.0:
-		desired.y += -signf(global_position.z) * 2.5
+	# Forward 3D wall/barrier raycasts (ignore drivable floor/ramp normals >= 0.45).
+	var world := get_world_3d()
+	var space := world.direct_space_state if world != null else null
+	if space != null:
+		var fwd3 := -global_transform.basis.z
+		fwd3.y = 0.0
+		if fwd3.length_squared() > 0.01:
+			fwd3 = fwd3.normalized()
+			var origin := global_position + Vector3(0.0, 1.05, 0.0)
+			var right2 := Vector2(-fwd3.z, fwd3.x)
+			var hit_l := _cast_wall_ray(space, origin, fwd3.rotated(Vector3.UP, 0.45), 11.5)
+			var hit_r := _cast_wall_ray(space, origin, fwd3.rotated(Vector3.UP, -0.45), 11.5)
+			var hit_c := _cast_wall_ray(space, origin, fwd3, 9.5)
+			if hit_l > 0.0:
+				out += right2 * hit_l * 2.8
+			if hit_r > 0.0:
+				out -= right2 * hit_r * 2.8
+			if hit_c > 0.0:
+				out += right2 * (_ai_flank_sign * hit_c * 3.1)
 
-	steer_input = desired.normalized() if desired.length() > 0.01 else Vector2.ZERO
+	var uses_custom_mesh := arena != null and (arena.antarctica_entry != null or arena.skate_entry != null)
+	if not uses_custom_mesh:
+		if absf(global_position.x) > Arena3D.HALF_W - 18.0:
+			out.x += -signf(global_position.x) * 2.6
+		if absf(global_position.z) > Arena3D.HALF_H - 18.0:
+			out.y += -signf(global_position.z) * 2.6
+	return out
+
+
+func _cast_wall_ray(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, reach: float) -> float:
+	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * reach, 1, [get_rid()])
+	var hit := space.intersect_ray(query)
+	if hit.is_empty():
+		return 0.0
+	var nrm: Vector3 = hit["normal"]
+	if nrm.y >= 0.45:
+		return 0.0
+	var hit_pos: Vector3 = hit["position"]
+	var dist := origin.distance_to(hit_pos)
+	return clampf((reach - dist) / reach, 0.0, 1.0)

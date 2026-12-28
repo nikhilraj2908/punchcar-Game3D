@@ -63,32 +63,18 @@ func build(arena) -> void:
 
 	# Outer ocean perimeter safety guards along open lake shores (allows ringouts only above low lip).
 	_build_sea_guards(bowl)
-
-	# Build 12 Blast Gates placed squarely on flat snow/ice courts with clear corridors.
-	var gate_specs := [
-		{"pos": Vector3(-148.0, 0.96, 22.0), "yaw": -PI * 0.5},
-		{"pos": Vector3(-145.0, 1.38, 44.0), "yaw": -PI * 0.5},
-		{"pos": Vector3(-128.0, 2.14, 62.0), "yaw": -PI * 0.5},
-		{"pos": Vector3(-94.0, 0.02, -36.0), "yaw": -PI * 0.40},
-		{"pos": Vector3(-58.0, 0.02, -96.0), "yaw": PI},
-		{"pos": Vector3(-27.0, 0.02, -104.0), "yaw": PI},
-		{"pos": Vector3(58.0, 0.02, -94.0), "yaw": PI},
-		{"pos": Vector3(0.0, 0.02, -102.0), "yaw": PI}, # Index 7 (Gate 08): Player spawn overlooking Ice Lake!
-		{"pos": Vector3(94.0, 0.02, -36.0), "yaw": PI * 0.40},
-		{"pos": Vector3(148.0, 0.96, 22.0), "yaw": PI * 0.5},
-		{"pos": Vector3(145.0, 1.38, 44.0), "yaw": PI * 0.5},
-		{"pos": Vector3(128.0, 2.14, 62.0), "yaw": PI * 0.5},
-	]
-	for spec in gate_specs:
-		var lane := Node3D.new()
-		lane.name = "Gate%02d" % (lanes.size() + 1)
-		add_child(lane)
-		lane.position = spec["pos"]
-		lane.rotation.y = float(spec["yaw"])
-		lanes.append(lane)
-		arena.gate_positions.append(lane.to_global(Vector3(0.0, 0.05, 6.0)))
-		arena.gate_yaws.append(lane.rotation.y)
-		_frame(lane, lanes.size())
+	arena.gate_positions.clear()
+	arena.gate_yaws.clear()
+	arena.gate_shutters.clear()
+	var obs_pts: Array = []
+	for pp in pickups():
+		obs_pts.append(pp)
+	if props != null:
+		for c in props.get_children():
+			var nm := String(c.name)
+			if "station_legs" in nm or "Pump" in nm or "woodencrate" in nm or "snowRock_big" in nm:
+				obs_pts.append((c as Node3D).global_position)
+	arena.open_spawn_points = Art.collect_flat_open_spawns(points, Rect2(-148.0, -106.0, 296.0, 180.0), -0.35, 3.0, obs_pts)
 
 	# Keep asset credit cleanly visible in the environment.
 	var label := Label3D.new()
@@ -235,68 +221,11 @@ func reset() -> void:
 	elapsed = 0.0
 	_handed_off = false
 	entries.clear()
-	for i in doors.size():
-		var door: Node3D = doors[i]
-		door.visible = true
-		door.scale.y = 1.0
-		door.position.y = 0.0
-		if i < door_timers.size():
-			door_timers[i] = 0.0
 
 
-func enter(kart: Node3D, index: int, initial: bool) -> void:
-	var lane := lanes[index]
-	kart.rotation = lane.rotation
-	if initial:
-		entries.append({"car": kart, "slot": index})
-	else:
-		if index >= 0 and index < door_timers.size():
-			door_timers[index] = 1.65
+func enter(_kart: Node3D, _index: int, _initial: bool) -> void:
+	pass
 
 
-func _process(delta: float) -> void:
-	var game := get_parent().get_parent()
-	if not game or not ("camera" in game):
-		return
-	var cam: Camera3D = game.camera
-	if not is_instance_valid(cam):
-		return
-	var arena := get_parent()
-	var starting: bool = not arena.match_active and game.countdown_timer > 0 and elapsed < 3.2
-	elapsed = minf(3.2, elapsed + delta) if starting else 3.2
-	var lift := smoothstep(0.18, 1.12, elapsed)
-	var drive := smoothstep(0.93, 2.92, elapsed)
-	for i in doors.size():
-		var door: Node3D = doors[i]
-		var dlift := lift
-		if not starting:
-			var dt: float = door_timers[i] if i < door_timers.size() else 0.0
-			if dt > 0.0:
-				door_timers[i] = maxf(0.0, dt - delta)
-				dlift = smoothstep(0.0, 0.28, 1.65 - door_timers[i]) if door_timers[i] > 0.4 else smoothstep(0.0, 0.4, door_timers[i])
-			else:
-				dlift = 0.0
-		door.visible = dlift < 0.999
-		door.scale.y = maxf(0.001, 1.0 - dlift)
-		door.position.y = 7.57 * dlift
-	for entry in entries:
-		var k = entry.car
-		if not is_instance_valid(k):
-			continue
-		var lane := lanes[entry.slot]
-		k.global_position = lane.to_global(Vector3(0.0, 0.05, lerpf(6.0, -15.0, drive)))
-		if k == game.player_kart and elapsed < 2.25:
-			var eye := lane.to_global(Vector3(6.0, 4.5, -23.0))
-			cam.look_at_from_position(eye, lane.to_global(Vector3(0.0, 3.5, -drive * 12.0)), Vector3.UP)
-			game._camera_initialized = false
-	if elapsed >= 2.25 and not _handed_off:
-		_handed_off = true
-		game._camera_initialized = true
-	if elapsed >= 3.2:
-		entries.clear()
-	if not is_instance_valid(game.player_kart):
-		return
-	for lane in lanes:
-		var a := lane.to_local(cam.global_position)
-		var b := lane.to_local(game.player_kart.global_position) + Vector3.UP * 1.5
-		lane.get_node("Header").visible = elapsed < 2.25 or AABB(Vector3(-8.5, 7.3, -1.6), Vector3(17.0, 3.0, 3.2)).intersects_segment(a, b) == null
+func _process(_delta: float) -> void:
+	pass

@@ -46,13 +46,13 @@ func _ready() -> void:
 	var match_node = load("res://scenes/Match3D.tscn").instantiate()
 	add_child(match_node)
 	await get_tree().process_frame
-	check(match_node.arena.gate_positions.size() == 12, "12 gates")
+	check(match_node.arena.gate_positions.is_empty(), "arena gates removed")
 	check(match_node.arena.pits.size() == 5, "5 plasma pits")
 	check(match_node.arena.mystery_boxes.size() == 12, "12 power boxes")
 	check(match_node.alive_karts.size() == 2, "player + bot spawn")
 	var player: Kart3D = match_node.player_kart
 	var bot: Kart3D = match_node.alive_karts[1]
-	check(player.global_position.distance_to(match_node.arena.gate_positions[7]) < 0.01, "player spawns at south-center gate")
+	check(absf(player.global_position.x) < Arena3D.HALF_W - 10.0 and absf(player.global_position.z) < Arena3D.HALF_H - 10.0 and player.global_position.distance_to(bot.global_position) >= 8.0, "cars spawn openly inside arena away from each other")
 	check(not is_instance_valid(bot._locator_ring), "bot never gets local-player ring")
 	await get_tree().create_timer(3.4).timeout
 	check(match_node.arena.match_active, "countdown enables arena")
@@ -110,5 +110,47 @@ func _ready() -> void:
 	check(match_node.alive_karts.size() == 2 and match_node.arena.pits.size() == 5, "replay resets roster and trap")
 	match_node.queue_free()
 	await get_tree().process_frame
+
+	# 12-car AI spread, engagement & anti-circling regression check
+	GameConfig.bot_count = 11
+	GameConfig.arena_index = 0
+	var ai_match = load("res://scenes/Match3D.tscn").instantiate()
+	add_child(ai_match)
+	await get_tree().process_frame
+	ai_match.countdown_timer = 0.0
+	ai_match.playing = true
+	ai_match.arena.match_active = true
+	var ai_stats := {"punches": 0}
+	for k in ai_match.alive_karts:
+		k.input_enabled = true
+		k.spawn_shield_timer = 0.0
+		if not k.is_player:
+			k.punch_fired_3d.connect(func(_s, _m, _c, _f): ai_stats["punches"] = int(ai_stats["punches"]) + 1)
+	var max_cluster := 0
+	var orbit_stalls := 0
+	for step_i in 360:
+		await get_tree().physics_frame
+		if step_i % 30 == 0 and step_i >= 60:
+			for a in ai_match.alive_karts:
+				if not is_instance_valid(a) or not a.is_alive:
+					continue
+				var near := 0
+				for b in ai_match.alive_karts:
+					if is_instance_valid(b) and b.is_alive and a.global_position.distance_to(b.global_position) < 16.0:
+						near += 1
+				max_cluster = maxi(max_cluster, near)
+				if not a.is_player and a._ai_orbit_accum > 4.6:
+					orbit_stalls += 1
+	var distinct_targets := {}
+	for k in ai_match.alive_karts:
+		if is_instance_valid(k) and not k.is_player and is_instance_valid(k._ai_target):
+			distinct_targets[k._ai_target.get_instance_id()] = true
+	var ai_punches: int = int(ai_stats["punches"])
+	check(distinct_targets.size() >= 4, "bots spread targets across arena (count=%d)" % distinct_targets.size())
+	check(max_cluster <= 6, "bots avoid single-spot mega-clustering (max_cluster=%d)" % max_cluster)
+	check(ai_punches >= 4 and orbit_stalls == 0, "bots engage combats without circling loops (punches=%d orbit_stalls=%d)" % [ai_punches, orbit_stalls])
+	ai_match.queue_free()
+	await get_tree().process_frame
+
 	print("SMOKE TEST COMPLETE: ", failures, " failures")
 	get_tree().quit(0 if failures == 0 else 1)

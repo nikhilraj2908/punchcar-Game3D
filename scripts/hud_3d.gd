@@ -314,7 +314,7 @@ func _process(delta: float) -> void:
 		_speed_lbl.text = "IN %ds" % eta_sec if _respawn_eta > 0.05 else "OUT"
 		_health_bar.value = 0.0
 		_health_lbl.text = "RESPAWNING IN %ds..." % eta_sec if _respawn_eta > 0.05 else "RESPAWNING..."
-		_bridge_lbl.text = "RETURNING TO GATE"
+		_bridge_lbl.text = "RETURNING TO ARENA"
 		_bridge_lbl.add_theme_color_override("font_color", Color("#fb923c"))
 
 	if is_instance_valid(_controls_layer) and _controls_layer.visible:
@@ -1353,9 +1353,6 @@ class RadarView extends Control:
 			return
 		var sx := r * 0.69 / Arena3D.HALF_W
 		var sz := r * 0.69 / Arena3D.HALF_H
-		# 12 Blast Gates
-		for gp in arena.gate_positions:
-			draw_circle(c + Vector2(gp.x * sx, gp.z * sz), 2.5, Color("#fb923c"))
 		# Pits & Trap Circles
 		for p in arena.pits:
 			var pp: Vector3 = p["pos"]

@@ -422,3 +422,87 @@ func _sky_deck() -> void:
 	var drift := ship.create_tween().set_loops()
 	drift.tween_property(ship,"position:x",65.0,35.0).set_trans(Tween.TRANS_SINE)
 	drift.tween_property(ship,"position:x",-50.0,35.0).set_trans(Tween.TRANS_SINE)
+
+
+static func collect_flat_open_spawns(mesh_tris: PackedVector3Array, bounds_xz: Rect2, min_y: float, max_y: float, obstacles_xz: Array = []) -> Array[Vector3]:
+	var tris: Array = []
+	var end_bx := bounds_xz.position.x + bounds_xz.size.x
+	var end_bz := bounds_xz.position.y + bounds_xz.size.y
+	for i in range(0, mesh_tris.size() - 2, 3):
+		var a := mesh_tris[i]
+		var b := mesh_tris[i + 1]
+		var c := mesh_tris[i + 2]
+		var maxx := maxf(a.x, maxf(b.x, c.x))
+		var minx := minf(a.x, minf(b.x, c.x))
+		var maxz := maxf(a.z, maxf(b.z, c.z))
+		var minz := minf(a.z, minf(b.z, c.z))
+		if maxx < bounds_xz.position.x - 5.0 or minx > end_bx + 5.0 or maxz < bounds_xz.position.y - 5.0 or minz > end_bz + 5.0:
+			continue
+		var miny := minf(a.y, minf(b.y, c.y))
+		var maxy := maxf(a.y, maxf(b.y, c.y))
+		if maxy < min_y - 0.5 or miny > max_y + 5.5:
+			continue
+		var cross_n := (b - a).cross(c - a)
+		var len_n := cross_n.length()
+		if len_n < 1e-5:
+			continue
+		var ny := absf(cross_n.y / len_n)
+		tris.append([a, b, c, minx, maxx, minz, maxz, ny])
+
+	var out: Array[Vector3] = []
+	var x := bounds_xz.position.x + 8.0
+	while x < end_bx - 8.0:
+		var z := bounds_xz.position.y + 8.0
+		while z < end_bz - 8.0:
+			var clear_obs := true
+			for obs in obstacles_xz:
+				var ov: Vector3 = obs
+				if Vector2(x - ov.x, z - ov.z).length() < 8.0:
+					clear_obs = false
+					break
+			if clear_obs:
+				var center_y := _sample_flat_floor_y(x, z, tris, min_y, max_y)
+				if center_y > -9000.0:
+					var flat_ok := true
+					for off: Vector2 in [Vector2(4.2, 0.0), Vector2(-4.2, 0.0), Vector2(0.0, 4.2), Vector2(0.0, -4.2)]:
+						var ny_val := _sample_flat_floor_y(x + off.x, z + off.y, tris, min_y, max_y)
+						if ny_val <= -9000.0 or absf(ny_val - center_y) > 0.28:
+							flat_ok = false
+							break
+					if flat_ok:
+						out.append(Vector3(x, center_y + 0.35, z))
+			z += 15.0
+		x += 15.0
+	return out
+
+
+static func _sample_flat_floor_y(px: float, pz: float, tris: Array, min_y: float, max_y: float) -> float:
+	var best_y := -9999.0
+	var best_ny := 0.0
+	var ys: Array[float] = []
+	for t in tris:
+		if px < float(t[3]) or px > float(t[4]) or pz < float(t[5]) or pz > float(t[6]):
+			continue
+		var a: Vector3 = t[0]
+		var b: Vector3 = t[1]
+		var c: Vector3 = t[2]
+		var denom := (b.z - c.z) * (a.x - c.x) + (c.x - b.x) * (a.z - c.z)
+		if absf(denom) < 1e-6:
+			continue
+		var u := ((b.z - c.z) * (px - c.x) + (c.x - b.x) * (pz - c.z)) / denom
+		var v := ((c.z - a.z) * (px - c.x) + (a.x - c.x) * (pz - c.z)) / denom
+		var w := 1.0 - u - v
+		if u < -0.001 or v < -0.001 or w < -0.001:
+			continue
+		var y := u * a.y + v * b.y + w * c.y
+		ys.append(y)
+		var ny: float = float(t[7])
+		if y >= min_y and y <= max_y and y > best_y:
+			best_y = y
+			best_ny = ny
+	if best_y <= -9000.0 or best_ny < 0.92:
+		return -9999.0
+	for yv in ys:
+		if yv > best_y + 0.45 and yv < best_y + 5.0:
+			return -9999.0
+	return best_y

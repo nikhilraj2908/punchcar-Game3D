@@ -1,5 +1,5 @@
 extends Node3D
-## Root 3D Match Controller: spawns karts at 12 Blast Gates, handles 9 tactical powers,
+## Root 3D Match Controller: spawns karts openly inside the arena, handles 9 tactical powers,
 ## countdown, frenzy mode, survival shrinking ring, 3D particle FX, camera shake, and 3 game modes.
 
 const KART_SCENE := preload("res://scenes/Kart3D.tscn")
@@ -49,9 +49,6 @@ var _round_generation := 0
 var _power_block_hint_at := -10.0
 var _last_leaderboard := ""
 var _camera_initialized := false
-var _gate_intro_timer := 0.0
-var _gate_intro_gate_idx := 7
-var _gate_intro_side := 1.0
 var _survival_player_rank := 0
 var _net_sync_timer := 0.0
 var _waiting_for_peers := false
@@ -157,15 +154,17 @@ func _host_start_online_round() -> void:
 	_online_round_started = true
 	start_match()
 	if multiplayer.multiplayer_peer != null:
-		_rpc_client_begin_round.rpc(LanManager.pending_roster, arena.get_all_mystery_powers(), time_left, countdown_timer)
+		var spawns: Array = []
+		for k in alive_karts:
+			if is_instance_valid(k):
+				spawns.append({"r": k.roster_idx, "pos": k.global_position, "yaw": k.rotation.y})
+		_rpc_client_begin_round.rpc(LanManager.pending_roster, arena.get_all_mystery_powers(), time_left, countdown_timer, spawns)
 
 
 func start_match() -> void:
 	_round_generation += 1
 	_last_leaderboard = ""
 	_camera_initialized = false
-	_gate_intro_timer = 0.0
-	_gate_intro_gate_idx = 7
 	_survival_player_rank = 0
 	_spectate_idx = 0
 	_spectate_kart = null
@@ -264,16 +263,21 @@ func start_match() -> void:
 			_spawn_kart(i)
 
 
-func _spawn_kart(roster_idx: int) -> void:
+func _spawn_kart(roster_idx: int, forced_pos: Vector3 = Vector3.INF, forced_yaw: float = NAN) -> Kart3D:
 	var k := KART_SCENE.instantiate() as Kart3D
-	# Same south-centre Gate 07 slot as the web reference (index 7).
-	var gate_idx := (7 + roster_idx) % maxi(1, arena.gate_positions.size())
-	var pos: Vector3 = arena.gate_positions[gate_idx] if not arena.gate_positions.is_empty() else Vector3(0, 1, 20)
-	var gate_hold := (countdown_timer + 1.55) if countdown_timer > 0.0 else 1.95
-	var gate_delay := 0.65 if countdown_timer > 0.0 else 0.0
-	arena.open_gate(gate_idx, gate_hold, countdown_timer <= 0.0, gate_delay)
+	var used_positions: Array[Vector3] = []
+	for ak in alive_karts:
+		if is_instance_valid(ak):
+			used_positions.append(ak.global_position)
+	var pos := forced_pos
+	var yaw := forced_yaw
+	if not is_finite(pos.x) or is_nan(yaw):
+		var spawn: Dictionary = arena.get_random_spawn_transform(used_positions)
+		pos = spawn["pos"]
+		yaw = float(spawn["yaw"])
 	karts_root.add_child(k)
-	k.look_at_from_position(pos, Vector3.ZERO, Vector3.UP)
+	k.global_position = pos
+	k.rotation = Vector3(0.0, yaw, 0.0)
 
 	var is_net := LanManager.is_online() and roster_idx < roster_profiles.size() and bool(roster_profiles[roster_idx].has("slot"))
 	var is_local_kart := (roster_idx == local_roster_idx) if is_net else (roster_idx == 0)
@@ -305,17 +309,18 @@ func _spawn_kart(roster_idx: int) -> void:
 		_respawn_countdown = 0.0
 		_last_cam_target = pos
 		_last_cam_yaw = k.rotation.y
-		_gate_intro_gate_idx = gate_idx
-		_gate_intro_timer = 1.65
-		_gate_intro_side = _pick_gate_intro_side(gate_idx)
 		_camera_initialized = false
 		hud.bind_match(player_kart, arena)
 		k.power_use_requested.connect(_on_local_use_power)
 
 	k.kills = roster_kills[roster_idx]
 	k.streak = roster_streaks[roster_idx]
-	k.boost_timer = 0.65
-	k.speed = 12.0
+	if countdown_timer <= 0.0:
+		k.boost_timer = 0.65
+		k.speed = 12.0
+	else:
+		k.boost_timer = 0.0
+		k.speed = 0.0
 	k.input_enabled = countdown_timer <= 0.0
 	k.set_physics_process(k.remote_controlled or k.input_enabled)
 	if not is_net or LanManager.is_host():
@@ -329,11 +334,7 @@ func _spawn_kart(roster_idx: int) -> void:
 		k.punch_fired_3d.connect(_on_kart_punch_fired)
 	k.skid_mark_3d.connect(_on_skid_mark)
 	alive_karts.append(k)
-	var custom_entry = arena.antarctica_entry if arena.antarctica_entry != null else arena.skate_entry
-	if custom_entry != null:
-		custom_entry.enter(k, gate_idx, countdown_timer > 0.0)
-		if is_local_kart and countdown_timer > 0.0:
-			_gate_intro_timer = 0.0
+	return k
 
 
 func _find_kart_by_roster(r_idx: int) -> Kart3D:
@@ -366,8 +367,6 @@ func _process(delta: float) -> void:
 		Sound3D.set_listener(_last_cam_target, _camera_initialized)
 	_step_fx(delta)
 	_respawn_countdown = maxf(0.0, _respawn_countdown - delta)
-	if playing and countdown_timer <= 0.0 and _gate_intro_timer > 0.0:
-		_gate_intro_timer = maxf(0.0, _gate_intro_timer - delta)
 	if match_state == MatchState.PLAYING:
 		_update_camera(delta)
 		_sync_spectator_hud()
@@ -599,26 +598,7 @@ func _update_camera(delta: float) -> void:
 
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if _gate_intro_timer > 0.0 and is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
-		var exit_elapsed := maxf(0.0, 1.65 - _gate_intro_timer - 0.40)
-		var u: float = 0.0 if countdown_timer > 0.0 else clampf(exit_elapsed / 1.25, 0.0, 1.0)
-		var s: float = u * u * (3.0 - 2.0 * u)
-		var g_idx: int = _gate_intro_gate_idx
-		var gate_pos: Vector3 = arena.gate_positions[g_idx] if (g_idx >= 0 and g_idx < arena.gate_positions.size()) else target
-		var orbit_ang: float = yaw + lerpf(_gate_intro_side * 2.45, 0.0, s)
-		var intro_dir := Vector3(sin(orbit_ang), 0.0, cos(orbit_ang))
-		var orbit_dist: float = lerpf(21.5, Vector2(offset.x, offset.z).length(), s)
-		var orbit_h: float = lerpf(6.8, offset.y, s)
-		var pivot := gate_pos.lerp(target, s)
-		var intro_cam := pivot + intro_dir * orbit_dist + Vector3(0.0, orbit_h, 0.0)
-		if GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
-			intro_cam = (gate_pos + intro_dir * 21.5 + Vector3(0.0, 6.8, 0.0)).lerp(target + offset, s)
-		intro_cam.x = clampf(intro_cam.x, -Arena3D.HALF_W + 4.5, Arena3D.HALF_W - 4.5)
-		intro_cam.z = clampf(intro_cam.z, -Arena3D.HALF_H + 4.5, Arena3D.HALF_H - 4.5)
-		var gate_look := player_kart.global_position.lerp(gate_pos, 0.30 * (1.0 - s)) + Vector3(0.0, 2.2, 0.0)
-		desired_cam = intro_cam
-		desired_look = gate_look.lerp(desired_look, s)
-	elif is_instance_valid(arena) and arena.antarctica_entry != null and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and arena.antarctica_entry != null and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
@@ -641,38 +621,12 @@ func _update_camera(delta: float) -> void:
 		camera.global_position = desired_cam
 		_camera_initialized = true
 	else:
-		var lerp_rate := 12.0 if _gate_intro_timer > 0.0 else 9.0
-		camera.global_position = camera.global_position.lerp(desired_cam, clampf(delta * lerp_rate, 0.0, 1.0)) + shake_vec
+		camera.global_position = camera.global_position.lerp(desired_cam, clampf(delta * 9.0, 0.0, 1.0)) + shake_vec
 	camera.look_at(desired_look, Vector3.UP)
 
 	var spd := absf(focus_kart.speed) if is_instance_valid(focus_kart) else 0.0
 	var target_fov := 50.0 if GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D else clampf(56.0 + spd * 0.22, 56.0, 65.0)
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 5.0, 0.0, 1.0))
-
-
-func _pick_gate_intro_side(g_idx: int) -> float:
-	if g_idx < 0 or g_idx >= arena.gate_positions.size():
-		return 1.0
-	var gate_pos: Vector3 = arena.gate_positions[g_idx]
-	var gate_yaw: float = arena.gate_yaws[g_idx]
-	var space := get_world_3d().direct_space_state
-	var origin := gate_pos + Vector3(-sin(gate_yaw), 0.0, -cos(gate_yaw)) * 4.0 + Vector3(0.0, 2.8, 0.0)
-	var best_side := 1.0
-	var best_score := -INF
-	for s_cand: float in [1.0, -1.0]:
-		var ang := gate_yaw + s_cand * 2.45
-		var cand := gate_pos + Vector3(sin(ang), 0.0, cos(ang)) * 21.5 + Vector3(0.0, 6.8, 0.0)
-		if absf(cand.x) > Arena3D.HALF_W - 6.0 or absf(cand.z) > Arena3D.HALF_H - 6.0:
-			continue
-		var score := -cand.length() * 0.01
-		if space != null:
-			var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, cand, 1))
-			if not hit.is_empty():
-				score -= 100.0
-		if score > best_score:
-			best_score = score
-			best_side = s_cand
-	return best_side
 
 
 func _cycle_camera() -> void:
@@ -972,9 +926,9 @@ func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
 	add_child(respawn_timer)
 	respawn_timer.timeout.connect(func():
 		if playing and round_id == _round_generation:
-			_spawn_kart(r_idx)
+			var nk := _spawn_kart(r_idx)
 			if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
-				_rpc_respawn_kart.rpc(r_idx)
+				_rpc_respawn_kart.rpc(r_idx, nk.global_position, nk.rotation.y)
 		if is_instance_id_valid(rt_id):
 			var rt := instance_from_id(rt_id) as Node
 			if is_instance_valid(rt):
@@ -1505,7 +1459,7 @@ func _enter_victory_sequence(payload: Dictionary) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_client_begin_round(roster: Array, box_powers: Array, p_time_left: float, p_cd: float) -> void:
+func _rpc_client_begin_round(roster: Array, box_powers: Array, p_time_left: float, p_cd: float, spawns: Array = []) -> void:
 	if LanManager.is_host():
 		return
 	LanManager.pending_roster.clear()
@@ -1513,6 +1467,18 @@ func _rpc_client_begin_round(roster: Array, box_powers: Array, p_time_left: floa
 		if entry is Dictionary:
 			LanManager.pending_roster.append(entry)
 	start_match()
+	for s_entry in spawns:
+		if s_entry is Dictionary:
+			var sk := _find_kart_by_roster(int(s_entry.get("r", -1)))
+			if is_instance_valid(sk):
+				var spos: Vector3 = s_entry.get("pos", sk.global_position)
+				var syaw: float = float(s_entry.get("yaw", sk.rotation.y))
+				sk.global_position = spos
+				sk.rotation = Vector3(0.0, syaw, 0.0)
+				if sk == player_kart:
+					_last_cam_target = spos
+					_last_cam_yaw = syaw
+					_camera_initialized = false
 	time_left = p_time_left
 	countdown_timer = p_cd
 	arena.apply_all_mystery_powers(box_powers)
@@ -1744,9 +1710,9 @@ func _rpc_kart_eliminated(r_idx: int, killer_r: int, k_pos: Vector3) -> void:
 
 
 @rpc("authority", "call_remote", "reliable")
-func _rpc_respawn_kart(r_idx: int) -> void:
+func _rpc_respawn_kart(r_idx: int, spawn_pos: Vector3 = Vector3.INF, spawn_yaw: float = NAN) -> void:
 	if not LanManager.is_host() and playing:
-		_spawn_kart(r_idx)
+		_spawn_kart(r_idx, spawn_pos, spawn_yaw)
 
 
 @rpc("authority", "call_remote", "reliable")

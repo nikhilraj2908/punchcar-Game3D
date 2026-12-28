@@ -43,6 +43,7 @@ var breakable_crates: Array[Dictionary] = []
 var gate_positions: Array[Vector3] = []
 var gate_yaws: Array[float] = []
 var gate_shutters: Array[Dictionary] = []
+var open_spawn_points: Array[Vector3] = []
 var frenzy_mode: bool = false
 var match_active := false
 var network_authoritative := true
@@ -87,7 +88,6 @@ func _ready() -> void:
 			crossing.name = "WestCrossing" if side < 0 else "EastCrossing"
 			crossing.position.x = side * 143
 			geometry_root.add_child(crossing)
-	_build_12_gates()
 	_build_l_barriers()
 	_build_tire_stacks()
 	_build_boost_pads()
@@ -105,27 +105,6 @@ func _process(delta: float) -> void:
 	_time += delta
 	if is_instance_valid(_cloud_group):
 		_cloud_group.rotation.y += delta * 0.012
-
-	# Animate gate shutters opening, holding open, and smoothly closing
-	for g in gate_shutters:
-		var delay_t: float = float(g.get("delay", 0.0))
-		if delay_t > 0.0:
-			g["delay"] = maxf(0.0, delay_t - delta)
-			continue
-		var hold_t: float = float(g.get("hold", 0.0))
-		var anim_v: float = float(g.get("anim", g.get("open", 0.0)))
-		var open_spd: float = float(g.get("open_spd", 3.6))
-		if hold_t > 0.0:
-			g["hold"] = maxf(0.0, hold_t - delta)
-			anim_v = minf(1.0, anim_v + delta * open_spd)
-		elif anim_v > 0.0:
-			anim_v = maxf(0.0, anim_v - delta * 1.1)
-		g["anim"] = anim_v
-		g["open"] = anim_v
-		var shutter: MeshInstance3D = g["shutter"]
-		if is_instance_valid(shutter):
-			shutter.position.y = lerpf(2.8, 6.65, anim_v)
-			shutter.scale.y = lerpf(1.0, 0.15, anim_v)
 
 	# Animate & respawn Mystery Boxes
 	for mi in mystery_boxes.size():
@@ -226,12 +205,98 @@ func set_survival_ring(radius: float, active: bool) -> void:
 		_survival_ring.scale = Vector3(s, 1.0, s)
 
 
-func open_gate(gate_idx: int, hold_secs: float = 1.6, fast: bool = false, delay_secs: float = 0.0) -> void:
-	if gate_idx >= 0 and gate_idx < gate_shutters.size():
-		gate_shutters[gate_idx]["delay"] = maxf(0.0, delay_secs)
-		gate_shutters[gate_idx]["hold"] = maxf(float(gate_shutters[gate_idx].get("hold", 0.0)), hold_secs)
-		gate_shutters[gate_idx]["open_spd"] = 7.5 if fast else 2.2
-		gate_shutters[gate_idx]["open"] = 1.0
+func open_gate(_gate_idx: int, _hold_secs: float = 1.6, _fast: bool = false, _delay_secs: float = 0.0) -> void:
+	pass
+
+
+func get_random_spawn_transform(used_positions: Array[Vector3] = []) -> Dictionary:
+	if not open_spawn_points.is_empty():
+		var indices: Array[int] = []
+		for i in open_spawn_points.size():
+			indices.append(i)
+		for i in range(indices.size() - 1, 0, -1):
+			var j := _rng.randi_range(0, i)
+			var tmp := indices[i]
+			indices[i] = indices[j]
+			indices[j] = tmp
+		for min_sep: float in [22.0, 14.0, 8.0, 0.0]:
+			for idx in indices:
+				var cand: Vector3 = open_spawn_points[idx]
+				if _is_spawn_spaced_from(cand, used_positions, min_sep):
+					return {"pos": cand, "yaw": _random_inward_yaw(cand)}
+		var pick: Vector3 = open_spawn_points[indices[0]]
+		return {"pos": pick, "yaw": _random_inward_yaw(pick)}
+
+	var best := Vector3(0.0, 0.35, 48.0)
+	var min_sep := 18.0
+	for sep_pass in 2:
+		if sep_pass == 1:
+			min_sep = 9.0
+		for _attempt in 96:
+			var cand := Vector3(_rng.randf_range(-HALF_W + 20.0, HALF_W - 20.0), 0.35, _rng.randf_range(-HALF_H + 18.0, HALF_H - 18.0))
+			if _is_classic_spawn_clear(cand, used_positions, min_sep):
+				return {"pos": cand, "yaw": _random_inward_yaw(cand)}
+		var grid_pts := [
+			Vector3(-120, 0.35, 65), Vector3(120, 0.35, -65), Vector3(-120, 0.35, -65), Vector3(120, 0.35, 65),
+			Vector3(0, 0.35, -82), Vector3(0, 0.35, 82), Vector3(-110, 0.35, 0), Vector3(110, 0.35, 0),
+			Vector3(-64, 0.35, 76), Vector3(64, 0.35, -76), Vector3(-72, 0.35, -18), Vector3(72, 0.35, 18),
+			Vector3(-48, 0.35, 62), Vector3(48, 0.35, -62), Vector3(-115, 0.35, 32), Vector3(115, 0.35, -32),
+		]
+		var start_idx := _rng.randi_range(0, grid_pts.size() - 1)
+		for k in grid_pts.size():
+			var gp: Vector3 = grid_pts[(start_idx + k) % grid_pts.size()]
+			if _is_classic_spawn_clear(gp, used_positions, min_sep):
+				return {"pos": gp, "yaw": _random_inward_yaw(gp)}
+	return {"pos": best, "yaw": _random_inward_yaw(best)}
+
+
+func _random_inward_yaw(pos: Vector3) -> float:
+	var to_center := Vector3(-pos.x, 0.0, -pos.z)
+	if to_center.length() < 1.0:
+		to_center = Vector3.FORWARD
+	else:
+		to_center = to_center.normalized()
+	return atan2(-to_center.x, -to_center.z) + _rng.randf_range(-0.65, 0.65)
+
+
+func _is_spawn_spaced_from(pos: Vector3, used_positions: Array[Vector3], min_sep: float) -> bool:
+	for up in used_positions:
+		if Vector2(pos.x - up.x, pos.z - up.z).length() < min_sep:
+			return false
+	for p in pits:
+		var pp: Vector3 = p["pos"]
+		if Vector2(pos.x - pp.x, pos.z - pp.z).length() < float(p["radius"]) + 7.5:
+			return false
+	for m in mystery_boxes:
+		var mp: Vector3 = m["pos"]
+		if Vector2(pos.x - mp.x, pos.z - mp.z).length() < 5.5:
+			return false
+	return true
+
+
+func _is_classic_spawn_clear(pos: Vector3, used_positions: Array[Vector3], min_sep: float) -> bool:
+	if not _is_spawn_spaced_from(pos, used_positions, min_sep):
+		return false
+	if absf(pos.x) > HALF_W - 18.0 or absf(pos.z) > HALF_H - 16.0:
+		return false
+	if absf(absf(pos.x) - 38.0) < 13.5 and absf(absf(pos.z) - 34.0) < 13.5:
+		return false
+	if absf(pos.x) > 128.0 and absf(pos.z) > 74.0:
+		return false
+	if absf(pos.x) < 62.0 and absf(absf(pos.z) - 92.0) < 11.0:
+		return false
+	if GameConfig.arena_index == 4:
+		if absf(absf(pos.x) - 68.0) < 12.0 and absf(absf(pos.z) - 81.0) < 12.0:
+			return false
+		if absf(absf(pos.x) - 143.0) < 22.0 and absf(pos.z) < 66.0:
+			return false
+	var c := cos(-BRIDGE_ANGLE)
+	var s := sin(-BRIDGE_ANGLE)
+	var lx := pos.x * c - pos.z * s
+	var lz := pos.x * s + pos.z * c
+	if absf(lx) < BRIDGE_HALF_W + 6.5 and absf(lz) < BRIDGE_DECK_HALF_L + BRIDGE_RAMP_LEN + 6.0:
+		return false
+	return true
 
 
 func _build_environment() -> void:
@@ -547,100 +612,10 @@ func _add_ramp_segment(parent: StaticBody3D, pos: Vector3, rot: Vector3, sz: Vec
 	parent.add_child(m)
 
 
-func _build_12_gates() -> void:
+func _init_no_gates() -> void:
 	gate_positions.clear()
 	gate_yaws.clear()
 	gate_shutters.clear()
-
-	var specs := []
-	for x in [-96.0, 0.0, 96.0]:
-		specs.append({"pos": Vector3(x, 0.0, -HALF_H + 8.0), "yaw": PI}) # North wall, facing +Z
-	for z in [-62.0, 0.0, 62.0]:
-		specs.append({"pos": Vector3(HALF_W - 8.0, 0.0, z), "yaw": PI * 0.5}) # East wall, facing -X
-	for x in [96.0, 0.0, -96.0]:
-		specs.append({"pos": Vector3(x, 0.0, HALF_H - 8.0), "yaw": 0.0}) # South wall, facing -Z
-	for z in [62.0, 0.0, -62.0]:
-		specs.append({"pos": Vector3(-HALF_W + 8.0, 0.0, z), "yaw": -PI * 0.5}) # West wall, facing +X
-
-	var pad_mat := StandardMaterial3D.new()
-	pad_mat.albedo_color = Color("#22d3ee")
-	pad_mat.emission_enabled = true
-	pad_mat.emission = Color("#22d3ee")
-	pad_mat.emission_energy_multiplier = 1.4
-
-	var pillar_mat := StandardMaterial3D.new()
-	pillar_mat.albedo_color = Color("#475569")
-	pillar_mat.metallic = 0.6
-
-	var shutter_mat := StandardMaterial3D.new()
-	shutter_mat.albedo_color = Color("#243b4a")
-	shutter_mat.metallic = 0.65
-	shutter_mat.roughness = 0.4
-
-	for i in specs.size():
-		var sp: Dictionary = specs[i]
-		var g_pos: Vector3 = sp["pos"]
-		var g_yaw: float = sp["yaw"]
-		gate_positions.append(Vector3(g_pos.x, 0.9, g_pos.z))
-		gate_yaws.append(g_yaw)
-
-		var g_node := Node3D.new()
-		g_node.position = g_pos
-		g_node.rotation.y = g_yaw
-		geometry_root.add_child(g_node)
-
-		# Cyan floor pad
-		var pad := MeshInstance3D.new()
-		var pb := BoxMesh.new()
-		pb.size = Vector3(8.5, 0.16, 6.5)
-		pad.mesh = pb
-		pad.position = Vector3(0.0, 0.08, 0.0)
-		pad.material_override = VISUALS.material(Color("#142a38"),0.45,0.5)
-		g_node.add_child(pad)
-		for x in [-3.8,3.8]:
-			VISUALS.box(g_node,"SpawnPadLight",Vector3(x,0.19,0),Vector3(0.38,0.09,6),pad_mat)
-		# Enclosed gate launch bay connecting to perimeter wall + front doorway & shutter at z = -2.8
-		for sx in [-4.55, 4.55]:
-			VISUALS.box(g_node,"GateBayWall",Vector3(sx,3.8,2.5),Vector3(0.65,7.6,10.6),pillar_mat)
-		VISUALS.box(g_node,"GateBayRoof",Vector3(0.0,7.45,2.5),Vector3(9.8,0.85,10.6),pillar_mat)
-		VISUALS.box(g_node,"GateHeader",Vector3(0,7.1,-2.8),Vector3(10.4,1.8,1.5),pillar_mat)
-		VISUALS.box(g_node,"HeaderNeon",Vector3(0,7.95,-3.65),Vector3(9.6,0.28,0.2),pad_mat)
-
-		# Gate pillars flanking doorway at z = -2.8
-		for sx in [-4.5, 4.5]:
-			var pil := MeshInstance3D.new()
-			var pm := BoxMesh.new()
-			pm.size = Vector3(1.2, 7.6, 1.4)
-			pil.mesh = pm
-			pil.position = Vector3(sx, 3.8, -2.8)
-			pil.material_override = pillar_mat
-			g_node.add_child(pil)
-
-		# Sliding Shutter right at doorway front (z = -2.8) so karts emerge out from behind it
-		var shutter := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(7.8, 5.4, 0.45)
-		shutter.mesh = sm
-		shutter.position = Vector3(0.0, 2.8, -2.8)
-		shutter.material_override = shutter_mat
-		g_node.add_child(shutter)
-		var amber := VISUALS.material(Color("#ffab36"),0.25,0.45,1.1)
-		for stripe in 5:
-			VISUALS.box(shutter,"ShutterArmorSlat",Vector3(0,-2.1+stripe*1.03,-0.28),Vector3(7.5,0.72,0.18),pillar_mat)
-		for stripe in 3:
-			var sl := VISUALS.box(shutter,"HazardSlash",Vector3(-2.5+stripe*2.1,0.25,-0.44),Vector3(0.82,3.35,0.17),amber)
-			sl.rotation.z = -0.44
-
-		var gate_label := Label3D.new()
-		gate_label.text = "GATE  %02d" % (i + 1)
-		gate_label.font_size = 64
-		gate_label.pixel_size = 0.042
-		gate_label.outline_size = 10
-		gate_label.modulate = Color("#50e8ff")
-		gate_label.position = Vector3(0.0, 7.1, -3.66)
-		gate_label.rotation.y = PI
-		g_node.add_child(gate_label)
-		gate_shutters.append({"shutter": shutter, "open": 0.0, "anim": 0.0, "hold": 0.0, "delay": 0.0, "open_spd": 2.2})
 
 
 func _build_l_barriers() -> void:

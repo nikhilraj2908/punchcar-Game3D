@@ -22,7 +22,7 @@ func _ready() -> void:
 		var stage := arena.get_node_or_null("ArenaVisuals")
 		if i == 2:
 			check(arena.antarctica_entry != null and arena.antarctica_entry.find_child("IceBowl", true, false) != null, "theme 2 Antarctica GLB arena and IceBowl collision loaded")
-			check(arena.gate_positions.size() == 12 and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0, "theme 2 Antarctica gates, spawns and no central lava pits")
+			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0, "theme 2 Antarctica removes gates while keeping open spawns and pickups")
 			arena.spawn_trap_circle(Vector3(50, 0, 50), 10)
 			check(arena.pits.size() == 1 and arena.pits[0]["disc"].position.y > 0, "theme 2 tactical trap remains a temporary surface effect")
 		else:
@@ -38,7 +38,7 @@ func _ready() -> void:
 				if disc.position.y < -4.0 and disc.material_override is ShaderMaterial and pit["node"].has_node("RecessedShaft"):
 					pit_count += 1
 			check(pit_count == 5, "theme %d five recessed plasma pits" % i)
-			check(arena.gate_positions.size()==12 and arena.mystery_boxes.size()==12 and arena.pits.size()==5, "theme %d original gates, spawns and pickups retained" % i)
+			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size()==12 and arena.pits.size()==5, "theme %d removes gates while keeping pickups and pits" % i)
 			check(arena.geometry_root.find_child("BridgeCyanEdge",true,false)!=null, "theme %d bridge has 3D cyan trim" % i)
 			arena.spawn_trap_circle(Vector3(50,0,50),10)
 			check(arena.pits.size()==6 and arena.pits[5]["disc"].position.y>0, "theme %d tactical trap remains a temporary surface effect" % i)
