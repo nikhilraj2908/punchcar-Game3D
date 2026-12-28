@@ -15,3 +15,5 @@ res://scripts/victory_celebration.gd
 res://tests/render_thumbs.gd
 res://scripts/profile_skin.gd
 res://scripts/victory_effects.gd
+res://scripts/loading_3d.gd
+res://scripts/sound_3d.gd

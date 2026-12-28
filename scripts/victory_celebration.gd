@@ -36,9 +36,6 @@ var _spawned_replacement := false
 var _results_revealed := false
 
 var _did_intro_sfx := false
-var _did_fc1 := false
-var _did_bomb1 := false
-var _did_bomb2 := false
 var _did_hop_up := false
 var _did_hop_land := false
 var _did_punch1 := false
@@ -538,16 +535,6 @@ func _step_choreography(dt: float) -> void:
 		_did_intro_sfx = true
 		Sound3D.play_victory_fanfare(Sound3D.GAIN_PLAYER)
 		Sound3D.play_crowd_cheer(0.55)
-	if t >= 0.42 and not _did_fc1:
-		_did_fc1 = true
-		victory_effects.trigger_firecrackers(0.70)
-	if t >= 1.55 and not _did_bomb1:
-		_did_bomb1 = true
-		victory_effects.trigger_celebration_bomb(-1.0)
-	if t >= 2.75 and not _did_bomb2:
-		_did_bomb2 = true
-		victory_effects.trigger_firecrackers(0.60)
-		victory_effects.trigger_celebration_bomb(1.0)
 
 	var pose := evaluate_style_pose(celebration_style, t, dt)
 
@@ -715,8 +702,6 @@ func _step_choreography(dt: float) -> void:
 		if _idle_burst_timer >= 3.4:
 			_idle_burst_timer = 0.0
 			victory_effects.trigger_fireworks()
-			victory_effects.trigger_firecrackers(0.50)
-			victory_effects.trigger_celebration_bomb(-1.0 if int(t) % 2 == 0 else 1.0)
 
 	winner_kart.set_celebration_pose(
 		float(pose["body_y"]), float(pose["pitch"]), float(pose["roll"]),
@@ -747,9 +732,6 @@ func _on_ui_skip() -> void:
 
 func _reset_milestones() -> void:
 	_did_intro_sfx = false
-	_did_fc1 = false
-	_did_bomb1 = false
-	_did_bomb2 = false
 	_did_hop_up = false
 	_did_hop_land = false
 	_did_punch1 = false
