@@ -5,6 +5,7 @@ class_name Kart3D
 
 signal eliminated_3d(kart: Kart3D, killer: Kart3D)
 signal hit_landed_3d(attacker: Kart3D, victim: Kart3D, is_mega: bool, is_blocked: bool)
+signal damage_dealt_3d(attacker: Kart3D, amount: float)
 signal power_activated_3d(kart: Kart3D, power_type: int)
 signal shockwave_3d(pos: Vector3, color: Color, radius: float)
 signal gun_fired_3d(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3)
@@ -330,14 +331,7 @@ func build_visuals() -> void:
 		_spin_gloves.append({"pivot": spivot, "glove": sglove, "coils": scoils})
 
 	# Power-up Visual Attachments
-	_jcb_blade = Node3D.new()
-	_jcb_blade.visible = false
-	var jcb_mat := StandardMaterial3D.new()
-	jcb_mat.albedo_color = Color("#eab308")
-	jcb_mat.metallic = 0.45
-	_add_box(_jcb_blade, Vector3(0.0, 0.85, -hull_l * 0.68), Vector3(5.4, 1.45, 0.75), jcb_mat)
-	for sx in [-2.2, -1.1, 0.0, 1.1, 2.2]:
-		_add_box(_jcb_blade, Vector3(sx, 0.35, -hull_l * 0.75), Vector3(0.28, 0.55, 0.55), dark_mat)
+	_jcb_blade = _build_bulldozer_blade(hull_w, hull_l, dark_mat)
 	add_child(_jcb_blade)
 
 	_drone_node = Node3D.new()
@@ -496,6 +490,95 @@ func _make_torus(inner_r: float, outer_r: float, y_pos: float, col: Color) -> Me
 	mat.emission_energy_multiplier = 1.7
 	m.material_override = mat
 	return m
+
+
+func _build_bulldozer_blade(hull_w: float, hull_l: float, dark_mat: StandardMaterial3D) -> Node3D:
+	var root := Node3D.new()
+	root.visible = false
+	var z_face := -hull_l * 0.84
+	var blade_w := 7.6
+	var blade_h := 2.05
+
+	var dozer_yellow := StandardMaterial3D.new()
+	dozer_yellow.albedo_color = Color("#f59e0b")
+	dozer_yellow.metallic = 0.55
+	dozer_yellow.roughness = 0.28
+
+	var armor_steel := StandardMaterial3D.new()
+	armor_steel.albedo_color = Color("#334155")
+	armor_steel.metallic = 0.78
+	armor_steel.roughness = 0.26
+
+	var edge_steel := StandardMaterial3D.new()
+	edge_steel.albedo_color = Color("#cbd5e1")
+	edge_steel.metallic = 0.88
+	edge_steel.roughness = 0.18
+
+	var danger_glow := StandardMaterial3D.new()
+	danger_glow.albedo_color = Color("#ff4500")
+	danger_glow.emission_enabled = true
+	danger_glow.emission = Color("#ff5500")
+	danger_glow.emission_energy_multiplier = 1.65
+	danger_glow.roughness = 0.25
+
+	# Heavy angled main moldboard shield + top spill crest + bottom cutting lip
+	var main_plate := _add_box(root, Vector3(0.0, 1.15, z_face), Vector3(blade_w, blade_h, 0.92), dozer_yellow)
+	main_plate.rotation_degrees.x = -14.0
+	var top_crest := _add_box(root, Vector3(0.0, 2.26, z_face + 0.14), Vector3(blade_w + 0.25, 0.34, 0.68), dark_mat)
+	top_crest.rotation_degrees.x = -12.0
+	_add_box(root, Vector3(0.0, 0.22, z_face - 0.34), Vector3(blade_w + 0.2, 0.34, 0.72), armor_steel)
+
+	# Bold black steel hazard vertical/diagonal ribs across the shield face
+	for rx: float in [-2.85, -1.42, 0.0, 1.42, 2.85]:
+		var rib := _add_box(root, Vector3(rx, 1.18, z_face - 0.44), Vector3(0.28, blade_h * 0.88, 0.22), dark_mat)
+		rib.rotation_degrees.x = -14.0
+
+	# Glowing orange-crimson hazard lights along the upper crest so rivals see danger from afar
+	for lx: float in [-3.1, -1.55, 0.0, 1.55, 3.1]:
+		_add_box(root, Vector3(lx, 2.28, z_face - 0.18), Vector3(0.56, 0.20, 0.24), danger_glow)
+
+	# Angled outer scoop wing blades flaring past both left & right wheels (total ~8.8m span)
+	for side_sign: float in [-1.0, 1.0]:
+		var wing := Node3D.new()
+		wing.position = Vector3(side_sign * (blade_w * 0.5 + 0.38), 1.08, z_face - 0.42)
+		wing.rotation_degrees = Vector3(-10.0, -side_sign * 34.0, 0.0)
+		root.add_child(wing)
+		_add_box(wing, Vector3.ZERO, Vector3(1.55, blade_h * 0.96, 0.54), dozer_yellow)
+		_add_box(wing, Vector3(side_sign * 0.72, 0.0, -0.08), Vector3(0.26, blade_h * 1.02, 0.62), armor_steel)
+		_add_box(wing, Vector3(0.0, blade_h * 0.48, -0.10), Vector3(1.58, 0.26, 0.64), dark_mat)
+
+	# 7 long tapered steel ripper teeth / spikes with glowing hazard tips along bottom leading edge
+	for sx: float in [-3.3, -2.2, -1.1, 0.0, 1.1, 2.2, 3.3]:
+		var spike := MeshInstance3D.new()
+		var cone := CylinderMesh.new()
+		cone.top_radius = 0.03
+		cone.bottom_radius = 0.31
+		cone.height = 1.55
+		cone.radial_segments = 6
+		spike.mesh = cone
+		spike.position = Vector3(sx, 0.44, z_face - 1.05)
+		spike.rotation_degrees = Vector3(-86.0, 0.0, 0.0)
+		spike.material_override = edge_steel
+		root.add_child(spike)
+
+		var tip := MeshInstance3D.new()
+		var tip_cone := CylinderMesh.new()
+		tip_cone.top_radius = 0.018
+		tip_cone.bottom_radius = 0.17
+		tip_cone.height = 0.52
+		tip_cone.radial_segments = 6
+		tip.mesh = tip_cone
+		tip.position = Vector3(sx, 0.48, z_face - 1.62)
+		tip.rotation_degrees = Vector3(-86.0, 0.0, 0.0)
+		tip.material_override = danger_glow
+		root.add_child(tip)
+
+	# Heavy hydraulic push arms bolting the blade cleanly into the front chassis bumper
+	var arm_len := absf(z_face + hull_l * 0.44) + 0.6
+	for ax: float in [-maxf(1.35, hull_w * 0.44), maxf(1.35, hull_w * 0.44)]:
+		_add_box(root, Vector3(ax, 0.72, z_face + arm_len * 0.5), Vector3(0.42, 0.42, arm_len), dark_mat)
+		_add_box(root, Vector3(ax, 1.22, z_face + arm_len * 0.45), Vector3(0.28, 0.28, arm_len * 0.85), dozer_yellow)
+	return root
 
 
 func _add_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material) -> MeshInstance3D:
@@ -1740,7 +1823,7 @@ func _update_movement(delta: float) -> void:
 	move_and_slide()
 	_check_and_emit_skid(delta, forward, prev_speed, prev_yaw, (reverse_held or throttle_input < -0.1))
 
-	# Check kart-to-kart collisions (Bulldozer rams rivals!)
+	# Check kart-to-kart collisions & wide Bulldozer plow sweep
 	for i in get_slide_collision_count():
 		var col := get_slide_collision(i)
 		var other := col.get_collider()
@@ -1753,10 +1836,44 @@ func _update_movement(delta: float) -> void:
 					push = forward
 				push = push.normalized()
 				if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
-					_dozer_hit_cooldown = 0.45
-					victim.apply_hit_3d(self, push * 82.0 + Vector3(0.0, 13.0, 0.0), 22.0, true)
+					_trigger_bulldozer_hit(victim, push)
 				else:
 					victim.knockback_vel += push * 14.0
+	if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
+		_sweep_bulldozer_hits(forward)
+
+
+func _trigger_bulldozer_hit(victim: Kart3D, push_dir: Vector3) -> void:
+	_dozer_hit_cooldown = 0.42
+	victim.apply_hit_3d(self, push_dir * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
+
+
+func _sweep_bulldozer_hits(forward: Vector3) -> void:
+	var parent := get_parent()
+	if parent == null:
+		return
+	var right := global_transform.basis.x
+	right.y = 0.0
+	right = right.normalized() if right.length() > 0.01 else Vector3.RIGHT
+	var rammed := false
+	for n in parent.get_children():
+		if n == self or not (n is Kart3D):
+			continue
+		var victim := n as Kart3D
+		if not victim.is_alive or victim.is_falling or victim.spawn_shield_timer > 0.0:
+			continue
+		var diff := victim.global_position - global_position
+		if absf(diff.y) > 3.6:
+			continue
+		diff.y = 0.0
+		var fwd_dist := diff.dot(forward)
+		var lat_dist := absf(diff.dot(right))
+		if fwd_dist >= 1.8 and fwd_dist <= 6.8 and lat_dist <= 4.35:
+			var push := (diff.normalized() + forward * 0.45).normalized()
+			victim.apply_hit_3d(self, push * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
+			rammed = true
+	if rammed:
+		_dozer_hit_cooldown = 0.42
 
 
 func _check_and_emit_skid(delta: float, forward: Vector3, prev_speed: float, prev_yaw: float, braking_input: bool) -> void:
@@ -2156,7 +2273,10 @@ func apply_hit_3d(attacker: Kart3D, impulse: Vector3, dmg: float, is_mega: bool,
 		last_attack_time = Time.get_ticks_msec() / 1000.0
 	Sound3D.play_hit(is_mega, hit_gain)
 	if dmg > 0.0:
+		var dealt := minf(hp, dmg)
 		hp = maxf(0.0, hp - dmg)
+		if is_instance_valid(attacker) and attacker != self:
+			damage_dealt_3d.emit(attacker, dealt)
 		_update_hp_bar()
 		if hp <= 0.0:
 			_trigger_elimination(attacker)

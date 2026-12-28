@@ -551,7 +551,7 @@ func show_smash_kill_banner(victim_name: String, streak_count: int, total_kills:
 	_ko_banner_tween.tween_property(_ko_banner, "rotation", 0.0, 0.36).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
-func show_smashed_by_banner(killer_name: String, new_kills: int, lost_kill: bool, is_survival: bool) -> void:
+func show_smashed_by_banner(killer_name: String, total_kills: int, is_survival: bool) -> void:
 	if not is_instance_valid(_ko_banner):
 		return
 	if is_instance_valid(_callout_lbl):
@@ -580,7 +580,7 @@ func show_smashed_by_banner(killer_name: String, new_kills: int, lost_kill: bool
 	_ko_banner_top.add_theme_color_override("font_color", Color("#94a3b8"))
 	_ko_banner_main.add_theme_color_override("font_color", Color("#d8b4bc"))
 
-	var kill_txt := "KILLS: %d (-1)" % new_kills if lost_kill else "KILLS: %d" % new_kills
+	var kill_txt := "KILLS: %d" % total_kills
 	var state_txt := "SPECTATING OTHER CARS..." if is_survival else "RESPAWNING SHORTLY..."
 	_ko_banner_sub.text = "%s   •   %s" % [kill_txt, state_txt]
 	_ko_banner_sub.add_theme_color_override("font_color", Color("#94a3b8"))

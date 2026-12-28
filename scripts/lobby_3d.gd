@@ -4,6 +4,7 @@ const UI := preload("res://scripts/menu_style.gd")
 const GARAGE := preload("res://scripts/garage_skin.gd")
 const BUTTONS := preload("res://scripts/punchcar_buttons.gd")
 const HOME := preload("res://scripts/home_skin.gd")
+const PROFILE := preload("res://scripts/profile_skin.gd")
 const MATCH_SKIN := preload("res://scripts/match_skin.gd")
 const HOME_BG := preload("res://assets/ui/home/home_garage_bg.png")
 const HOME_LOGO := preload("res://assets/ui/home/home_logo.png")
@@ -61,6 +62,7 @@ var _shop_feedback_ok := true
 var _unlock_kind := ""
 var _unlock_index := 0
 var _name_draft := ""
+var _avatar_draft := 0
 var _room_name_draft := ""
 var _join_ip_draft := ""
 var _room_max_players := 4
@@ -170,6 +172,11 @@ func _sync_garage_stage_rect() -> void:
 		_garage_svc.size = Vector2(stage_w, 520.0)
 		if is_instance_valid(_garage_backdrop):
 			_garage_backdrop.texture = HOME_BG
+			_garage_backdrop.position = Vector2.ZERO
+			_garage_backdrop.size = Vector2(w, maxf(720.0, float(m["h"])))
+	elif _page == 3:
+		if is_instance_valid(_garage_backdrop):
+			_garage_backdrop.texture = GARAGE_ART
 			_garage_backdrop.position = Vector2.ZERO
 			_garage_backdrop.size = Vector2(w, maxf(720.0, float(m["h"])))
 	else:
@@ -375,7 +382,7 @@ func _rebuild_ui() -> void:
 	var w := float(m["w"])
 	var h := float(m["h"])
 	_ui_root = Control.new()
-	_ui_root.name = "HomePage" if _page == 0 else ("GaragePage" if _page == 1 else "MatchSetupPage")
+	_ui_root.name = "HomePage" if _page == 0 else ("GaragePage" if _page == 1 else ("MatchSetupPage" if _page == 2 else "ProfilePage"))
 	_ui_root.size = Vector2(w, h)
 	_ui_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_canvas.add_child(_ui_root)
@@ -387,7 +394,7 @@ func _rebuild_ui() -> void:
 	_deck.visible = _page == 1
 	_stage_camera.fov = 35.5 if _page == 0 else 36.5
 	_garage_svc.visible = (_page == 0 or _page == 1)
-	_garage_backdrop.visible = (_page == 0 or _page == 1)
+	_garage_backdrop.visible = (_page == 0 or _page == 1 or _page == 3)
 	_dragging = false
 	_touch_index = -1
 	if _page == 0:
@@ -398,9 +405,12 @@ func _rebuild_ui() -> void:
 	elif _page == 1:
 		_build_garage_header()
 		_build_garage_page()
-	else:
+	elif _page == 2:
 		_build_match_header()
 		_build_match_setup_page()
+	else:
+		_build_profile_page()
+		_build_profile_header()
 	if _powers_modal_open:
 		_build_powers_modal()
 	elif not _home_modal.is_empty():
@@ -455,14 +465,29 @@ func _build_home_page() -> void:
 	UI.rect(_ui_root, Rect2(0, y, w, 90), Color(0.02, 0.05, 0.11, 0.62))
 	UI.rect(_ui_root, Rect2(0, y + 88, w, 1), Color("#234966"))
 
-	# Top-Left: Hexagonal Level Shield + Player Name + Rank + XP Bar
+	# Top-Left: Clickable Level Shield + Player Name + Rank + XP Bar (opens Profile)
+	var top_prof := Button.new()
+	top_prof.name = "ProfileTopButton"
+	top_prof.position = Vector2(14, y + 6)
+	top_prof.size = Vector2(308, 76)
+	top_prof.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	top_prof.tooltip_text = "Open Player Profile"
+	top_prof.add_theme_stylebox_override("normal", UI.style(Color.TRANSPARENT, Color.TRANSPARENT, 10, 0))
+	top_prof.add_theme_stylebox_override("hover", UI.style(Color(0.08, 0.22, 0.36, 0.52), Color("#38bdf8"), 10, 1))
+	top_prof.add_theme_stylebox_override("pressed", UI.style(Color(0.05, 0.14, 0.24, 0.65), Color("#67e8f9"), 10, 1))
+	top_prof.add_theme_stylebox_override("focus", UI.style(Color.TRANSPARENT, Color("#67e8f9"), 10, 2))
+	top_prof.pressed.connect(func():
+		_page = 3
+		_rebuild_ui()
+	)
+	_ui_root.add_child(top_prof)
 	HOME.shield_badge(_ui_root, Rect2(20, y + 8, 72, 76), GameConfig.player_level)
-	UI.label(_ui_root, GameConfig.player_name, Rect2(102, y + 6, 250, 26), 21, Color("#ffffff"), true)
-	UI.label(_ui_root, GameConfig.get_rank_title(), Rect2(102, y + 29, 250, 18), 11, Color("#38bdf8"), true)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(102, y + 6, 212, 26), 21, Color("#ffffff"), true)
+	UI.label(_ui_root, GameConfig.get_rank_title(), Rect2(102, y + 29, 212, 18), 11, Color("#38bdf8"), true)
 	var xp_bg := UI.panel(_ui_root, Rect2(102, y + 50, 210, 18), Color(0.03, 0.09, 0.16, 0.90), Color("#366b8e"), 5, 1)
 	var xp_ratio := clampf(float(GameConfig.player_xp) / maxf(1.0, float(GameConfig.player_xp_max)), 0.0, 1.0)
 	UI.rect(xp_bg, Rect2(2, 2, maxf(6.0, 206.0 * xp_ratio), 14), Color("#22d3ee"))
-	var xp_lbl := UI.label(_ui_root, "%d / %d XP" % [GameConfig.player_xp, GameConfig.player_xp_max], Rect2(108, y + 48, 200, 22), 12, Color("#f8fafc"), true)
+	var xp_lbl := UI.label(_ui_root, "%s / %s XP" % [PROFILE.fmt_num(GameConfig.player_xp), PROFILE.fmt_num(GameConfig.player_xp_max)], Rect2(108, y + 48, 200, 22), 12, Color("#f8fafc"), true)
 	xp_lbl.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.9))
 	xp_lbl.add_theme_constant_override("shadow_offset_x", 1)
 	xp_lbl.add_theme_constant_override("shadow_offset_y", 1)
@@ -488,13 +513,17 @@ func _build_home_page() -> void:
 		_rebuild_ui()
 	, 13)
 
-	# Left Column: Player Card + Orange CUSTOMIZE button
+	# Left Column: Player Card + Profile Button + Orange CUSTOMIZE button
 	HOME.panel(_ui_root, Rect2(26, y + 176, 276, 184), 12)
-	HOME.shield_badge(_ui_root, Rect2(42, y + 192, 58, 62), GameConfig.player_level)
-	UI.label(_ui_root, GameConfig.player_name, Rect2(110, y + 188, 180, 26), 20, Color("#ffffff"), true)
-	UI.label(_ui_root, "Lv %d • %s" % [GameConfig.player_level, GameConfig.get_rank_title()], Rect2(110, y + 214, 182, 18), 12, Color("#a9c4da"))
-	UI.label(_ui_root, "W %d  •  KO %d  •  %d/%d XP" % [GameConfig.total_wins, GameConfig.total_kos, GameConfig.player_xp, GameConfig.player_xp_max], Rect2(110, y + 236, 182, 18), 11, Color("#fbbf24"), true)
-	BUTTONS.orange_button(_ui_root, "CustomizeButton", "CUSTOMIZE", Rect2(40, y + 282, 248, 62), func():
+	HOME.shield_badge(_ui_root, Rect2(42, y + 186, 54, 58), GameConfig.player_level)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(106, y + 182, 184, 24), 19, Color("#ffffff"), true)
+	UI.label(_ui_root, "Lv %d • %s" % [GameConfig.player_level, GameConfig.get_rank_title()], Rect2(106, y + 206, 184, 18), 11, Color("#a9c4da"))
+	UI.label(_ui_root, "W %d  •  KO %d  •  %d%% WIN" % [GameConfig.total_wins, GameConfig.total_kos, GameConfig.get_win_rate_pct()], Rect2(106, y + 225, 184, 18), 11, Color("#fbbf24"), true)
+	BUTTONS.slate_button(_ui_root, "ProfileButton", "VIEW PROFILE", Rect2(40, y + 250, 248, 32), func():
+		_page = 3
+		_rebuild_ui()
+	, 13)
+	BUTTONS.orange_button(_ui_root, "CustomizeButton", "CUSTOMIZE", Rect2(40, y + 290, 248, 56), func():
 		_page = 1
 		_tuning = false
 		_turntable_goal = -2.32
@@ -640,6 +669,9 @@ func _build_home_modal() -> void:
 		return
 	if _home_modal == "unlock_part":
 		_build_unlock_modal(w, h)
+		return
+	if _home_modal == "edit_profile":
+		_build_edit_profile_modal(w, h)
 		return
 	var mw := 580.0 if (_home_modal == "leaderboard" or _home_modal == "settings") else 520.0
 	var mh := 430.0 if (_home_modal == "leaderboard" or _home_modal == "settings") else 360.0
@@ -927,6 +959,60 @@ func _build_unlock_modal(w: float, h: float) -> void:
 		_rebuild_ui()
 	, 15)
 	close.grab_focus()
+
+
+func _build_edit_profile_modal(w: float, h: float) -> void:
+	var mw := 560.0
+	var mh := 390.0
+	var mx := (w - mw) * 0.5
+	var my := (h - mh) * 0.5
+	UI.panel(_ui_root, Rect2(mx, my, mw, mh), Color("#0d1b2c"), Color("#38bdf8"), 12, 2)
+	_heading("EDIT DRIVER PROFILE", mx + 24.0, my + 20.0, mw - 48.0, UI.CYAN)
+	UI.label(_ui_root, "DRIVER NAME", Rect2(mx + 24.0, my + 64.0, 200.0, 20.0), 12, Color("#93c5fd"), true)
+	var name_in := _styled_line_edit(Rect2(mx + 24.0, my + 88.0, mw - 48.0, 40.0), _name_draft, "Enter driver name")
+	name_in.name = "EditProfileNameInput"
+	name_in.text_changed.connect(func(txt: String): _name_draft = txt)
+	UI.label(_ui_root, "SELECT AVATAR", Rect2(mx + 24.0, my + 144.0, 240.0, 20.0), 12, Color("#93c5fd"), true)
+	var av_gap := 16.0
+	var av_size := 104.0
+	var av_x0 := mx + (mw - (av_size * 4.0 + av_gap * 3.0)) * 0.5
+	for i in 4:
+		var ar := Rect2(av_x0 + float(i) * (av_size + av_gap), my + 174.0, av_size, av_size)
+		var sel := (_avatar_draft == i)
+		var ab := Button.new()
+		ab.name = "EditAvatar%d" % i
+		ab.position = ar.position
+		ab.size = ar.size
+		ab.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		ab.add_theme_stylebox_override("normal", UI.style(Color("#0c2e45") if sel else Color("#081626"), Color("#22f3ff") if sel else Color("#28516e"), 10, 2 if sel else 1))
+		ab.add_theme_stylebox_override("hover", UI.style(Color("#123952"), Color("#67e8f9"), 10, 2))
+		ab.add_theme_stylebox_override("pressed", UI.style(Color("#092234"), Color.WHITE, 10, 2))
+		ab.add_theme_stylebox_override("focus", UI.style(Color.TRANSPARENT, Color("#67e8f9"), 10, 2))
+		ab.pressed.connect(func():
+			_avatar_draft = i
+			_name_draft = name_in.text
+			_rebuild_ui()
+		)
+		_ui_root.add_child(ab)
+		PROFILE.hex_avatar(ab, Rect2(8.0, 8.0, av_size - 16.0, av_size - 16.0), i, Color("#22f3ff") if sel else Color("#3b698a"))
+
+	BUTTONS.orange_button(_ui_root, "SaveProfileButton", "SAVE PROFILE", Rect2(mx + 24.0, my + mh - 68.0, 220.0, 48.0), func():
+		var clean := name_in.text.strip_edges()
+		if not clean.is_empty():
+			GameConfig.player_name = clean.substr(0, 16)
+			_room_name_draft = "%s's Arena" % GameConfig.player_name
+		GameConfig.avatar_index = clampi(_avatar_draft, 0, 3)
+		GameConfig.save_progress()
+		LanManager.sync_local_profile()
+		Sound3D.play_pickup()
+		_home_modal = ""
+		_rebuild_ui()
+	, 17)
+	var cancel := BUTTONS.slate_button(_ui_root, "CloseHomeModal", "CANCEL", Rect2(mx + mw - 184.0, my + mh - 68.0, 160.0, 48.0), func():
+		_home_modal = ""
+		_rebuild_ui()
+	, 16)
+	cancel.grab_focus()
 
 
 func _lan_chip(node_name: String, txt: String, r: Rect2, active: bool, cb: Callable, pt: int) -> Button:
@@ -1535,5 +1621,234 @@ func _build_powers_modal() -> void:
 		_rebuild_ui()
 	, true, 20)
 	close.grab_focus()
+
+
+func _build_profile_header() -> void:
+	var m := _garage_metrics()
+	var w: float = m["w"]
+	var y: float = m["y"]
+	UI.rect(_ui_root, Rect2(0.0, y, w, 52.0), Color("#071320"))
+	GARAGE.rule(_ui_root, Rect2(0.0, y + 50.0, w, 2.0), Color("#1b8eb0"))
+	BUTTONS.slate_button(_ui_root, "BackToLobbyButton", "«  BACK TO LOBBY", Rect2(18.0, y + 8.0, 176.0, 36.0), func():
+		_page = 0
+		_rebuild_ui()
+	, 14)
+	var cx := w * 0.5
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 295.0, y), Vector2(cx + 295.0, y), Vector2(cx + 265.0, y + 50.0), Vector2(cx - 265.0, y + 50.0)]), Color("#0f2334"))
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 295.0, y), Vector2(cx - 289.0, y), Vector2(cx - 260.0, y + 50.0), Vector2(cx - 266.0, y + 50.0)]), GARAGE.AMBER)
+	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx + 289.0, y), Vector2(cx + 295.0, y), Vector2(cx + 266.0, y + 50.0), Vector2(cx + 260.0, y + 50.0)]), GARAGE.AMBER)
+	UI.label(_ui_root, "PUNCH CAR /", Rect2(cx - 268.0, y + 4.0, 212.0, 42.0), 20, GARAGE.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.label(_ui_root, "PLAYER PROFILE", Rect2(cx - 46.0, y + 4.0, 306.0, 42.0), 20, GARAGE.AMBER, true, HORIZONTAL_ALIGNMENT_LEFT)
+	var coin_p := HOME.panel(_ui_root, Rect2(w - 208.0, y + 8.0, 190.0, 36.0), 8)
+	HOME.coin_icon(coin_p, Rect2(8.0, 4.0, 28.0, 28.0))
+	UI.label(coin_p, "%s COINS" % PROFILE.fmt_num(GameConfig.coins), Rect2(42.0, 4.0, 142.0, 28.0), 16, Color("#fbbf24"), true)
+	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(w - 146.0, y + 56.0, 128.0, 26.0), func():
+		GameConfig.muted = not GameConfig.muted
+		GameConfig.save_progress()
+		_rebuild_ui()
+	, 12)
+
+
+func _build_profile_page() -> void:
+	var m := _garage_metrics()
+	var w: float = m["w"]
+	var h: float = m["h"]
+	var y: float = m["y"]
+	# Atmospheric dark navy glaze over the garage art so glass cards stay legible.
+	UI.rect(_ui_root, Rect2(0.0, y + 52.0, w, maxf(668.0, h - y - 52.0)), Color(0.016, 0.048, 0.092, 0.72))
+
+	var lx := 24.0
+	var gap := 18.0
+	var lw := clampf(w * 0.305, 386.0, 440.0)
+	var rx := lx + lw + gap
+	var rw := w - rx - 24.0
+	var py := y + 88.0
+	var ph := 612.0
+
+	# Left Panel: Driver Identity, XP Progress, Coin Wallet, 6 Career Stats, Actions.
+	UI.panel(_ui_root, Rect2(lx, py, lw, ph), Color(0.024, 0.066, 0.122, 0.92), Color("#2e6d92"), 12, 2)
+	GARAGE.rule(_ui_root, Rect2(lx + 40.0, py, lw - 80.0, 2.0), Color("#22e6f5"))
+	GARAGE.rule(_ui_root, Rect2(lx + 40.0, py + ph - 2.0, lw - 80.0, 2.0), Color("#22e6f5"))
+
+	PROFILE.hex_avatar(_ui_root, Rect2(lx + 16.0, py + 12.0, 82.0, 82.0), GameConfig.avatar_index)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(lx + 108.0, py + 14.0, lw - 124.0, 28.0), 22, Color("#ffffff"), true)
+	UI.label(_ui_root, GameConfig.get_rank_title(), Rect2(lx + 108.0, py + 44.0, lw - 124.0, 18.0), 12, Color("#7dd3fc"), true)
+	var arena_tag := String(GameConfig.ARENAS[clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size() - 1)]["id"]).to_upper()
+	UI.label(_ui_root, "[%s]" % arena_tag, Rect2(lx + 108.0, py + 64.0, lw - 124.0, 18.0), 11, Color("#93c5fd"))
+	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 102.0, lw - 28.0, 1.0), Color("#2a5774"))
+
+	HOME.shield_badge(_ui_root, Rect2(lx + 18.0, py + 110.0, 56.0, 62.0), GameConfig.player_level)
+	UI.label(_ui_root, "%s / %s XP" % [PROFILE.fmt_num(GameConfig.player_xp), PROFILE.fmt_num(GameConfig.player_xp_max)], Rect2(lx + 84.0, py + 109.0, lw - 100.0, 24.0), 18, Color("#ffffff"), true)
+	var xp_track := UI.panel(_ui_root, Rect2(lx + 84.0, py + 137.0, lw - 102.0, 13.0), Color(0.03, 0.08, 0.14, 0.95), Color("#366b8e"), 6, 1)
+	var xp_frac := clampf(float(GameConfig.player_xp) / maxf(1.0, float(GameConfig.player_xp_max)), 0.0, 1.0)
+	UI.rect(xp_track, Rect2(2.0, 2.0, maxf(6.0, (lw - 106.0) * xp_frac), 9.0), Color("#22e6f5"))
+	var next_txt := "NEXT LEVEL: %s" % GameConfig.get_next_level_unlock_text()
+	var next_w := lw - 100.0
+	var next_pt := 10
+	while UI.HEADING.get_string_size(next_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, next_pt).x > next_w and next_pt > 7:
+		next_pt -= 1
+	var next_lbl := UI.label(_ui_root, next_txt, Rect2(lx + 84.0, py + 154.0, next_w, 18.0), next_pt, Color("#fbbf24"), true)
+	next_lbl.clip_text = true
+	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 180.0, lw - 28.0, 1.0), Color("#2a5774"))
+
+	HOME.coin_icon(_ui_root, Rect2(lx + 20.0, py + 188.0, 40.0, 40.0))
+	UI.label(_ui_root, "TOTAL WALLET:", Rect2(lx + 72.0, py + 185.0, lw - 88.0, 16.0), 10, Color("#9bb8ce"), true)
+	UI.label(_ui_root, "%s COINS" % PROFILE.fmt_num(GameConfig.coins), Rect2(lx + 72.0, py + 202.0, lw - 88.0, 26.0), 21, Color("#ffca50"), true)
+	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 236.0, lw - 28.0, 1.0), Color("#2a5774"))
+
+	var summary := GameConfig.get_collection_summary()
+	var sw := (lw - 32.0 - 10.0) * 0.5
+	var sh := 70.0
+	var s_gap := 9.0
+	var sy0 := py + 246.0
+	var win_rate := GameConfig.get_win_rate_pct()
+	var streak_val := "%d WIN%s" % [GameConfig.best_win_streak, "" if GameConfig.best_win_streak == 1 else "S"]
+	var stats := [
+		["matches", "TOTAL MATCHES", PROFILE.fmt_num(GameConfig.total_matches), ""],
+		["wins", "WINS", PROFILE.fmt_num(GameConfig.total_wins), "(%d%%)" % win_rate],
+		["kos", "TOTAL KOs", PROFILE.fmt_num(GameConfig.total_kos), ""],
+		["damage", "DAMAGE DEALT", PROFILE.fmt_num(GameConfig.total_damage_dealt), ""],
+		["streak", "BEST STREAK", streak_val, ""],
+		["car", "FAVORITE CAR", GameConfig.get_favorite_car_name().to_upper(), ""],
+	]
+	for i in stats.size():
+		var col_i := i % 2
+		var row_i := int(i / 2.0)
+		var st_arr: Array = stats[i]
+		var tr := Rect2(lx + 16.0 + float(col_i) * (sw + 10.0), sy0 + float(row_i) * (sh + s_gap), sw, sh)
+		PROFILE.stat_tile(_ui_root, tr, String(st_arr[0]), String(st_arr[1]), String(st_arr[2]), String(st_arr[3]))
+
+	var perk_pts := GameConfig.perk_armor + GameConfig.perk_power + GameConfig.perk_nitro + GameConfig.shop_tuning_bonus + GameConfig.perk_bounty
+	UI.panel(_ui_root, Rect2(lx + 16.0, py + 492.0, lw - 32.0, 34.0), Color("#081626"), Color("#264d6a"), 7, 1)
+	UI.label(_ui_root, "PAINTS: %d/%d  •  PERKS: %d/12  •  STREAK NOW: %d" % [int(summary["paints"]), GameConfig.PAINTS.size(), perk_pts, GameConfig.current_win_streak], Rect2(lx + 22.0, py + 495.0, lw - 44.0, 28.0), 11, Color("#93c5fd"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 536.0, lw - 28.0, 1.0), Color("#2a5774"))
+
+	var bw := (lw - 32.0 - 10.0) * 0.5
+	var edit_btn := BUTTONS.slate_button(_ui_root, "EditProfileButton", "    EDIT PROFILE", Rect2(lx + 16.0, py + 550.0, bw, 46.0), func():
+		_name_draft = GameConfig.player_name
+		_avatar_draft = GameConfig.avatar_index
+		_home_modal = "edit_profile"
+		_rebuild_ui()
+	, 13)
+	var edit_ic := TextureRect.new()
+	edit_ic.position = Vector2(12.0, 15.0)
+	edit_ic.size = Vector2(16.0, 16.0)
+	edit_ic.texture = PROFILE.svg_icon("edit", "#7dd3fc")
+	edit_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	edit_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	edit_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	edit_btn.add_child(edit_ic)
+	BUTTONS.slate_button(_ui_root, "ProfileLeaderboardButton", "VIEW LEADERBOARD", Rect2(lx + 26.0 + bw, py + 550.0, bw, 46.0), func():
+		_home_modal = "leaderboard"
+		_rebuild_ui()
+	, 13)
+
+	# Right Panel: Interactive Item Collection (17 Gear Items + Paint Collection)
+	UI.panel(_ui_root, Rect2(rx, py, rw, ph), Color(0.022, 0.062, 0.118, 0.92), Color("#2e6d92"), 12, 2)
+	var tab_w := minf(480.0, rw * 0.65)
+	UI.panel(_ui_root, Rect2(rx, py, tab_w, 34.0), Color("#0d253b"), Color("#38bdf8"), 8, 1)
+	UI.rect(_ui_root, Rect2(rx + 12.0, py + 9.0, 3.0, 16.0), Color("#22e6f5"))
+	UI.label(_ui_root, "MY COLLECTION — %d/%d ITEMS UNLOCKED" % [int(summary["unlocked"]), int(summary["total"])], Rect2(rx + 22.0, py + 3.0, tab_w - 30.0, 28.0), 14, Color("#ffffff"), true)
+	BUTTONS.slate_button(_ui_root, "ProfileOpenGarageButton", "GARAGE »", Rect2(rx + rw - 118.0, py + 5.0, 102.0, 26.0), func():
+		_page = 1
+		_tuning = false
+		_turntable_goal = -2.32
+		_turntable_yaw = -2.32
+		_preview_kart.rotation.y = _turntable_yaw
+		_rebuild_ui()
+	, 11)
+
+	UI.label(_ui_root, "COLLECTION COMPLETION: %d%% (%d / %d ITEMS)" % [int(summary["percent"]), int(summary["unlocked"]), int(summary["total"])], Rect2(rx + 16.0, py + 41.0, rw - 32.0, 18.0), 11, Color("#e2f4ff"), true)
+	var col_bar := UI.panel(_ui_root, Rect2(rx + 16.0, py + 61.0, rw - 32.0, 10.0), Color(0.03, 0.08, 0.14, 0.95), Color("#2c5b7c"), 5, 1)
+	var col_frac := clampf(float(summary["unlocked"]) / maxf(1.0, float(summary["total"])), 0.0, 1.0)
+	UI.rect(col_bar, Rect2(2.0, 2.0, maxf(6.0, (rw - 36.0) * col_frac), 6.0), Color("#22e6f5"))
+
+	var ix := rx + 16.0
+	var iw := rw - 32.0
+
+	# Row 1: Kart Chassis (6)
+	UI.label(_ui_root, "/ UNLOCKED KART CHASSIS (%d / %d)" % [int(summary["chassis"]), GameConfig.FLEET.size()], Rect2(ix, py + 79.0, iw, 20.0), 12, Color("#f1f5f9"), true)
+	var cw6 := (iw - 5.0 * 8.0) / 6.0
+	for i in GameConfig.FLEET.size():
+		var f: Dictionary = GameConfig.FLEET[i]
+		PROFILE.collection_card(_ui_root, "ProfFleet%d" % i, String(f["name"]), GARAGE_CARD_IMAGES[i], Rect2(ix + float(i) * (cw6 + 8.0), py + 101.0, cw6, 86.0), true, GameConfig.fleet_index == i, func():
+			GameConfig.select_fleet(i)
+			_refresh_preview_kart()
+			_rebuild_ui()
+		)
+
+	# Row 2: Wheels (4)
+	UI.label(_ui_root, "/ UNLOCKED WHEELS (%d / %d)" % [int(summary["wheels"]), GameConfig.WHEELS.size()], Rect2(ix, py + 195.0, iw, 20.0), 12, Color("#f1f5f9"), true)
+	var cw4 := minf(162.0, (iw - 3.0 * 10.0) / 4.0)
+	for i in GameConfig.WHEELS.size():
+		var w_item: Dictionary = GameConfig.WHEELS[i]
+		PROFILE.collection_card(_ui_root, "ProfWheel%d" % i, String(w_item["name"]), _part(i), Rect2(ix + float(i) * (cw4 + 10.0), py + 217.0, cw4, 82.0), true, GameConfig.wheel_index == i, func():
+			GameConfig.wheel_index = i
+			GameConfig.save_progress()
+			_refresh_preview_kart()
+			_rebuild_ui()
+		)
+
+	# Row 3: Punches & Glove Skins (4)
+	UI.label(_ui_root, "/ UNLOCKED PUNCHES & GLOVE SKINS (%d / %d)" % [int(summary["gloves"]), GameConfig.GLOVES.size()], Rect2(ix, py + 307.0, iw, 20.0), 12, Color("#f1f5f9"), true)
+	for i in GameConfig.GLOVES.size():
+		var g_item: Dictionary = GameConfig.GLOVES[i]
+		var g_unlocked := GameConfig.is_glove_unlocked(i)
+		var g_info := GameConfig.get_glove_unlock_info(i)
+		var lock_txt := "Lv %d • %dc" % [int(g_info.get("req_level", 13)), int(g_info.get("cost", 140))]
+		PROFILE.collection_card(_ui_root, "ProfGlove%d" % i, String(g_item["name"]), _part(4 + i), Rect2(ix + float(i) * (cw4 + 10.0), py + 329.0, cw4, 82.0), g_unlocked, g_unlocked and GameConfig.glove_index == i, func():
+			if not GameConfig.is_glove_unlocked(i):
+				_unlock_kind = "glove"
+				_unlock_index = i
+				_shop_feedback = ""
+				_home_modal = "unlock_part"
+				_rebuild_ui()
+				return
+			GameConfig.glove_index = i
+			GameConfig.save_progress()
+			_refresh_preview_kart()
+			_rebuild_ui()
+		, lock_txt)
+
+	# Row 4: Nitro Trails (3)
+	UI.label(_ui_root, "/ UNLOCKED NITRO TRAILS (%d / %d)" % [int(summary["trails"]), GameConfig.TRAILS.size()], Rect2(ix, py + 419.0, iw, 20.0), 12, Color("#f1f5f9"), true)
+	var cw3 := minf(205.0, (iw - 2.0 * 12.0) / 3.0)
+	for i in GameConfig.TRAILS.size():
+		var t_item: Dictionary = GameConfig.TRAILS[i]
+		PROFILE.collection_card(_ui_root, "ProfTrail%d" % i, String(t_item["name"]), _part(8 + i), Rect2(ix + float(i) * (cw3 + 12.0), py + 441.0, cw3, 82.0), true, GameConfig.trail_index == i, func():
+			GameConfig.trail_index = i
+			GameConfig.save_progress()
+			_refresh_preview_kart()
+			_rebuild_ui()
+		, "", true, 8.0)
+
+	# Row 5: Paint Swatches Footer Strip (10 paints)
+	UI.label(_ui_root, "/ UNLOCKED PAINTS (%d / %d)" % [int(summary["paints"]), GameConfig.PAINTS.size()], Rect2(ix, py + 533.0, iw, 20.0), 12, Color("#f1f5f9"), true)
+	var sw_d := 34.0
+	var sw_gap := 10.0
+	for i in GameConfig.PAINTS.size():
+		var p_item: Dictionary = GameConfig.PAINTS[i]
+		var p_unlocked := GameConfig.is_paint_unlocked(i)
+		var p_info := GameConfig.get_paint_unlock_info(i)
+		var pr := Rect2(ix + float(i) * (sw_d + sw_gap), py + 557.0, sw_d, sw_d)
+		var pb := GARAGE.button(_ui_root, "ProfPaint%d" % i, "", pr, func():
+			if not GameConfig.is_paint_unlocked(i):
+				_unlock_kind = "paint"
+				_unlock_index = i
+				_shop_feedback = ""
+				_home_modal = "unlock_part"
+				_rebuild_ui()
+				return
+			GameConfig.paint_index = i
+			GameConfig.save_progress()
+			_refresh_preview_kart()
+			_rebuild_ui()
+		, p_unlocked and GameConfig.paint_index == i)
+		GARAGE.swatch(pb, p_item["primary"], p_unlocked and GameConfig.paint_index == i)
+		pb.tooltip_text = String(p_item["name"]) if p_unlocked else ("%s (Lv %d or %dc)" % [String(p_item["name"]), int(p_info.get("req_level", 13)), int(p_info.get("cost", 100))])
+		if not p_unlocked:
+			UI.panel(pb, Rect2(sw_d - 16.0, sw_d - 11.0, 18.0, 13.0), Color("#091522"), Color("#fbbf24"), 3, 1)
+			UI.label(pb, "%d" % int(p_info.get("req_level", 13)), Rect2(sw_d - 16.0, sw_d - 12.0, 18.0, 14.0), 9, Color("#fbbf24"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.label(_ui_root, "Click any item to equip or unlock", Rect2(ix + float(GameConfig.PAINTS.size()) * (sw_d + sw_gap) + 8.0, py + 563.0, iw - float(GameConfig.PAINTS.size()) * (sw_d + sw_gap) - 8.0, 22.0), 11, Color("#94a3b8"), false, HORIZONTAL_ALIGNMENT_RIGHT)
 
 # Skate Park integration

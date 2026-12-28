@@ -239,6 +239,7 @@ var auto_accelerate: bool = true
 var muted: bool = false
 
 var player_name: String = "DavidDrift"
+var avatar_index: int = 0
 var player_level: int = 12
 var player_xp: int = 1240
 var player_xp_max: int = 2000
@@ -248,6 +249,10 @@ var last_daily_date: String = ""
 var total_matches: int = 0
 var total_wins: int = 0
 var total_kos: int = 0
+var total_damage_dealt: int = 0
+var best_win_streak: int = 0
+var current_win_streak: int = 0
+var fleet_match_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 
 var body_index: int = 1
 var paint_index: int = 1
@@ -509,7 +514,64 @@ func claim_daily_reward() -> int:
 	return 100
 
 
-func award_match_rewards(rank: int, total: int, kos: int) -> Dictionary:
+func get_win_rate_pct() -> int:
+	if total_matches <= 0:
+		return 0
+	return int(round(100.0 * float(total_wins) / float(total_matches)))
+
+
+func get_favorite_car_name() -> String:
+	var best_idx := clampi(fleet_index, 0, FLEET.size() - 1)
+	var best_cnt := 0
+	for i in mini(FLEET.size(), fleet_match_counts.size()):
+		if fleet_match_counts[i] > best_cnt:
+			best_cnt = fleet_match_counts[i]
+			best_idx = i
+	return String(FLEET[best_idx]["name"])
+
+
+func get_collection_summary() -> Dictionary:
+	var chassis_u := FLEET.size()
+	var wheel_u := WHEELS.size()
+	var glove_u := 0
+	for gi in GLOVES.size():
+		if is_glove_unlocked(gi):
+			glove_u += 1
+	var trail_u := TRAILS.size()
+	var paint_u := 0
+	for pi in PAINTS.size():
+		if is_paint_unlocked(pi):
+			paint_u += 1
+	var total := FLEET.size() + WHEELS.size() + GLOVES.size() + TRAILS.size()
+	var unlocked := chassis_u + wheel_u + glove_u + trail_u
+	var pct := int(round(100.0 * float(unlocked) / maxf(1.0, float(total))))
+	return {
+		"unlocked": unlocked,
+		"total": total,
+		"percent": pct,
+		"chassis": chassis_u,
+		"wheels": wheel_u,
+		"gloves": glove_u,
+		"trails": trail_u,
+		"paints": paint_u,
+	}
+
+
+func get_next_level_unlock_text(lvl: int = -1) -> String:
+	var nxt := (player_level if lvl < 0 else lvl) + 1
+	var parts: Array[String] = ["+50 COINS"]
+	if nxt > 12 and nxt <= 18:
+		parts.append("+1 TUNING PT")
+	for pi in PAINT_UNLOCK_RULES.keys():
+		if int(PAINT_UNLOCK_RULES[pi]["req_level"]) == nxt:
+			parts.append(String(PAINTS[int(pi)]["name"]).to_upper())
+	for gi in GLOVE_UNLOCK_RULES.keys():
+		if int(GLOVE_UNLOCK_RULES[gi]["req_level"]) == nxt:
+			parts.append(String(GLOVES[int(gi)]["name"]).to_upper())
+	return " • ".join(parts)
+
+
+func award_match_rewards(rank: int, total: int, kos: int, damage_dealt: int = 0) -> Dictionary:
 	var old_level := player_level
 	var old_pool := get_upgrade_pool()
 	var rank_coins := 40 if rank == 1 else (30 if rank == 2 else (25 if rank == 3 else 20))
@@ -521,8 +583,17 @@ func award_match_rewards(rank: int, total: int, kos: int) -> Dictionary:
 	player_xp += earned_xp
 	total_matches += 1
 	total_kos += kos
+	total_damage_dealt += maxi(0, damage_dealt)
 	if rank == 1:
 		total_wins += 1
+		current_win_streak += 1
+		best_win_streak = maxi(best_win_streak, current_win_streak)
+	else:
+		current_win_streak = 0
+	var f_idx := clampi(fleet_index, 0, FLEET.size() - 1)
+	if fleet_match_counts.size() < FLEET.size():
+		fleet_match_counts.resize(FLEET.size())
+	fleet_match_counts[f_idx] += 1
 
 	var levels_gained := 0
 	var levelup_bonus_coins := 0
@@ -559,6 +630,7 @@ func award_match_rewards(rank: int, total: int, kos: int) -> Dictionary:
 
 
 func _sanitize_loadout_and_upgrades() -> void:
+	avatar_index = clampi(avatar_index, 0, 3)
 	fleet_index = clampi(fleet_index, 0, FLEET.size() - 1)
 	body_index = clampi(body_index, 0, CHASSIS.size() - 1)
 	paint_index = clampi(paint_index, 0, PAINTS.size() - 1)
@@ -592,6 +664,7 @@ func save_progress() -> void:
 		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("profile", "player_name", player_name)
+	cfg.set_value("profile", "avatar_index", avatar_index)
 	cfg.set_value("profile", "player_level", player_level)
 	cfg.set_value("profile", "player_xp", player_xp)
 	cfg.set_value("profile", "player_xp_max", player_xp_max)
@@ -600,6 +673,10 @@ func save_progress() -> void:
 	cfg.set_value("profile", "total_matches", total_matches)
 	cfg.set_value("profile", "total_wins", total_wins)
 	cfg.set_value("profile", "total_kos", total_kos)
+	cfg.set_value("profile", "total_damage_dealt", total_damage_dealt)
+	cfg.set_value("profile", "best_win_streak", best_win_streak)
+	cfg.set_value("profile", "current_win_streak", current_win_streak)
+	cfg.set_value("profile", "fleet_match_counts", fleet_match_counts)
 
 	cfg.set_value("loadout", "fleet_index", fleet_index)
 	cfg.set_value("loadout", "body_index", body_index)
@@ -639,6 +716,7 @@ func load_progress() -> void:
 	player_name = String(cfg.get_value("profile", "player_name", player_name))
 	if player_name.strip_edges().is_empty():
 		player_name = "DavidDrift"
+	avatar_index = clampi(int(cfg.get_value("profile", "avatar_index", 0)), 0, 3)
 	player_level = maxi(1, int(cfg.get_value("profile", "player_level", player_level)))
 	player_xp = maxi(0, int(cfg.get_value("profile", "player_xp", player_xp)))
 	player_xp_max = maxi(250, int(cfg.get_value("profile", "player_xp_max", player_xp_max)))
@@ -648,6 +726,14 @@ func load_progress() -> void:
 	total_matches = maxi(0, int(cfg.get_value("profile", "total_matches", 0)))
 	total_wins = maxi(0, int(cfg.get_value("profile", "total_wins", 0)))
 	total_kos = maxi(0, int(cfg.get_value("profile", "total_kos", 0)))
+	total_damage_dealt = maxi(0, int(cfg.get_value("profile", "total_damage_dealt", 0)))
+	best_win_streak = maxi(0, int(cfg.get_value("profile", "best_win_streak", 0)))
+	current_win_streak = maxi(0, int(cfg.get_value("profile", "current_win_streak", 0)))
+	fleet_match_counts = [0, 0, 0, 0, 0, 0]
+	var saved_fcounts = cfg.get_value("profile", "fleet_match_counts", [])
+	if saved_fcounts is Array:
+		for fi in mini(FLEET.size(), saved_fcounts.size()):
+			fleet_match_counts[fi] = maxi(0, int(saved_fcounts[fi]))
 
 	fleet_index = int(cfg.get_value("loadout", "fleet_index", fleet_index))
 	body_index = int(cfg.get_value("loadout", "body_index", body_index))
@@ -701,6 +787,10 @@ func reset_progress(fresh_level_1: bool = false) -> void:
 	total_matches = 0
 	total_wins = 0
 	total_kos = 0
+	total_damage_dealt = 0
+	best_win_streak = 0
+	current_win_streak = 0
+	fleet_match_counts = [0, 0, 0, 0, 0, 0]
 	daily_claimed = false
 	last_daily_date = ""
 	if fresh_level_1:

@@ -94,13 +94,15 @@ func _ready() -> void:
 	player.buff_timers.clear()
 	player.fall_into_pit_3d(Vector3.ZERO, player.get_instance_id())
 	check(not player.is_falling, "own trap immune")
+	match_node.roster_kills[0] = 2
 	player.last_attacker = bot
 	player.last_attack_time = Time.get_ticks_msec() / 1000.0
 	player.fall_into_pit_3d(Vector3.ZERO)
 	await get_tree().create_timer(0.6).timeout
 	check(match_node.roster_kills[1] == 1, "ringout KO credited")
+	check(match_node.roster_kills[0] == 2 and not ("-1" in match_node.hud._ko_banner_sub.text), "victim kills retained without decrement on death")
 	await get_tree().create_timer(2.7).timeout
-	check(is_instance_valid(match_node.player_kart), "respawn after ringout")
+	check(is_instance_valid(match_node.player_kart) and match_node.player_kart.kills == 2, "respawn after ringout preserves kills")
 	match_node._finish_match()
 	check(not match_node.arena.match_active and match_node.hud._results_panel.visible, "results freezes game")
 	match_node.start_match()

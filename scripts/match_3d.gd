@@ -32,6 +32,7 @@ var survival_ring_radius := 210.0
 
 var roster_kills: Array[int] = []
 var roster_streaks: Array[int] = []
+var roster_damage: Array[float] = []
 var roster_names: Array[String] = []
 var roster_paints: Array[int] = []
 var roster_profiles: Array[Dictionary] = []
@@ -207,6 +208,7 @@ func start_match() -> void:
 
 	roster_kills.clear()
 	roster_streaks.clear()
+	roster_damage.clear()
 	roster_names.clear()
 	roster_paints.clear()
 	roster_profiles.clear()
@@ -219,6 +221,7 @@ func start_match() -> void:
 			roster_profiles.append(p)
 			roster_kills.append(0)
 			roster_streaks.append(0)
+			roster_damage.append(0.0)
 			roster_names.append(String(p.get("name", "Player")))
 			roster_paints.append(int(p.get("paint", 0)))
 			if int(p.get("peer_id", 0)) == my_id:
@@ -231,6 +234,7 @@ func start_match() -> void:
 		for i in total:
 			roster_kills.append(0)
 			roster_streaks.append(0)
+			roster_damage.append(0.0)
 			if i == 0:
 				roster_names.append("YOU")
 				roster_paints.append(GameConfig.paint_index)
@@ -318,6 +322,7 @@ func _spawn_kart(roster_idx: int) -> void:
 		k.eliminated_3d.connect(_on_kart_eliminated)
 		k.power_activated_3d.connect(_on_power_activated)
 		k.hit_landed_3d.connect(_on_hit_landed)
+		k.damage_dealt_3d.connect(_on_damage_dealt)
 		k.shockwave_3d.connect(_spawn_shockwave)
 		k.gun_fired_3d.connect(_on_gun_fired)
 		k.drone_bomb_requested.connect(_on_drone_bomb_requested)
@@ -775,6 +780,14 @@ func _on_hit_landed(attacker: Kart3D, victim: Kart3D, is_mega: bool, is_blocked:
 		_rpc_hit_landed_fx.rpc(atk_r, vic_r, is_mega, is_blocked)
 
 
+func _on_damage_dealt(attacker: Kart3D, amount: float) -> void:
+	if not is_instance_valid(attacker):
+		return
+	var r_idx := attacker.roster_idx
+	if r_idx >= 0 and r_idx < roster_damage.size():
+		roster_damage[r_idx] += maxf(0.0, amount)
+
+
 func _apply_hit_vfx(attacker: Kart3D, victim: Kart3D, is_mega: bool, is_blocked: bool) -> void:
 	if not is_instance_valid(victim):
 		return
@@ -976,15 +989,9 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 	var r_idx := kart.roster_idx if is_instance_valid(kart) else -1
 	if r_idx >= 0 and r_idx < roster_streaks.size():
 		roster_streaks[r_idx] = 0
-	var lost_kill := false
-	var victim_new_kills := 0
+	var victim_kills := 0
 	if r_idx >= 0 and r_idx < roster_kills.size():
-		var prev_k: int = roster_kills[r_idx]
-		roster_kills[r_idx] = maxi(0, prev_k - 1)
-		victim_new_kills = roster_kills[r_idx]
-		lost_kill = (victim_new_kills < prev_k)
-		if is_instance_valid(kart):
-			kart.kills = victim_new_kills
+		victim_kills = roster_kills[r_idx]
 
 	_spawn_sparks(k_pos + Vector3(0.0, 1.5, 0.0), Color("#f97316"), 20)
 	_cam_shake = maxf(_cam_shake, 0.95)
@@ -1012,7 +1019,7 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 
 	if is_local_victim:
 		var killer_name := killer.kart_name if valid_killer else ""
-		hud.show_smashed_by_banner(killer_name, victim_new_kills, lost_kill, is_surv)
+		hud.show_smashed_by_banner(killer_name, victim_kills, is_surv)
 		Sound3D.play_ko_sad(Sound3D.GAIN_PLAYER)
 
 
@@ -1375,6 +1382,7 @@ func _resolve_authoritative_winner() -> Dictionary:
 		"is_draw": is_draw,
 		"tie_names": tie_names,
 		"kills": roster_kills.duplicate(),
+		"damages": roster_damage.duplicate(),
 	}
 
 
@@ -1443,10 +1451,11 @@ func _enter_victory_sequence(payload: Dictionary) -> void:
 			if i != local_roster_idx and roster_kills[i] > p_kos:
 				rank += 1
 
+	var p_dmg := int(round(roster_damage[local_roster_idx])) if local_roster_idx < roster_damage.size() else 0
 	var is_local_winner := (not is_draw) and (winner_idx == local_roster_idx)
 	if not _rewards_awarded_this_round:
 		_rewards_awarded_this_round = true
-		_round_rewards = GameConfig.award_match_rewards(rank, roster_kills.size(), p_kos)
+		_round_rewards = GameConfig.award_match_rewards(rank, roster_kills.size(), p_kos, p_dmg)
 
 	var score_txt := "%d KOs" % p_kos
 	if GameConfig.mode_index == GameConfig.GameMode.LAST_CAR_STANDING:
@@ -1758,6 +1767,9 @@ func _rpc_match_finished(payload: Dictionary) -> void:
 	var kills_arr: Array = payload.get("kills", [])
 	for i in mini(kills_arr.size(), roster_kills.size()):
 		roster_kills[i] = int(kills_arr[i])
+	var dmg_arr: Array = payload.get("damages", [])
+	for i in mini(dmg_arr.size(), roster_damage.size()):
+		roster_damage[i] = float(dmg_arr[i])
 	_enter_victory_sequence(payload)
 
 # Skate Park integration
