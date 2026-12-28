@@ -670,7 +670,7 @@ func _on_mystery_collected(kart: Node3D, power_type: int) -> void:
 		var k := kart as Kart3D
 		k.collect_power_3d(power_type)
 		if k == player_kart:
-			hud.show_callout(GameConfig.get_power_name(power_type) + " COLLECTED", GameConfig.get_power_color(power_type), 1.25, 22)
+			hud.show_power_collected(power_type)
 		_spawn_sparks(k.global_position + Vector3(0.0, 1.5, 0.0), GameConfig.get_power_color(power_type), 10)
 		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
 			_rpc_mystery_pickup_fx.rpc(k.roster_idx, power_type)
@@ -1568,7 +1568,7 @@ func _rpc_mystery_pickup_fx(r_idx: int, p_type: int) -> void:
 		Sound3D.play_pickup(Sound3D.gain_for_car(k, k == player_kart))
 		_spawn_sparks(k.global_position + Vector3(0.0, 1.5, 0.0), GameConfig.get_power_color(p_type), 10)
 		if k == player_kart:
-			hud.show_callout(GameConfig.get_power_name(p_type) + " COLLECTED", GameConfig.get_power_color(p_type), 1.25, 22)
+			hud.show_power_collected(p_type)
 
 
 @rpc("authority", "call_remote", "reliable")

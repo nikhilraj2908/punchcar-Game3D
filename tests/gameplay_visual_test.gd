@@ -42,6 +42,12 @@ func _ready() -> void:
 			check(arena.geometry_root.find_child("BridgeCyanEdge",true,false)!=null, "theme %d bridge has 3D cyan trim" % i)
 			arena.spawn_trap_circle(Vector3(50,0,50),10)
 			check(arena.pits.size()==6 and arena.pits[5]["disc"].position.y>0, "theme %d tactical trap remains a temporary surface effect" % i)
+		var first_cube := arena.mystery_boxes[0]["cube"] as MeshInstance3D if not arena.mystery_boxes.is_empty() else null
+		var has_spoiler := false
+		for ch in arena.mystery_boxes[0]["node"].find_children("*", "", true, false):
+			if ch is Label3D or ch is Sprite3D:
+				has_spoiler = true
+		check(first_cube != null and first_cube.name == "SmashCube" and not has_spoiler, "theme %d mystery boxes are spoiler-free 3D Smash cubes" % i)
 		arena.queue_free()
 		await get_tree().process_frame
 	GameConfig.arena_index=0
@@ -70,9 +76,13 @@ func _ready() -> void:
 	hud._controls_layer._on_up(7)
 	check(hud.steer_vector==Vector2.ZERO, "joystick release resets")
 	player.input_enabled=true
-	player.held_power=GameConfig.PowerType.IRON_SHIELD
+	match_node.playing = true
+	match_node.countdown_timer = 0.0
+	match_node.arena.mystery_collected.emit(player, GameConfig.PowerType.BULLDOZER)
+	await get_tree().process_frame
+	check(player.held_power == GameConfig.PowerType.BULLDOZER and hud._power_toast.visible and hud._power_toast_name.text == "BULLDOZER BLADE", "power pickup toast displays collected power name")
 	hud._controls_layer._on_down(6,hud._power_center)
-	check(player.held_power==GameConfig.PowerType.NONE and player.has_power(GameConfig.PowerType.IRON_SHIELD),"power button activates actual tactical power")
+	check(player.held_power==GameConfig.PowerType.NONE and player.has_power(GameConfig.PowerType.BULLDOZER),"power button activates actual tactical power")
 	check(hud._player_marker != null and is_instance_valid(player._locator_ring), "local player screen marker and world ring retained")
 	match_node.queue_free()
 	await get_tree().process_frame

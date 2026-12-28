@@ -15,17 +15,6 @@ signal mystery_state_changed(idx: int, active: bool, power_type: int)
 signal crate_state_changed(idx: int, active: bool)
 
 const VISUALS := preload("res://scripts/arena_visuals.gd")
-const GIFT_TEXTURES := {
-	GameConfig.PowerType.TRAP_CIRCLE: preload("res://assets/gameplay/gifts/gift_trap_circle.png"),
-	GameConfig.PowerType.TYRE_JAM: preload("res://assets/gameplay/gifts/gift_tyre_jam.png"),
-	GameConfig.PowerType.MACHINE_GUN: preload("res://assets/gameplay/gifts/gift_machine_gun.png"),
-	GameConfig.PowerType.PUNCH_LOCK: preload("res://assets/gameplay/gifts/gift_punch_lock.png"),
-	GameConfig.PowerType.GIANT_GLOVE: preload("res://assets/gameplay/gifts/gift_giant_glove.png"),
-	GameConfig.PowerType.SPIN_360: preload("res://assets/gameplay/gifts/gift_spin_360.png"),
-	GameConfig.PowerType.IRON_SHIELD: preload("res://assets/gameplay/gifts/gift_iron_shield.png"),
-	GameConfig.PowerType.BULLDOZER: preload("res://assets/gameplay/gifts/gift_bulldozer.png"),
-	GameConfig.PowerType.DRONE_PUNCH: preload("res://assets/gameplay/gifts/gift_drone_punch.png"),
-}
 
 const HALF_W := 175.0
 const HALF_H := 120.0
@@ -50,6 +39,7 @@ var network_authoritative := true
 
 var _rng := RandomNumberGenerator.new()
 var _time := 0.0
+var _last_random_power := -1
 var _cloud_group: Node3D
 var _survival_ring: MeshInstance3D
 
@@ -106,20 +96,24 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_cloud_group):
 		_cloud_group.rotation.y += delta * 0.012
 
-	# Animate & respawn Mystery Boxes
+	# Animate & respawn Smash-Style Mystery Cubes
 	for mi in mystery_boxes.size():
 		var m: Dictionary = mystery_boxes[mi]
 		var node: Node3D = m["node"]
 		if m["active"]:
 			if is_instance_valid(node):
 				node.visible = true
+				var bob := sin(_time * 3.4 + float(m["phase"]))
 				var visual: Node3D = m["visual"]
-				visual.position.y = sin(_time * 3.4 + float(m["phase"])) * 0.38
-				var spr: Sprite3D = m["sprite"]
-				var pulse := 1.0 + 0.05 * sin(_time * 4.2 + float(m["phase"]))
-				spr.scale = Vector3.ONE * pulse
-				var ring: MeshInstance3D = m["ring"]
-				ring.rotation.y += delta * 2.1
+				visual.position.y = bob * 0.42 + 0.25
+				var cube: MeshInstance3D = m["cube"]
+				if is_instance_valid(cube):
+					cube.rotation.y += delta * 1.45
+				var ring: Node3D = m["ring"]
+				if is_instance_valid(ring):
+					ring.rotation.y += delta * 2.1
+					var ring_sc := 1.0 - 0.14 * (bob * 0.5 + 0.5)
+					ring.scale = Vector3(ring_sc, 1.0, ring_sc)
 		else:
 			if is_instance_valid(node):
 				node.visible = false
@@ -127,9 +121,9 @@ func _process(delta: float) -> void:
 				m["respawn"] = float(m["respawn"]) - delta
 				if float(m["respawn"]) <= 0.0:
 					m["active"] = true
-					m["power"] = GameConfig.POWER_ORDER[_rng.randi_range(0, GameConfig.POWER_ORDER.size() - 1)]
+					m["power"] = _roll_random_power()
 					_style_mystery(m)
-					mystery_state_changed.emit(mi, true, int(m["power"]))
+					mystery_state_changed.emit(mi, true, -1)
 
 	# Respawn Breakable Crates
 	if network_authoritative:
@@ -1017,14 +1011,28 @@ func set_mystery_box_state(idx: int, is_active: bool, p_type: int) -> void:
 	if idx < 0 or idx >= mystery_boxes.size():
 		return
 	var entry: Dictionary = mystery_boxes[idx]
+	var was_active := bool(entry.get("active", false))
 	entry["active"] = is_active
 	entry["power"] = p_type
 	entry["respawn"] = 0.0 if is_active else (3.75 if frenzy_mode else 7.5)
 	if is_active:
 		_style_mystery(entry)
+	elif was_active:
+		_spawn_cube_burst(entry)
 	var node: Node3D = entry["node"]
 	if is_instance_valid(node):
 		node.visible = is_active
+
+
+func _roll_random_power() -> int:
+	var count := GameConfig.POWER_ORDER.size()
+	if count <= 1:
+		return int(GameConfig.POWER_ORDER[0])
+	var pick := int(GameConfig.POWER_ORDER[_rng.randi_range(0, count - 1)])
+	if pick == _last_random_power:
+		pick = int(GameConfig.POWER_ORDER[_rng.randi_range(0, count - 1)])
+	_last_random_power = pick
+	return pick
 
 
 func _build_mystery_boxes() -> void:
@@ -1052,11 +1060,23 @@ func _build_mystery_boxes() -> void:
 		spawns = antarctica_entry.pickups()
 	elif skate_entry != null:
 		spawns = skate_entry.pickups()
-	var m_mat := StandardMaterial3D.new()
-	m_mat.albedo_color = Color("#06b6d4")
-	m_mat.emission_enabled = true
-	m_mat.emission = Color("#7c3aed")
-	m_mat.emission_energy_multiplier = 1.6
+
+	var theme_bundle := VISUALS.smash_cube_materials(GameConfig.arena_index)
+	var ring_col: Color = theme_bundle["ring"]
+	var cube_mesh := VISUALS.create_smash_cube_mesh(2.9, theme_bundle["side"], theme_bundle["cap"])
+
+	var ring_mat := StandardMaterial3D.new()
+	ring_mat.albedo_color = ring_col
+	ring_mat.emission_enabled = true
+	ring_mat.emission = ring_col
+	ring_mat.emission_energy_multiplier = 1.45
+
+	var shadow_mat := StandardMaterial3D.new()
+	shadow_mat.albedo_color = Color(ring_col.r, ring_col.g, ring_col.b, 0.28)
+	shadow_mat.emission_enabled = true
+	shadow_mat.emission = ring_col
+	shadow_mat.emission_energy_multiplier = 0.65
+	shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 
 	for pos in spawns:
 		var area := Area3D.new()
@@ -1073,36 +1093,43 @@ func _build_mystery_boxes() -> void:
 
 		var visual := Node3D.new()
 		area.add_child(visual)
-		var spr := Sprite3D.new()
-		spr.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		spr.pixel_size = 0.0085
-		spr.shaded = false
-		spr.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
-		spr.position = Vector3(0.0, 0.35, 0.0)
-		visual.add_child(spr)
 
-		var colmat := m_mat.duplicate() as StandardMaterial3D
+		var tilt := Node3D.new()
+		tilt.rotation.x = -0.35
+		visual.add_child(tilt)
+
+		var cube := MeshInstance3D.new()
+		cube.name = "SmashCube"
+		cube.mesh = cube_mesh
+		cube.rotation.y = _rng.randf_range(0.0, TAU)
+		tilt.add_child(cube)
+
+		var ring_root := Node3D.new()
+		ring_root.position = Vector3(0.0, -2.12, 0.0)
+		area.add_child(ring_root)
+
 		var ring := MeshInstance3D.new()
 		var tm := TorusMesh.new()
-		tm.inner_radius = 1.95
-		tm.outer_radius = 2.30
+		tm.inner_radius = 1.92
+		tm.outer_radius = 2.24
 		ring.mesh = tm
-		ring.position = Vector3(0.0, -2.12, 0.0)
-		ring.material_override = colmat
-		area.add_child(ring)
+		ring.material_override = ring_mat
+		ring_root.add_child(ring)
 
-		var q := Label3D.new()
-		q.font_size = 72
-		q.pixel_size = 0.025
-		q.outline_size = 12
-		q.modulate = Color.WHITE
-		q.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		q.position = Vector3(0.0, 2.75, 0.0)
-		visual.add_child(q)
+		var disc := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 1.90
+		cm.bottom_radius = 1.90
+		cm.height = 0.04
+		cm.radial_segments = 24
+		disc.mesh = cm
+		disc.material_override = shadow_mat
+		ring_root.add_child(disc)
+
 		var entry := {
-			"node": area, "visual": visual, "sprite": spr, "ring": ring, "material": colmat, "label": q,
+			"node": area, "visual": visual, "cube": cube, "ring": ring_root, "ring_col": ring_col,
 			"pos": pos, "base_y": pos.y,
-			"power": GameConfig.POWER_ORDER[_rng.randi_range(0, GameConfig.POWER_ORDER.size() - 1)],
+			"power": _roll_random_power(),
 			"phase": _rng.randf_range(0.0, TAU), "active": true, "respawn": 0.0,
 		}
 		mystery_boxes.append(entry)
@@ -1110,16 +1137,29 @@ func _build_mystery_boxes() -> void:
 
 
 func _style_mystery(entry: Dictionary) -> void:
-	var p_type := int(entry["power"])
-	var col := GameConfig.get_power_color(p_type)
-	var spr: Sprite3D = entry["sprite"]
-	spr.texture = GIFT_TEXTURES.get(p_type, GIFT_TEXTURES[GameConfig.PowerType.TRAP_CIRCLE])
-	var mat: StandardMaterial3D = entry["material"]
-	mat.albedo_color = col.darkened(0.15)
-	mat.emission = col
-	mat.emission_energy_multiplier = 1.15
-	var label: Label3D = entry["label"]
-	label.text = GameConfig.get_power_name(p_type)
+	# All mystery cubes match the active arena theme so players never see which random power awaits inside.
+	var visual: Node3D = entry.get("visual")
+	if is_instance_valid(visual):
+		visual.scale = Vector3.ONE
+
+
+func _spawn_cube_burst(entry: Dictionary) -> void:
+	if not is_instance_valid(crates_root):
+		return
+	var cube_ref: MeshInstance3D = entry.get("cube")
+	if not is_instance_valid(cube_ref) or cube_ref.mesh == null:
+		return
+	var burst := MeshInstance3D.new()
+	burst.mesh = cube_ref.mesh
+	var start_xform := cube_ref.global_transform
+	crates_root.add_child(burst)
+	burst.global_transform = start_xform
+	var tw := burst.create_tween().set_parallel(true)
+	tw.tween_property(burst, "scale", Vector3.ONE * 1.55, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(burst, "position:y", burst.position.y + 1.8, 0.36).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(burst, "rotation:y", burst.rotation.y + 2.4, 0.36)
+	tw.chain().tween_property(burst, "scale", Vector3.ONE * 0.05, 0.14).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(burst.queue_free)
 
 
 var _jump_pads: Array[Node3D] = []
@@ -1264,11 +1304,14 @@ func _physics_process(_delta: float) -> void:
 					if k.is_player:
 						mystery_blocked.emit(k)
 					break
+				var picked := _roll_random_power()
+				m["power"] = picked
 				m["active"] = false
 				m["respawn"] = 3.75 if frenzy_mode else 7.5
+				_spawn_cube_burst(m)
 				m["node"].visible = false
-				mystery_state_changed.emit(mi, false, int(m["power"]))
-				mystery_collected.emit(k, int(m["power"]))
+				mystery_state_changed.emit(mi, false, picked)
+				mystery_collected.emit(k, picked)
 				break
 
 

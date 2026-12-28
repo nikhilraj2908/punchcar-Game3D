@@ -49,6 +49,10 @@ func _ready() -> void:
 	check(match_node.arena.gate_positions.is_empty(), "arena gates removed")
 	check(match_node.arena.pits.size() == 5, "5 plasma pits")
 	check(match_node.arena.mystery_boxes.size() == 12, "12 power boxes")
+	var rolled_powers := {}
+	for _r in 8:
+		rolled_powers[match_node.arena._roll_random_power()] = true
+	check(rolled_powers.size() >= 3, "mystery pickup powers randomize across drops (%d distinct)" % rolled_powers.size())
 	check(match_node.alive_karts.size() == 2, "player + bot spawn")
 	var player: Kart3D = match_node.player_kart
 	var bot: Kart3D = match_node.alive_karts[1]

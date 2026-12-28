@@ -506,3 +506,124 @@ static func _sample_flat_floor_y(px: float, pz: float, tris: Array, min_y: float
 		if yv > best_y + 0.45 and yv < best_y + 5.0:
 			return -9999.0
 	return best_y
+
+
+static var _cube_asset_cache := {}
+
+
+static func cube_theme_spec(arena_idx: int) -> Dictionary:
+	match arena_idx:
+		1:
+			return {"id": "neon", "stops": ["#9333ea", "#c026d3", "#db2777"], "border": "#f3e8ff", "ring": Color("#e879f9")}
+		2:
+			return {"id": "glacier", "stops": ["#06b6d4", "#0284c7", "#1e40af"], "border": "#ffffff", "ring": Color("#38bdf8")}
+		3:
+			return {"id": "volcano_gold", "stops": ["#facc15", "#f97316", "#ea580c"], "border": "#fef08a", "ring": Color("#fb923c")}
+		4:
+			return {"id": "sky_gold", "stops": ["#f59e0b", "#ea580c", "#c2410c"], "border": "#ffffff", "ring": Color("#ff8c1a")}
+		5:
+			return {"id": "rainbow", "stops": ["#e11d48", "#f59e0b", "#0284c7"], "border": "#ffffff", "ring": Color("#ec4899")}
+		_:
+			return {"id": "cyber_cyan", "stops": ["#06b6d4", "#0ea5e9", "#2563eb"], "border": "#e0f2fe", "ring": Color("#22d3ee")}
+
+
+static func smash_cube_materials(arena_idx: int) -> Dictionary:
+	var spec := cube_theme_spec(arena_idx)
+	var tid := String(spec["id"])
+	if _cube_asset_cache.has(tid):
+		return _cube_asset_cache[tid]
+	var side_tex := _build_cube_face_texture(spec, false)
+	var cap_tex := _build_cube_face_texture(spec, true)
+	var is_daylight := arena_idx == 2 or arena_idx >= 4
+	var side_mat := _make_cube_face_material(side_tex, is_daylight)
+	var cap_mat := _make_cube_face_material(cap_tex, is_daylight)
+	var bundle := {"side": side_mat, "cap": cap_mat, "ring": spec["ring"]}
+	_cube_asset_cache[tid] = bundle
+	return bundle
+
+
+static func _make_cube_face_material(tex: Texture2D, is_daylight: bool) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color(0.86, 0.86, 0.86) if is_daylight else Color.WHITE
+	m.roughness = 0.42 if is_daylight else 0.24
+	m.metallic = 0.05
+	if not is_daylight:
+		m.emission_enabled = true
+		m.emission = Color(0.38, 0.38, 0.38)
+		m.emission_texture = tex
+		m.emission_energy_multiplier = 0.65
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return m
+
+
+static func _build_cube_face_texture(spec: Dictionary, is_cap: bool) -> ImageTexture:
+	var stops: Array = spec["stops"]
+	var border_hex := String(spec["border"])
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">'
+	svg += '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
+	svg += '<stop offset="0%%" stop-color="%s"/><stop offset="50%%" stop-color="%s"/><stop offset="100%%" stop-color="%s"/>' % [stops[0], stops[1], stops[2]]
+	svg += '</linearGradient></defs>'
+	svg += '<rect x="0" y="0" width="256" height="256" fill="url(#bg)"/>'
+	svg += '<rect x="14" y="14" width="228" height="22" fill="#ffffff" opacity="0.28"/>'
+	svg += '<rect x="14" y="218" width="228" height="24" fill="#000000" opacity="0.22"/>'
+	svg += '<rect x="8" y="8" width="240" height="240" fill="none" stroke="%s" stroke-width="18"/>' % border_hex
+	if is_cap:
+		svg += '<path d="M128 54L147 109L202 128L147 147L128 202L109 147L54 128L109 109Z" fill="#000000" opacity="0.28" transform="translate(0,7)"/>'
+		svg += '<path d="M128 54L147 109L202 128L147 147L128 202L109 147L54 128L109 109Z" fill="#ffffff"/>'
+	else:
+		svg += '<g transform="translate(0,8)" opacity="0.32"><path d="M90 92 C90 54 166 54 166 96 C166 123 128 128 128 153" fill="none" stroke="#000000" stroke-width="28" stroke-linecap="round"/><circle cx="128" cy="193" r="16" fill="#000000"/></g>'
+		svg += '<path d="M90 92 C90 54 166 54 166 96 C166 123 128 128 128 153" fill="none" stroke="#ffffff" stroke-width="28" stroke-linecap="round"/><circle cx="128" cy="193" r="16" fill="#ffffff"/>'
+	svg += '</svg>'
+	var img := Image.new()
+	img.load_svg_from_string(svg, 1.0)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
+static func create_smash_cube_mesh(sz: float, side_mat: Material, cap_mat: Material) -> ArrayMesh:
+	var h := sz * 0.5
+	var mesh := ArrayMesh.new()
+	# Surface 0: 4 vertical faces (clockwise from outside in Godot front-face convention)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var side_quads := [
+		# Front (+Z), Back (-Z), Right (+X), Left (-X)
+		[Vector3(-h, h, h), Vector3(h, h, h), Vector3(h, -h, h), Vector3(-h, -h, h), Vector3(0, 0, 1)],
+		[Vector3(h, h, -h), Vector3(-h, h, -h), Vector3(-h, -h, -h), Vector3(h, -h, -h), Vector3(0, 0, -1)],
+		[Vector3(h, h, h), Vector3(h, h, -h), Vector3(h, -h, -h), Vector3(h, -h, h), Vector3(1, 0, 0)],
+		[Vector3(-h, h, -h), Vector3(-h, h, h), Vector3(-h, -h, h), Vector3(-h, -h, -h), Vector3(-1, 0, 0)],
+	]
+	for q in side_quads:
+		_add_uv_quad(st, q[0], q[1], q[2], q[3], q[4])
+	st.commit(mesh)
+	mesh.surface_set_material(0, side_mat)
+
+	# Surface 1: Top (+Y) & Bottom (-Y)
+	var cap_st := SurfaceTool.new()
+	cap_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cap_quads := [
+		[Vector3(-h, h, -h), Vector3(h, h, -h), Vector3(h, h, h), Vector3(-h, h, h), Vector3(0, 1, 0)],
+		[Vector3(-h, -h, h), Vector3(h, -h, h), Vector3(h, -h, -h), Vector3(-h, -h, -h), Vector3(0, -1, 0)],
+	]
+	for q in cap_quads:
+		_add_uv_quad(cap_st, q[0], q[1], q[2], q[3], q[4])
+	cap_st.commit(mesh)
+	mesh.surface_set_material(1, cap_mat)
+	return mesh
+
+
+static func _add_uv_quad(st: SurfaceTool, tl: Vector3, tr: Vector3, br: Vector3, bl: Vector3, nrm: Vector3) -> void:
+	var uvs := [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	st.set_normal(nrm)
+	st.set_uv(uvs[0]); st.add_vertex(tl)
+	st.set_normal(nrm)
+	st.set_uv(uvs[1]); st.add_vertex(tr)
+	st.set_normal(nrm)
+	st.set_uv(uvs[2]); st.add_vertex(br)
+	st.set_normal(nrm)
+	st.set_uv(uvs[0]); st.add_vertex(tl)
+	st.set_normal(nrm)
+	st.set_uv(uvs[2]); st.add_vertex(br)
+	st.set_normal(nrm)
+	st.set_uv(uvs[3]); st.add_vertex(bl)

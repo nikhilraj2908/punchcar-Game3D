@@ -3,6 +3,7 @@ extends CanvasLayer
 ## Top-4 Leaderboard, Countdown/Callouts, Active Buffs, and Match Results overlay.
 
 const SKIN := preload("res://scripts/gameplay_hud_skin.gd")
+const GIFT_TEXTURES := preload("res://scripts/match_dropdown_skin.gd").GIFT_TEXTURES
 
 signal exit_requested
 signal replay_requested
@@ -41,6 +42,13 @@ var _feed_vbox: VBoxContainer
 var _lb_vbox: VBoxContainer
 var _callout_lbl: Label
 var _callout_ttl := 0.0
+var _power_toast: Panel
+var _power_toast_bar: ColorRect
+var _power_toast_icon: TextureRect
+var _power_toast_tag: Label
+var _power_toast_name: Label
+var _power_toast_ttl := 0.0
+var _power_toast_tween: Tween = null
 var _results_panel: Control
 var _results_text: Label
 var _rewards_lbl: Label
@@ -175,7 +183,7 @@ func _test_next_power() -> void:
 	if is_instance_valid(player) and player.input_enabled and not player.is_falling:
 		_test_power_cursor = (_test_power_cursor + 1) % GameConfig.POWER_ORDER.size()
 		player.held_power = GameConfig.POWER_ORDER[_test_power_cursor]
-		show_callout("TEST: " + GameConfig.get_power_name(player.held_power), GameConfig.get_power_color(player.held_power), 1.0, 20)
+		show_power_collected(player.held_power)
 
 
 func _process(delta: float) -> void:
@@ -198,6 +206,15 @@ func _process(delta: float) -> void:
 			_ko_banner.modulate.a = clampf(_ko_banner_ttl / 0.35, 0.0, 1.0)
 		if _ko_banner_ttl <= 0.0 and is_instance_valid(_ko_banner):
 			_ko_banner.visible = false
+	if _power_toast_ttl > 0.0 and is_instance_valid(_power_toast):
+		_power_toast_ttl -= delta
+		var base_top := 134.0 if (is_instance_valid(_power_bar) and _power_bar.visible) else 104.0
+		_power_toast.offset_top = base_top
+		_power_toast.offset_bottom = base_top + 62.0
+		if _power_toast_ttl < 0.35 and (_power_toast_tween == null or not _power_toast_tween.is_running()):
+			_power_toast.modulate.a = clampf(_power_toast_ttl / 0.35, 0.0, 1.0)
+		if _power_toast_ttl <= 0.0:
+			_power_toast.visible = false
 
 	_radar_timer += delta
 	if _radar_timer >= 0.042:
@@ -408,19 +425,22 @@ func set_gameplay_visible(vis: bool, fade_dur: float = 0.35) -> void:
 			_callout_lbl.visible = false
 		if is_instance_valid(_ko_banner):
 			_ko_banner.visible = false
+		if is_instance_valid(_power_toast):
+			_power_toast.visible = false
 		_ko_banner_ttl = 0.0
 		_callout_ttl = 0.0
+		_power_toast_ttl = 0.0
 	for child in get_children():
-		if child == _results_panel or child == _spectator_bar or child == _ko_banner:
+		if child == _results_panel or child == _spectator_bar or child == _ko_banner or child == _power_toast:
 			continue
 		if child is CanvasItem:
 			var ci := child as CanvasItem
 			if vis:
-				if ci != _power_bar and ci != _debuff_lbl and ci != _callout_lbl:
+				if ci != _power_bar and ci != _debuff_lbl and ci != _callout_lbl and ci != _power_toast:
 					ci.visible = true
 				ci.modulate.a = 1.0
 			else:
-				if ci == _controls_layer or ci == _player_marker or ci == _callout_lbl:
+				if ci == _controls_layer or ci == _player_marker or ci == _callout_lbl or ci == _power_toast:
 					continue
 				if fade_dur > 0.01 and ci.visible:
 					var ci_id := ci.get_instance_id()
@@ -492,6 +512,40 @@ func show_callout(txt: String, col: Color = Color("#facc15"), dur: float = 1.6, 
 	_callout_lbl.scale = Vector2(1.32, 1.32)
 	_callout_lbl.visible = true
 	_callout_ttl = dur
+
+
+func show_power_collected(p_type: int) -> void:
+	if not is_instance_valid(_power_toast) or p_type == GameConfig.PowerType.NONE:
+		return
+	var info: Dictionary = GameConfig.POWERS.get(p_type, {})
+	var p_col: Color = GameConfig.get_power_color(p_type)
+	var full_name := String(info.get("name", GameConfig.get_power_name(p_type))).to_upper()
+	if _power_toast_tween != null and _power_toast_tween.is_running():
+		_power_toast_tween.kill()
+	var st := StyleBoxFlat.new()
+	st.bg_color = Color(0.032, 0.088, 0.165, 0.94)
+	st.border_color = p_col
+	st.set_border_width_all(2)
+	st.set_corner_radius_all(12)
+	st.shadow_color = Color(p_col.r, p_col.g, p_col.b, 0.35)
+	st.shadow_size = 12
+	_power_toast.add_theme_stylebox_override("panel", st)
+	_power_toast_bar.color = p_col
+	_power_toast_icon.texture = GIFT_TEXTURES.get(p_type, GIFT_TEXTURES[GameConfig.PowerType.TRAP_CIRCLE])
+	_power_toast_tag.text = "POWER COLLECTED  •  PRESS [E] OR TAP POWER"
+	_power_toast_name.text = full_name
+	_power_toast_name.add_theme_color_override("font_color", p_col.lightened(0.25))
+	var base_top := 134.0 if (is_instance_valid(_power_bar) and _power_bar.visible) else 104.0
+	_power_toast.offset_top = base_top
+	_power_toast.offset_bottom = base_top + 62.0
+	_power_toast.pivot_offset = Vector2(180.0, 31.0)
+	_power_toast.scale = Vector2(0.74, 0.74)
+	_power_toast.modulate.a = 0.0
+	_power_toast.visible = true
+	_power_toast_ttl = 2.6
+	_power_toast_tween = create_tween().set_parallel(true)
+	_power_toast_tween.tween_property(_power_toast, "modulate:a", 1.0, 0.18)
+	_power_toast_tween.tween_property(_power_toast, "scale", Vector2.ONE, 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func show_smash_kill_banner(victim_name: String, streak_count: int, total_kills: int) -> void:
@@ -842,6 +896,48 @@ func _build_ui() -> void:
 	_callout_lbl.visible = false
 	_callout_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_callout_lbl)
+
+	# Mystery Cube Collected Power Name Toast
+	_power_toast = Panel.new()
+	_power_toast.name = "PowerPickupToast"
+	_power_toast.anchor_left = 0.5
+	_power_toast.anchor_right = 0.5
+	_power_toast.offset_left = -180
+	_power_toast.offset_right = 180
+	_power_toast.offset_top = 104
+	_power_toast.offset_bottom = 166
+	_power_toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_power_toast.visible = false
+	add_child(_power_toast)
+
+	_power_toast_bar = ColorRect.new()
+	_power_toast_bar.position = Vector2(16, 2)
+	_power_toast_bar.size = Vector2(328, 3)
+	_power_toast_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_power_toast.add_child(_power_toast_bar)
+
+	_power_toast_icon = TextureRect.new()
+	_power_toast_icon.position = Vector2(12, 9)
+	_power_toast_icon.size = Vector2(44, 44)
+	_power_toast_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_power_toast_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_power_toast_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_power_toast.add_child(_power_toast_icon)
+
+	_power_toast_tag = Label.new()
+	_power_toast_tag.position = Vector2(64, 9)
+	_power_toast_tag.size = Vector2(284, 16)
+	SKIN.label_style(_power_toast_tag, false)
+	_power_toast_tag.add_theme_font_size_override("font_size", 10)
+	_power_toast_tag.add_theme_color_override("font_color", Color("#93c5fd"))
+	_power_toast.add_child(_power_toast_tag)
+
+	_power_toast_name = Label.new()
+	_power_toast_name.position = Vector2(64, 24)
+	_power_toast_name.size = Vector2(284, 30)
+	SKIN.label_style(_power_toast_name)
+	_power_toast_name.add_theme_font_size_override("font_size", 21)
+	_power_toast.add_child(_power_toast_name)
 
 	# Smash-Karts Kill / Smashed-By Banner
 	_ko_banner = Panel.new()
@@ -1328,8 +1424,13 @@ class TouchOverlay extends Control:
 		ART.action_rim(self,pc,57,p_col,held!=0)
 		ART.icon(self,ART.POWER,pc-Vector2(0,12),53,Color.WHITE if held!=0 else Color(0.65,0.78,0.82,0.55))
 		ART.centered(self,"POWER" if held!=0 else "POWER [E]",pc+Vector2(0,36),13)
-		if held!=0:
-			ART.centered(self,GameConfig.get_power_name(held),pc+Vector2(0,-73),15,p_col)
+		if held != 0:
+			var held_name := String(GameConfig.POWERS.get(held, {}).get("name", GameConfig.get_power_name(held))).to_upper()
+			var pill_w := maxf(118.0, ART.HEADING.get_string_size(held_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 22.0)
+			var pill_r := Rect2(pc.x - pill_w * 0.5, pc.y - 90.0, pill_w, 26.0)
+			draw_rect(pill_r, Color(0.028, 0.082, 0.16, 0.92))
+			draw_rect(pill_r, p_col, false, 1.8)
+			ART.centered(self, held_name, pc + Vector2(0.0, -72.0), 13, p_col.lightened(0.25))
 
 
 class RadarView extends Control:
