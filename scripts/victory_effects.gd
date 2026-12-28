@@ -8,6 +8,9 @@ const CONFETTI_TEX_PATH := "res://assets/victory/particles/confetti_piece.png"
 const SPARK_TEX_PATH := "res://assets/victory/particles/spark_glow.png"
 const DUST_TEX_PATH := "res://assets/victory/particles/dust_puff.png"
 
+const DISCO_COLOR_A := Color("#fde047") # Sunshine Gold
+const DISCO_COLOR_B := Color("#22d3ee") # Electric Cyan
+
 var _stage_anchor := Node3D.new()
 var _crown := Node3D.new()
 var _crown_halo: MeshInstance3D
@@ -18,6 +21,20 @@ var _floor_glow: MeshInstance3D
 var _floor_mat: ShaderMaterial
 var _rim_light: OmniLight3D
 var _key_light: OmniLight3D
+
+var _disco_rig := Node3D.new()
+var _disco_beams: Array[MeshInstance3D] = []
+var _disco_beam_mats: Array[StandardMaterial3D] = []
+var _disco_light_a: OmniLight3D
+var _disco_light_b: OmniLight3D
+
+var _fc_pods: Array[Node3D] = []
+var _fc_emitters: Array[GPUParticles3D] = []
+var _fc_crackle_timers: Array[float] = []
+var _fc_pops: Array[Dictionary] = []
+
+var _bomb_burst_gpu: GPUParticles3D
+var _bombs: Array[Dictionary] = []
 
 var _confetti_gpu: GPUParticles3D
 var _fw_left: GPUParticles3D
@@ -30,6 +47,7 @@ var _time := 0.0
 var _crown_base_y := 3.35
 var _is_daylight := false
 var _is_low_end := false
+var _spark_tex: Texture2D
 
 
 func _ready() -> void:
@@ -59,6 +77,76 @@ func setup_for_stage(stage_pos: Vector3, stage_yaw: float, arena_idx: int, crown
 		_confetti_gpu.emitting = true
 
 
+func trigger_firecrackers(gain: float = 0.65) -> void:
+	for fc in _fc_emitters:
+		if is_instance_valid(fc):
+			fc.restart()
+			fc.emitting = true
+	_fc_crackle_timers.append_array([0.04, 0.14, 0.26, 0.38, 0.52])
+	Sound3D.play_gun_shot(0.32 * gain)
+
+
+func trigger_celebration_bomb(side: float = 1.0) -> void:
+	var sx := side if absf(side) > 0.1 else 1.0
+	var start_local := Vector3(sx * 4.9, 0.75, 3.6)
+	var peak_local := Vector3(sx * 3.1, 7.8, 5.8)
+
+	var bomb := Node3D.new()
+	var shell := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.54
+	sm.height = 1.08
+	shell.mesh = sm
+	shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var bmat := StandardMaterial3D.new()
+	bmat.albedo_color = Color("#1e293b")
+	bmat.metallic = 0.85
+	bmat.roughness = 0.18
+	shell.material_override = bmat
+	bomb.add_child(shell)
+
+	var belt := MeshInstance3D.new()
+	var bm := TorusMesh.new()
+	bm.inner_radius = 0.44
+	bm.outer_radius = 0.58
+	belt.mesh = bm
+	belt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var belt_col := DISCO_COLOR_A if sx < 0.0 else DISCO_COLOR_B
+	var gmat := StandardMaterial3D.new()
+	gmat.albedo_color = belt_col
+	gmat.emission_enabled = true
+	gmat.emission = belt_col
+	gmat.emission_energy_multiplier = 2.4
+	belt.material_override = gmat
+	bomb.add_child(belt)
+
+	var fuse := MeshInstance3D.new()
+	var fm := SphereMesh.new()
+	fm.radius = 0.19
+	fm.height = 0.38
+	fuse.mesh = fm
+	fuse.position = Vector3(0.0, 0.64, 0.0)
+	fuse.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fmat := StandardMaterial3D.new()
+	fmat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fmat.albedo_color = DISCO_COLOR_A
+	fuse.material_override = fmat
+	bomb.add_child(fuse)
+
+	bomb.position = start_local
+	_stage_anchor.add_child(bomb)
+	_bombs.append({
+		"node": bomb,
+		"fuse": fuse,
+		"start": start_local,
+		"peak": peak_local,
+		"age": 0.0,
+		"dur": 0.52,
+		"color": belt_col,
+	})
+	Sound3D.play_punch_whoosh(true, 0.55)
+
+
 func trigger_fireworks() -> void:
 	for fw in [_fw_left, _fw_right]:
 		if is_instance_valid(fw):
@@ -84,6 +172,81 @@ func trigger_landing_dust(world_pos: Vector3) -> void:
 
 func step_effects(delta: float, active_idle: bool) -> void:
 	_time += delta
+	if is_instance_valid(_disco_rig):
+		_disco_rig.rotation.z = _time * 0.42
+		for bi in _disco_beams.size():
+			var beam: MeshInstance3D = _disco_beams[bi]
+			if is_instance_valid(beam):
+				var sway := sin(_time * 2.6 + float(bi) * 0.85) * 0.09
+				beam.scale = Vector3(1.0 + sway, 1.0, 1.0 + sway)
+			var bmat: StandardMaterial3D = _disco_beam_mats[bi]
+			if is_instance_valid(bmat):
+				var base_alpha := 0.42 if _is_daylight else 0.44
+				var pulse := 0.78 + 0.22 * sin(_time * 4.4 + float(bi) * PI * 0.5)
+				bmat.albedo_color.a = base_alpha * pulse
+		var orbit_a := _time * 1.45
+		if is_instance_valid(_disco_light_a):
+			_disco_light_a.position = Vector3(cos(orbit_a) * 5.6, 4.5, sin(orbit_a) * 5.6)
+			_disco_light_a.light_energy = (2.6 if _is_daylight else 4.2) * (0.78 + 0.22 * sin(_time * 5.0))
+		if is_instance_valid(_disco_light_b):
+			_disco_light_b.position = Vector3(cos(orbit_a + PI) * 5.6, 4.5, sin(orbit_a + PI) * 5.6)
+			_disco_light_b.light_energy = (2.6 if _is_daylight else 4.2) * (0.78 + 0.22 * cos(_time * 5.0))
+
+	# Step queued firecracker snaps and muzzle pop sparks
+	for qi in range(_fc_crackle_timers.size() - 1, -1, -1):
+		_fc_crackle_timers[qi] = float(_fc_crackle_timers[qi]) - delta
+		if float(_fc_crackle_timers[qi]) <= 0.0:
+			_fc_crackle_timers.remove_at(qi)
+			Sound3D.play_gun_shot(0.28)
+			if not _fc_pods.is_empty():
+				var pod: Node3D = _fc_pods[randi() % _fc_pods.size()]
+				if is_instance_valid(pod):
+					_spawn_fc_pop_flash(pod.global_position + Vector3(randf_range(-0.35, 0.35), randf_range(0.65, 2.2), randf_range(-0.35, 0.35)))
+
+	for pi in range(_fc_pops.size() - 1, -1, -1):
+		var pop: Dictionary = _fc_pops[pi]
+		var pnode: MeshInstance3D = pop["node"]
+		pop["ttl"] = float(pop["ttl"]) - delta
+		if not is_instance_valid(pnode) or float(pop["ttl"]) <= 0.0:
+			if is_instance_valid(pnode):
+				pnode.queue_free()
+			_fc_pops.remove_at(pi)
+			continue
+		var frac := 1.0 - float(pop["ttl"]) / float(pop["max_ttl"])
+		var sc := lerpf(0.25, 1.45, frac)
+		pnode.scale = Vector3.ONE * sc
+		var pmat: StandardMaterial3D = pop["mat"]
+		pmat.albedo_color.a = 1.0 - frac
+
+	# Step rising & detonating Celebration Bombs
+	for bi in range(_bombs.size() - 1, -1, -1):
+		var bomb_data: Dictionary = _bombs[bi]
+		var bnode: Node3D = bomb_data["node"]
+		bomb_data["age"] = float(bomb_data["age"]) + delta
+		var dur := float(bomb_data["dur"])
+		var age := float(bomb_data["age"])
+		if not is_instance_valid(bnode):
+			_bombs.remove_at(bi)
+			continue
+		if age >= dur:
+			var world_boom := bnode.global_position
+			var boom_col: Color = bomb_data["color"]
+			bnode.queue_free()
+			_bombs.remove_at(bi)
+			_detonate_celebration_bomb(world_boom, boom_col)
+			continue
+		var u := clampf(age / dur, 0.0, 1.0)
+		var st: Vector3 = bomb_data["start"]
+		var pk: Vector3 = bomb_data["peak"]
+		var cur_p := st.lerp(pk, u)
+		cur_p.y += sin(u * PI) * 2.4
+		bnode.position = cur_p
+		bnode.rotation.x += delta * 5.2
+		bnode.rotation.z += delta * 3.8
+		var fnode: MeshInstance3D = bomb_data["fuse"]
+		if is_instance_valid(fnode):
+			fnode.scale = Vector3.ONE * (0.85 + 0.45 * absf(sin(age * 24.0)))
+
 	if is_instance_valid(_crown):
 		_crown.rotation.y += delta * 1.15
 		_crown.position.y = _crown_base_y + sin(_time * 2.4) * 0.18
@@ -124,7 +287,19 @@ func cleanup_effects() -> void:
 		if is_instance_valid(n):
 			n.queue_free()
 	_punch_rings.clear()
-	for gp in [_confetti_gpu, _fw_left, _fw_right, _punch_sparks, _dust_gpu]:
+	for pop in _fc_pops:
+		var pn: Node = pop.get("node")
+		if is_instance_valid(pn):
+			pn.queue_free()
+	_fc_pops.clear()
+	_fc_crackle_timers.clear()
+	for b in _bombs:
+		var bn: Node = b.get("node")
+		if is_instance_valid(bn):
+			bn.queue_free()
+	_bombs.clear()
+	var all_gpus: Array = [_confetti_gpu, _fw_left, _fw_right, _punch_sparks, _dust_gpu, _bomb_burst_gpu] + _fc_emitters
+	for gp in all_gpus:
 		if is_instance_valid(gp):
 			gp.emitting = false
 	visible = false
@@ -297,6 +472,7 @@ func _build_effects() -> void:
 	anim_p.add_animation_library("victory", lib)
 	anim_p.play("victory/pulse")
 	var spark_tex := _load_victory_tex(SPARK_TEX_PATH, "spark")
+	_spark_tex = spark_tex
 	var dust_tex := _load_victory_tex(DUST_TEX_PATH, "dust")
 
 	_confetti_gpu = _make_confetti_particles(confetti_tex)
@@ -316,6 +492,258 @@ func _build_effects() -> void:
 
 	_dust_gpu = _make_dust_particles(dust_tex)
 	add_child(_dust_gpu)
+
+	_bomb_burst_gpu = _make_bomb_burst_particles(spark_tex)
+	add_child(_bomb_burst_gpu)
+
+	_build_disco_sunshine()
+	_build_firecrackers(spark_tex)
+
+
+func _build_disco_sunshine() -> void:
+	_disco_rig.name = "DiscoSunshineRig"
+	# Positioned directly behind & above the champion car so sunshine beams radiate outward toward the camera.
+	_disco_rig.position = Vector3(0.0, 2.85, 5.2)
+	_stage_anchor.add_child(_disco_rig)
+
+	var ray_tex := _make_sunbeam_texture()
+	var beam_count := 6 if _is_low_end else 8
+	for i in beam_count:
+		var ang := float(i) * TAU / float(beam_count)
+		var col := DISCO_COLOR_A if (i % 2 == 0) else DISCO_COLOR_B
+		var ray_pivot := Node3D.new()
+		ray_pivot.rotation.z = ang
+		_disco_rig.add_child(ray_pivot)
+
+		var beam := MeshInstance3D.new()
+		var qm := QuadMesh.new()
+		qm.size = Vector2(3.8, 17.5)
+		beam.mesh = qm
+		beam.position = Vector3(0.0, 8.9, 0.0)
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_texture = ray_tex
+		mat.albedo_color = Color(col.r, col.g, col.b, 0.34)
+		beam.material_override = mat
+		ray_pivot.add_child(beam)
+		_disco_beams.append(beam)
+		_disco_beam_mats.append(mat)
+
+		var cross_beam := MeshInstance3D.new()
+		cross_beam.mesh = qm
+		cross_beam.position = Vector3(0.0, 8.9, 0.0)
+		cross_beam.rotation.y = PI * 0.5
+		cross_beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		cross_beam.material_override = mat
+		ray_pivot.add_child(cross_beam)
+
+	_disco_light_a = OmniLight3D.new()
+	_disco_light_a.name = "DiscoLightGold"
+	_disco_light_a.light_color = DISCO_COLOR_A
+	_disco_light_a.light_energy = 3.8
+	_disco_light_a.omni_range = 16.0
+	_disco_light_a.shadow_enabled = false
+	_stage_anchor.add_child(_disco_light_a)
+
+	_disco_light_b = OmniLight3D.new()
+	_disco_light_b.name = "DiscoLightCyan"
+	_disco_light_b.light_color = DISCO_COLOR_B
+	_disco_light_b.light_energy = 3.8
+	_disco_light_b.omni_range = 16.0
+	_disco_light_b.shadow_enabled = false
+	_stage_anchor.add_child(_disco_light_b)
+
+
+func _build_firecrackers(spark_tex: Texture2D) -> void:
+	var pod_positions := [
+		Vector3(-4.8, 0.0, 2.2),
+		Vector3(4.8, 0.0, 2.2),
+		Vector3(-6.2, 0.0, -1.4),
+		Vector3(6.2, 0.0, -1.4),
+	]
+	var red_mat := StandardMaterial3D.new()
+	red_mat.albedo_color = Color("#dc2626")
+	red_mat.roughness = 0.35
+	var gold_mat := StandardMaterial3D.new()
+	gold_mat.albedo_color = DISCO_COLOR_A
+	gold_mat.emission_enabled = true
+	gold_mat.emission = DISCO_COLOR_A
+	gold_mat.emission_energy_multiplier = 1.6
+
+	for idx in pod_positions.size():
+		var pos: Vector3 = pod_positions[idx]
+		var pod := Node3D.new()
+		pod.position = pos
+		_stage_anchor.add_child(pod)
+
+		var base_disc := MeshInstance3D.new()
+		var bcm := CylinderMesh.new()
+		bcm.top_radius = 0.56
+		bcm.bottom_radius = 0.64
+		bcm.height = 0.14
+		base_disc.mesh = bcm
+		base_disc.position = Vector3(0.0, 0.07, 0.0)
+		base_disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pod.add_child(base_disc)
+
+		var tube := MeshInstance3D.new()
+		var tcm := CylinderMesh.new()
+		tcm.top_radius = 0.24
+		tcm.bottom_radius = 0.30
+		tcm.height = 0.78
+		tube.mesh = tcm
+		tube.position = Vector3(0.0, 0.48, 0.0)
+		tube.rotation.z = -signf(pos.x) * 0.16
+		tube.material_override = red_mat
+		tube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pod.add_child(tube)
+
+		var collar := MeshInstance3D.new()
+		var ctm := TorusMesh.new()
+		ctm.inner_radius = 0.20
+		ctm.outer_radius = 0.28
+		collar.mesh = ctm
+		collar.position = Vector3(0.0, 0.78, 0.0)
+		collar.rotation.z = -signf(pos.x) * 0.16
+		collar.material_override = gold_mat
+		collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		pod.add_child(collar)
+
+		var fountain := _make_firecracker_fountain(spark_tex, idx % 2 == 0)
+		fountain.position = Vector3(0.0, 0.88, 0.0)
+		pod.add_child(fountain)
+		_fc_pods.append(pod)
+		_fc_emitters.append(fountain)
+
+
+func _make_firecracker_fountain(tex: Texture2D, gold_primary: bool) -> GPUParticles3D:
+	var gp := GPUParticles3D.new()
+	gp.amount = 28 if _is_low_end else 44
+	gp.lifetime = 0.85
+	gp.one_shot = true
+	gp.explosiveness = 0.22
+	gp.randomness = 0.45
+	gp.emitting = false
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0.0, 1.0, 0.0)
+	pm.spread = 22.0
+	pm.initial_velocity_min = 9.5
+	pm.initial_velocity_max = 15.5
+	pm.gravity = Vector3(0.0, -9.5, 0.0)
+	pm.scale_min = 0.55
+	pm.scale_max = 1.25
+	var g := Gradient.new()
+	var c1 := DISCO_COLOR_A if gold_primary else DISCO_COLOR_B
+	var c2 := DISCO_COLOR_B if gold_primary else DISCO_COLOR_A
+	g.colors = PackedColorArray([Color.WHITE, c1, c2, Color(c2.r, c2.g, c2.b, 0.0)])
+	g.offsets = PackedFloat32Array([0.0, 0.25, 0.65, 1.0])
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	gp.process_material = pm
+
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.44, 0.44)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = tex
+	qm.material = mat
+	gp.draw_pass_1 = qm
+	return gp
+
+
+func _make_bomb_burst_particles(tex: Texture2D) -> GPUParticles3D:
+	var gp := GPUParticles3D.new()
+	gp.amount = 44 if _is_low_end else 76
+	gp.lifetime = 1.15
+	gp.one_shot = true
+	gp.explosiveness = 0.96
+	gp.randomness = 0.30
+	gp.emitting = false
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 0.45
+	pm.spread = 180.0
+	pm.initial_velocity_min = 9.0
+	pm.initial_velocity_max = 17.0
+	pm.gravity = Vector3(0.0, -5.2, 0.0)
+	pm.damping_min = 1.8
+	pm.damping_max = 2.8
+	pm.scale_min = 0.85
+	pm.scale_max = 1.75
+	var g := Gradient.new()
+	g.colors = PackedColorArray([Color.WHITE, DISCO_COLOR_A, DISCO_COLOR_B, Color(0.14, 0.82, 0.93, 0.0)])
+	g.offsets = PackedFloat32Array([0.0, 0.20, 0.62, 1.0])
+	var gt := GradientTexture1D.new()
+	gt.gradient = g
+	pm.color_ramp = gt
+	gp.process_material = pm
+
+	var qm := QuadMesh.new()
+	qm.size = Vector2(0.65, 0.65)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = tex
+	qm.material = mat
+	gp.draw_pass_1 = qm
+	return gp
+
+
+func _detonate_celebration_bomb(world_pos: Vector3, boom_col: Color) -> void:
+	if is_instance_valid(_bomb_burst_gpu):
+		_bomb_burst_gpu.global_position = world_pos
+		_bomb_burst_gpu.restart()
+		_bomb_burst_gpu.emitting = true
+	_spawn_golden_ring(world_pos, 5.2)
+	_spawn_fc_pop_flash(world_pos, boom_col)
+	Sound3D.play_explosion(0.52)
+	Sound3D.play_firework_burst(0.85)
+
+
+func _spawn_fc_pop_flash(world_pos: Vector3, col: Color = DISCO_COLOR_A) -> void:
+	var mi := MeshInstance3D.new()
+	var qm := QuadMesh.new()
+	qm.size = Vector2(1.4, 1.4)
+	mi.mesh = qm
+	mi.position = world_pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_texture = _spark_tex
+	mat.albedo_color = Color(col.r, col.g, col.b, 0.95)
+	mi.material_override = mat
+	add_child(mi)
+	_fc_pops.append({"node": mi, "mat": mat, "ttl": 0.22, "max_ttl": 0.22})
+
+
+func _make_sunbeam_texture() -> Texture2D:
+	# Image row y=0 maps to QuadMesh top (outer sky tip), y=127 maps to QuadMesh bottom (hub behind car).
+	var img := Image.create(64, 128, false, Image.FORMAT_RGBA8)
+	for y in 128:
+		var tip_to_hub := float(y) / 127.0 # 0 at outer tip, 1 at center hub
+		var half_w := lerpf(0.48, 0.07, tip_to_hub)
+		var radial_fade := smoothstep(0.0, 0.65, tip_to_hub) * smoothstep(1.0, 0.90, tip_to_hub)
+		for x in 64:
+			var nx := absf((float(x) + 0.5 - 32.0) / 32.0)
+			var edge_fade := pow(clampf(1.0 - nx / maxf(0.05, half_w), 0.0, 1.0), 1.6)
+			var a := clampf(radial_fade * edge_fade, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	return ImageTexture.create_from_image(img)
 
 
 func _configure_for_arena(arena_idx: int) -> void:

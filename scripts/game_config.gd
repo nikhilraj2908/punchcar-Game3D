@@ -31,10 +31,13 @@ const MODES := [
 ]
 
 const CHASSIS := [
-	{"id": "sports", "name": "Plasma GT", "hull_width": 3.1, "hull_len": 4.7},
-	{"id": "bulky", "name": "Cyber Raptor", "hull_width": 3.45, "hull_len": 4.8},
-	{"id": "buggy", "name": "Volt Buggy", "hull_width": 2.75, "hull_len": 4.4},
-	{"id": "tank", "name": "Iron Titan", "hull_width": 3.55, "hull_len": 5.0},
+	{"id": "sports", "name": "Plasma GT", "hull_width": 3.1, "hull_len": 4.7, "model_idx": 0, "kit": ""},
+	{"id": "bulky", "name": "Cyber Raptor", "hull_width": 3.45, "hull_len": 4.8, "model_idx": 1, "kit": ""},
+	{"id": "buggy", "name": "Volt Buggy", "hull_width": 2.75, "hull_len": 4.4, "model_idx": 2, "kit": ""},
+	{"id": "tank", "name": "Iron Titan", "hull_width": 3.55, "hull_len": 5.0, "model_idx": 3, "kit": ""},
+	{"id": "aero_gt", "name": "Phantom GT", "hull_width": 3.15, "hull_len": 4.9, "model_idx": 0, "kit": "aero"},
+	{"id": "baja_striker", "name": "Solar Striker", "hull_width": 2.85, "hull_len": 4.55, "model_idx": 2, "kit": "baja"},
+	{"id": "apex_horizon", "name": "Apex Horizon", "hull_width": 3.65, "hull_len": 5.1, "model_idx": 3, "kit": "horizon"},
 ]
 
 const PAINTS := [
@@ -99,13 +102,28 @@ const FLEET := [
 	{"name":"Iron Titan", "body":3, "paint":7, "wheel":0, "glove":0, "trail":1},
 	{"name":"Plasma Viper", "body":0, "paint":4, "wheel":1, "glove":0, "trail":2},
 	{"name":"Crimson Fury", "body":0, "paint":0, "wheel":0, "glove":0, "trail":1},
+	{"name":"Phantom GT", "body":4, "paint":4, "wheel":6, "glove":0, "trail":2},
+	{"name":"Solar Striker", "body":5, "paint":6, "wheel":5, "glove":0, "trail":1},
+	{"name":"Apex Horizon", "body":6, "paint":1, "wheel":4, "glove":0, "trail":0},
 ]
 
 const WHEELS := [
-	{"id": "knobby", "name": "Off-Road", "rim": Color("#cbd5e1"), "neon": false, "rear_scale": 1.05},
-	{"id": "neon", "name": "Cyber Neon", "rim": Color("#22d3ee"), "neon": true, "rear_scale": 1.0},
-	{"id": "slick", "name": "Racing Slick", "rim": Color("#f97316"), "neon": false, "rear_scale": 1.0},
-	{"id": "gold", "name": "Gold Dish", "rim": Color("#facc15"), "neon": true, "rear_scale": 1.06},
+	{"id": "knobby", "name": "Off-Road", "rim": Color("#cbd5e1"), "neon": false, "rear_scale": 1.05, "base": "offroad", "addon": ""},
+	{"id": "neon", "name": "Cyber Neon", "rim": Color("#22d3ee"), "neon": true, "rear_scale": 1.0, "base": "offroad", "addon": ""},
+	{"id": "slick", "name": "Racing Slick", "rim": Color("#f97316"), "neon": false, "rear_scale": 1.0, "base": "slick", "addon": ""},
+	{"id": "gold", "name": "Gold Dish", "rim": Color("#facc15"), "neon": true, "rear_scale": 1.06, "base": "slick", "addon": ""},
+	{"id": "volt", "name": "Toxic Volt", "rim": Color("#84cc16"), "neon": true, "rear_scale": 1.04, "base": "offroad", "addon": "volt"},
+	{"id": "inferno", "name": "Inferno Magma", "rim": Color("#f97316"), "neon": true, "rear_scale": 1.04, "base": "slick", "addon": "inferno"},
+	{"id": "plasma", "name": "Plasma Orbit", "rim": Color("#c084fc"), "neon": true, "rear_scale": 1.02, "base": "slick", "addon": "plasma"},
+	{"id": "spike", "name": "Titanium Spike", "rim": Color("#e2e8f0"), "neon": false, "rear_scale": 1.08, "base": "offroad", "addon": "spike"},
+]
+
+const CELEBRATIONS := [
+	{"id": "punch", "name": "Victory Punch", "short": "VICTORY PUNCH", "desc": "Signature hop, twin sky uppercuts & celebratory wheelie", "accent": Color("#facc15"), "badge": "BOXING"},
+	{"id": "donut", "name": "Tornado Donut", "short": "TORNADO DONUT", "desc": "720 deg burnout spin with blazing twin nitro jets", "accent": Color("#22d3ee"), "badge": "DRIFT"},
+	{"id": "stunt", "name": "Rocket Stunt", "short": "ROCKET STUNT", "desc": "Sky-high 360 deg airborne spin flip & slam shockwave", "accent": Color("#fb923c"), "badge": "STUNT"},
+	{"id": "barrage", "name": "360° Barrage", "short": "360° BARRAGE", "desc": "Deploys all 4 gloves at once in a spinning punch storm", "accent": Color("#c084fc"), "badge": "360°"},
+	{"id": "inferno", "name": "Nitro Inferno", "short": "NITRO INFERNO", "desc": "Fierce drift fishtails, double flare nitro & champ salute", "accent": Color("#f43f5e"), "badge": "TURBO"},
 ]
 
 const GLOVES := [
@@ -252,13 +270,14 @@ var total_kos: int = 0
 var total_damage_dealt: int = 0
 var best_win_streak: int = 0
 var current_win_streak: int = 0
-var fleet_match_counts: Array[int] = [0, 0, 0, 0, 0, 0]
+var fleet_match_counts: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 var body_index: int = 1
 var paint_index: int = 1
 var wheel_index: int = 1
 var glove_index: int = 0
 var trail_index: int = 0
+var celebration_index: int = 0
 
 var upg_speed: int = 2
 var upg_punch: int = 2
@@ -530,6 +549,11 @@ func get_favorite_car_name() -> String:
 	return String(FLEET[best_idx]["name"])
 
 
+func get_celebration_name(idx: int = -1) -> String:
+	var c_i := clampi(celebration_index if idx < 0 else idx, 0, CELEBRATIONS.size() - 1)
+	return String(CELEBRATIONS[c_i]["name"])
+
+
 func get_collection_summary() -> Dictionary:
 	var chassis_u := FLEET.size()
 	var wheel_u := WHEELS.size()
@@ -641,6 +665,7 @@ func _sanitize_loadout_and_upgrades() -> void:
 	if not is_glove_unlocked(glove_index):
 		glove_index = 0
 	trail_index = clampi(trail_index, 0, TRAILS.size() - 1)
+	celebration_index = clampi(celebration_index, 0, CELEBRATIONS.size() - 1)
 	mode_index = clampi(mode_index, 0, MODES.size() - 1)
 	arena_index = clampi(arena_index, 0, ARENAS.size() - 1)
 	camera_style = clampi(camera_style, 0, 2)
@@ -684,6 +709,7 @@ func save_progress() -> void:
 	cfg.set_value("loadout", "wheel_index", wheel_index)
 	cfg.set_value("loadout", "glove_index", glove_index)
 	cfg.set_value("loadout", "trail_index", trail_index)
+	cfg.set_value("loadout", "celebration_index", celebration_index)
 
 	cfg.set_value("upgrades", "upg_speed", upg_speed)
 	cfg.set_value("upgrades", "upg_punch", upg_punch)
@@ -729,7 +755,7 @@ func load_progress() -> void:
 	total_damage_dealt = maxi(0, int(cfg.get_value("profile", "total_damage_dealt", 0)))
 	best_win_streak = maxi(0, int(cfg.get_value("profile", "best_win_streak", 0)))
 	current_win_streak = maxi(0, int(cfg.get_value("profile", "current_win_streak", 0)))
-	fleet_match_counts = [0, 0, 0, 0, 0, 0]
+	fleet_match_counts = [0, 0, 0, 0, 0, 0, 0, 0, 0]
 	var saved_fcounts = cfg.get_value("profile", "fleet_match_counts", [])
 	if saved_fcounts is Array:
 		for fi in mini(FLEET.size(), saved_fcounts.size()):
@@ -741,6 +767,7 @@ func load_progress() -> void:
 	wheel_index = int(cfg.get_value("loadout", "wheel_index", wheel_index))
 	glove_index = int(cfg.get_value("loadout", "glove_index", glove_index))
 	trail_index = int(cfg.get_value("loadout", "trail_index", trail_index))
+	celebration_index = int(cfg.get_value("loadout", "celebration_index", celebration_index))
 
 	upg_speed = int(cfg.get_value("upgrades", "upg_speed", upg_speed))
 	upg_punch = int(cfg.get_value("upgrades", "upg_punch", upg_punch))
@@ -790,7 +817,8 @@ func reset_progress(fresh_level_1: bool = false) -> void:
 	total_damage_dealt = 0
 	best_win_streak = 0
 	current_win_streak = 0
-	fleet_match_counts = [0, 0, 0, 0, 0, 0]
+	fleet_match_counts = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+	celebration_index = 0
 	daily_claimed = false
 	last_daily_date = ""
 	if fresh_level_1:

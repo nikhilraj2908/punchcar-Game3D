@@ -1,6 +1,6 @@
 extends CharacterBody3D
 class_name Kart3D
-## 3D Cyber Colosseum combat kart with 4 sculpted chassis styles, steering/spinning wheels,
+## 3D Cyber Colosseum combat kart with sculpted chassis kits, custom wheels,
 ## 3D coil-spring boxing glove, 9 tactical powers, status visuals, and pit-avoiding AI.
 
 signal eliminated_3d(kart: Kart3D, killer: Kart3D)
@@ -239,12 +239,14 @@ func build_visuals() -> void:
 	var hull_l: float = float(chassis["hull_len"])
 	_hull_width = hull_w
 	_hull_len = hull_l
-	var body: Node3D = BODY_MODELS[clampi(body_idx, 0, 3)].instantiate()
+	var model_idx: int = clampi(int(chassis.get("model_idx", body_idx)), 0, 3)
+	var body: Node3D = BODY_MODELS[model_idx].instantiate()
 	_body_root.add_child(body)
 	_repaint_model(body, {
 		"PaintPrimary": paint["primary"], "PaintSecondary": paint["secondary"],
 		"PaintStripe": paint["stripe"], "PaintGlow": paint["glow"], "Headlight": paint["glow"]
 	})
+	_attach_chassis_kit(body, String(chassis.get("kit", "")), paint, dark_mat, chrome_mat)
 	var collider := get_node("CollisionShape3D") as CollisionShape3D
 	# Analytical capsule along Z gives C1-smooth ramp climbing and faster physics than a convex mesh.
 	var cap := CapsuleShape3D.new()
@@ -266,7 +268,7 @@ func build_visuals() -> void:
 	# Quad Chrome Exhausts + Sculpted Nitro Trails
 	var trail_style: int = clampi(trail_idx, 0, GameConfig.TRAILS.size() - 1)
 	var ex_x: float = hull_w * 0.28
-	var ex_z: float = [2.66, 2.71, 2.51, 2.81][clampi(body_idx, 0, 3)]
+	var ex_z: float = [2.66, 2.71, 2.51, 2.81][model_idx]
 	_build_nitro_plumes(ex_x, 0.55, ex_z, trail_style)
 
 	# 4 Wheels
@@ -611,13 +613,203 @@ func _add_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material) -> MeshI
 	return m
 
 
+func _attach_chassis_kit(body: Node3D, kit: String, paint: Dictionary, dark_mat: Material, chrome_mat: Material) -> void:
+	if kit.is_empty():
+		return
+	var primary_mat := StandardMaterial3D.new()
+	primary_mat.albedo_color = paint["primary"]
+	primary_mat.metallic = 0.45
+	primary_mat.roughness = 0.26
+
+	var glow_col: Color = paint["glow"]
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = glow_col
+	glow_mat.emission_enabled = true
+	glow_mat.emission = glow_col
+	glow_mat.emission_energy_multiplier = 2.0
+
+	match kit:
+		"aero":
+			# Phantom GT: Swan-neck F1 carbon/neon rear GT wing + roof intake + front aero canards
+			_add_box(body, Vector3(0.0, 2.34, 2.28), Vector3(3.28, 0.10, 0.62), dark_mat).rotation_degrees.x = -12.0
+			_add_box(body, Vector3(0.0, 2.38, 2.48), Vector3(3.32, 0.06, 0.10), glow_mat)
+			for sx: float in [-0.72, 0.72]:
+				_add_box(body, Vector3(sx, 1.92, 2.18), Vector3(0.11, 0.85, 0.34), chrome_mat)
+			for ex: float in [-1.64, 1.64]:
+				_add_box(body, Vector3(ex, 2.33, 2.24), Vector3(0.08, 0.56, 0.76), primary_mat)
+				_add_box(body, Vector3(ex, 2.33, 1.88), Vector3(0.10, 0.52, 0.08), glow_mat)
+			# Roof twin air intake & front aero splitter/canards
+			_add_box(body, Vector3(0.0, 2.06, 0.22), Vector3(0.84, 0.28, 1.08), dark_mat)
+			_add_box(body, Vector3(0.0, 2.18, -0.26), Vector3(0.68, 0.10, 0.14), glow_mat)
+			_add_box(body, Vector3(0.0, 0.43, -2.62), Vector3(3.15, 0.09, 0.42), dark_mat)
+			for cx: float in [-1.58, 1.58]:
+				_add_box(body, Vector3(cx, 0.64, -2.42), Vector3(0.28, 0.22, 0.52), glow_mat)
+		"baja":
+			# Solar Striker: Overhead rally LED light rack + rock sliders + desert whip & twin fins
+			_add_box(body, Vector3(0.0, 2.36, -0.32), Vector3(2.15, 0.10, 0.24), chrome_mat)
+			var rally_mat := StandardMaterial3D.new()
+			rally_mat.albedo_color = Color("#fef08a")
+			rally_mat.emission_enabled = true
+			rally_mat.emission = Color("#fbbf24")
+			rally_mat.emission_energy_multiplier = 2.6
+			for lx: float in [-0.74, -0.25, 0.25, 0.74]:
+				var lamp := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.16
+				cm.bottom_radius = 0.16
+				cm.height = 0.22
+				lamp.mesh = cm
+				lamp.position = Vector3(lx, 2.48, -0.36)
+				lamp.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+				lamp.material_override = dark_mat
+				body.add_child(lamp)
+				var lens := MeshInstance3D.new()
+				var lsm := SphereMesh.new()
+				lsm.radius = 0.13
+				lsm.height = 0.26
+				lens.mesh = lsm
+				lens.position = Vector3(lx, 2.48, -0.46)
+				lens.material_override = rally_mat
+				body.add_child(lens)
+			for sx: float in [-1.52, 1.52]:
+				_add_box(body, Vector3(sx, 0.64, 0.0), Vector3(0.24, 0.16, 2.15), chrome_mat)
+				_add_box(body, Vector3(sx * 0.68, 2.08, 1.66), Vector3(0.10, 0.44, 0.78), primary_mat).rotation_degrees.z = -16.0 * signf(sx)
+			# Whip antenna with glowing beacon orb
+			_add_box(body, Vector3(-1.12, 2.55, 1.92), Vector3(0.06, 1.65, 0.06), chrome_mat)
+			var beacon := MeshInstance3D.new()
+			var bsm := SphereMesh.new()
+			bsm.radius = 0.16
+			bsm.height = 0.32
+			beacon.mesh = bsm
+			beacon.position = Vector3(-1.12, 3.42, 1.92)
+			beacon.material_override = glow_mat
+			body.add_child(beacon)
+		"horizon":
+			# Apex Horizon: Twin chrome supercharger blowers + armored cyber fender flares + radar battle wing
+			for bx: float in [-0.52, 0.52]:
+				_add_box(body, Vector3(bx, 1.88, -1.24), Vector3(0.46, 0.42, 0.88), chrome_mat)
+				_add_box(body, Vector3(bx, 1.96, -1.68), Vector3(0.36, 0.24, 0.10), glow_mat)
+			for fx: float in [-1.84, 1.84]:
+				_add_box(body, Vector3(fx, 1.02, 0.05), Vector3(0.26, 0.22, 2.35), dark_mat)
+				_add_box(body, Vector3(fx * 1.04, 1.04, 0.05), Vector3(0.07, 0.10, 2.10), glow_mat)
+			_add_box(body, Vector3(0.0, 2.74, 1.54), Vector3(2.86, 0.14, 0.56), primary_mat)
+			for px: float in [-0.95, 0.95]:
+				_add_box(body, Vector3(px, 2.48, 1.54), Vector3(0.14, 0.52, 0.34), dark_mat)
+			_add_box(body, Vector3(0.0, 2.82, 1.78), Vector3(2.90, 0.08, 0.10), glow_mat)
+
+
 func _create_wheel_mesh(cfg: Dictionary, sc: float) -> Node3D:
 	var pivot := Node3D.new()
 	pivot.scale = Vector3.ONE * sc
-	var wheel_visual: Node3D = (SLICK_WHEEL if cfg["id"] == "slick" else OFFROAD_WHEEL).instantiate()
+	var use_slick := String(cfg.get("base", cfg["id"])) == "slick"
+	var wheel_visual: Node3D = (SLICK_WHEEL if use_slick else OFFROAD_WHEEL).instantiate()
 	pivot.add_child(wheel_visual)
-	_repaint_model(wheel_visual, {"Rim": cfg["rim"], "RimGlow": cfg["rim"]}, bool(cfg["neon"]))
+	var rim_col: Color = cfg["rim"]
+	var is_neon := bool(cfg["neon"])
+	_repaint_model(wheel_visual, {"Rim": rim_col, "RimGlow": rim_col}, is_neon)
+	var addon := String(cfg.get("addon", ""))
+	if not addon.is_empty():
+		_add_wheel_addon(pivot, addon, rim_col, is_neon)
 	return pivot
+
+
+func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: bool) -> void:
+	var glow_mat := StandardMaterial3D.new()
+	glow_mat.albedo_color = rim_col
+	glow_mat.metallic = 0.55 if not is_neon else 0.25
+	glow_mat.roughness = 0.22
+	if is_neon:
+		glow_mat.emission_enabled = true
+		glow_mat.emission = rim_col
+		glow_mat.emission_energy_multiplier = 2.2
+	var chrome := StandardMaterial3D.new()
+	chrome.albedo_color = Color("#e2e8f0")
+	chrome.metallic = 0.92
+	chrome.roughness = 0.15
+
+	for side_x: float in [-0.385, 0.385]:
+		match addon:
+			"volt":
+				var tor := MeshInstance3D.new()
+				var tm := TorusMesh.new()
+				tm.inner_radius = 0.34
+				tm.outer_radius = 0.42
+				tor.mesh = tm
+				tor.position = Vector3(side_x, 0.0, 0.0)
+				tor.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+				tor.material_override = glow_mat
+				pivot.add_child(tor)
+				for s in 6:
+					var a := float(s) * TAU / 6.0
+					var blade := MeshInstance3D.new()
+					var bm := BoxMesh.new()
+					bm.size = Vector3(0.04, 0.34, 0.065)
+					blade.mesh = bm
+					blade.position = Vector3(side_x, sin(a) * 0.19, cos(a) * 0.19)
+					blade.rotation.x = a
+					blade.material_override = glow_mat
+					pivot.add_child(blade)
+			"inferno":
+				var hub := MeshInstance3D.new()
+				var htm := TorusMesh.new()
+				htm.inner_radius = 0.16
+				htm.outer_radius = 0.24
+				hub.mesh = htm
+				hub.position = Vector3(side_x, 0.0, 0.0)
+				hub.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+				hub.material_override = glow_mat
+				pivot.add_child(hub)
+				for s in 8:
+					var a := float(s) * TAU / 8.0
+					var fin := MeshInstance3D.new()
+					var fm := BoxMesh.new()
+					fm.size = Vector3(0.05, 0.28, 0.085)
+					fin.mesh = fm
+					fin.position = Vector3(side_x, sin(a) * 0.26, cos(a) * 0.26)
+					fin.rotation.x = a + 0.42
+					fin.material_override = glow_mat if s % 2 == 0 else chrome
+					pivot.add_child(fin)
+			"plasma":
+				for rads in [[0.20, 0.26], [0.36, 0.42]]:
+					var ring := MeshInstance3D.new()
+					var rm := TorusMesh.new()
+					rm.inner_radius = float(rads[0])
+					rm.outer_radius = float(rads[1])
+					ring.mesh = rm
+					ring.position = Vector3(side_x, 0.0, 0.0)
+					ring.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+					ring.material_override = glow_mat
+					pivot.add_child(ring)
+				var cap := MeshInstance3D.new()
+				var cs := SphereMesh.new()
+				cs.radius = 0.13
+				cs.height = 0.26
+				cap.mesh = cs
+				cap.position = Vector3(side_x, 0.0, 0.0)
+				cap.material_override = chrome
+				pivot.add_child(cap)
+			"spike":
+				var cone_m := MeshInstance3D.new()
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.015
+				cm.bottom_radius = 0.15
+				cm.height = 0.28
+				cm.radial_segments = 8
+				cone_m.mesh = cm
+				cone_m.position = Vector3(side_x + signf(side_x) * 0.11, 0.0, 0.0)
+				cone_m.rotation_degrees = Vector3(0.0, 0.0, -90.0 if side_x > 0.0 else 90.0)
+				cone_m.material_override = chrome
+				pivot.add_child(cone_m)
+				for s in 8:
+					var a := float(s) * TAU / 8.0
+					var stud := MeshInstance3D.new()
+					var sm := SphereMesh.new()
+					sm.radius = 0.045
+					sm.height = 0.09
+					stud.mesh = sm
+					stud.position = Vector3(side_x, sin(a) * 0.37, cos(a) * 0.37)
+					stud.material_override = chrome
+					pivot.add_child(stud)
 
 
 func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> void:
@@ -1030,12 +1222,11 @@ func prepare_for_victory_celebration() -> void:
 	_update_nitro_visuals(true)
 
 
-func set_celebration_pose(body_y_off: float, body_pitch: float, body_roll: float, fl_lift: float, fr_lift: float, steer_angle: float, rear_spin_delta: float, front_spin_delta: float, glove_pitch: float, glove_yaw: float, glove_ext: float, headlight_energy: float, nitro_boost: float, delta: float = 0.0) -> void:
+func set_celebration_pose(body_y_off: float, body_pitch: float, body_roll: float, fl_lift: float, fr_lift: float, steer_angle: float, rear_spin_delta: float, front_spin_delta: float, glove_pitch: float, glove_yaw: float, glove_ext: float, headlight_energy: float, nitro_boost: float, delta: float = 0.0, body_yaw_off: float = 0.0, spin_gloves_on: bool = false, spin_glove_scale: float = -1.0) -> void:
 	_time += delta
 	if is_instance_valid(_body_root):
 		_body_root.position.y = body_y_off
-		_body_root.rotation.x = body_pitch
-		_body_root.rotation.z = body_roll
+		_body_root.rotation = Vector3(body_pitch, body_yaw_off, body_roll)
 	if is_instance_valid(_steer_fl):
 		_steer_fl.position.y = 0.72 + fl_lift
 		_steer_fl.rotation.y = steer_angle
@@ -1050,11 +1241,19 @@ func set_celebration_pose(body_y_off: float, body_pitch: float, body_roll: float
 	if is_instance_valid(_glove_pivot):
 		_glove_pivot.rotation.x = glove_pitch
 		_glove_pivot.rotation.y = glove_yaw
+	for sg in _spin_gloves:
+		var spivot: Node3D = sg["pivot"]
+		if is_instance_valid(spivot):
+			spivot.visible = spin_gloves_on
+	if is_instance_valid(_spin_ring):
+		_spin_ring.visible = spin_gloves_on
+		if spin_gloves_on:
+			_spin_ring.rotation.y += delta * 5.2
 	_glove_ext = glove_ext
 	_glove_state = 0
 	_punch_charge = 0.0
-	_active_punch_scale = 1.0
-	_apply_glove_visual_pose()
+	_active_punch_scale = spin_glove_scale if spin_glove_scale > 0.0 else 1.0
+	_apply_glove_visual_pose(spin_glove_scale)
 	for mat in _headlight_mats:
 		if not is_instance_valid(mat):
 			continue
@@ -2005,10 +2204,10 @@ func _step_glove(delta: float) -> void:
 	_apply_glove_visual_pose()
 
 
-func _apply_glove_visual_pose() -> void:
+func _apply_glove_visual_pose(override_scale: float = -1.0) -> void:
 	var is_giant := has_power(GameConfig.PowerType.GIANT_GLOVE)
 	var is_spin := has_power(GameConfig.PowerType.SPIN_360)
-	var gscale := _active_punch_scale if (_glove_state == 1 or _glove_state == 2) else ((2.45 if is_giant else (1.55 if is_spin else 1.0)) * (1.0 + 0.55 * _punch_charge))
+	var gscale := override_scale if override_scale > 0.0 else (_active_punch_scale if (_glove_state == 1 or _glove_state == 2) else ((2.45 if is_giant else (1.55 if is_spin else 1.0)) * (1.0 + 0.55 * _punch_charge)))
 	var gpos := Vector3(0.0, 0.0, -0.97 - _glove_ext - (gscale - 1.0) * 0.40)
 	if is_instance_valid(_glove_mesh):
 		_glove_mesh.scale = Vector3.ONE * gscale

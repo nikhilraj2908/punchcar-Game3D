@@ -424,6 +424,7 @@ func _build_local_profile(pid: int, slot: int, ready: bool) -> Dictionary:
 		"wheel": GameConfig.wheel_index,
 		"glove": GameConfig.glove_index,
 		"trail": GameConfig.trail_index,
+		"celebration": GameConfig.celebration_index,
 		"upg_speed": GameConfig.upg_speed,
 		"upg_punch": GameConfig.upg_punch,
 		"upg_turn": GameConfig.upg_turn,

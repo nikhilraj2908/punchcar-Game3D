@@ -29,7 +29,17 @@ const GARAGE_CARD_IMAGES := [
 	preload("res://assets/ui/garage/card_Iron_Titan.png"),
 	preload("res://assets/ui/garage/card_Plasma_Viper.png"),
 	preload("res://assets/ui/garage/card_Crimson_Fury.png"),
+	preload("res://assets/ui/garage/card_Phantom_GT.png"),
+	preload("res://assets/ui/garage/card_Solar_Striker.png"),
+	preload("res://assets/ui/garage/card_Apex_Horizon.png"),
 ]
+const WHEEL_EXTRA_IMAGES := [
+	preload("res://assets/ui/garage/wheel_volt.png"),
+	preload("res://assets/ui/garage/wheel_inferno.png"),
+	preload("res://assets/ui/garage/wheel_plasma.png"),
+	preload("res://assets/ui/garage/wheel_spike.png"),
+]
+const VICTORY_CELEB_SCRIPT := preload("res://scripts/victory_celebration.gd")
 const KART_SCENE := preload("res://scenes/Kart3D.tscn")
 const MATCH_SCENE_PATH := "res://scenes/Match3D.tscn"
 const LOADER_PATH := "res://scenes/Loading3D.tscn"
@@ -54,7 +64,13 @@ const PARTS := preload("res://assets/ui/garage/equipment.png")
 const EQUIP := preload("res://assets/ui/garage/equip.svg")
 const MATCH_DD := preload("res://scripts/match_dropdown_skin.gd")
 var _tuning := false
+var _celebrate := false
+var _celeb_preview_t := 0.0
 var _page := 0
+var _fleet_scroll_x := 0.0
+var _wheel_scroll_x := 0.0
+var _prof_fleet_scroll_x := 0.0
+var _prof_wheel_scroll_x := 0.0
 var _match_dropdown := ""
 var _powers_modal_open := false
 var _home_modal := ""
@@ -212,7 +228,19 @@ func _on_resized() -> void:
 func _process(delta: float) -> void:
 	if (_page != 0 and _page != 1) or not is_instance_valid(_preview_kart):
 		return
-	_preview_kart.update_nitro_preview(delta)
+	if _page == 1 and _celebrate:
+		_celeb_preview_t = fmod(_celeb_preview_t + delta, 6.5)
+		var pose: Dictionary = VICTORY_CELEB_SCRIPT.evaluate_style_pose(GameConfig.celebration_index, _celeb_preview_t, delta)
+		_preview_kart.set_celebration_pose(
+			float(pose["body_y"]), float(pose["pitch"]), float(pose["roll"]),
+			float(pose["fl_lift"]), float(pose["fr_lift"]), float(pose["steer"]),
+			float(pose["rear_spin"]), float(pose["front_spin"]),
+			float(pose["glove_pitch"]), float(pose["glove_yaw"]), float(pose["glove_ext"]),
+			float(pose["headlight"]), float(pose["nitro"]), delta,
+			float(pose["body_yaw"]), bool(pose["spin_gloves"]), float(pose["spin_scale"])
+		)
+	else:
+		_preview_kart.update_nitro_preview(delta)
 	_rotate_pause = maxf(0.0, _rotate_pause - delta)
 	if _page == 1 and not _dragging and _touch_index == -1 and _rotate_pause <= 0:
 		_turntable_yaw = lerp_angle(_turntable_yaw, _turntable_goal, minf(1.0, delta * 4.2))
@@ -341,6 +369,14 @@ func _refresh_preview_kart() -> void:
 	_preview_kart.rotation.y = _turntable_yaw
 	LanManager.sync_local_profile()
 
+
+func _exit_celebration_preview() -> void:
+	_celebrate = false
+	_celeb_preview_t = 0.0
+	if is_instance_valid(_preview_kart):
+		_preview_kart.prepare_for_victory_celebration()
+		_refresh_preview_kart()
+
 func _on_stage_input(event: InputEvent) -> void:
 	if (_page != 0 and _page != 1) or _powers_modal_open or not _home_modal.is_empty():
 		return
@@ -430,11 +466,26 @@ func _heading(txt: String, x: float, y: float, width: float = 300, color: Color 
 
 func _pick_fleet(i: int) -> void:
 	GameConfig.select_fleet(i)
+	_ensure_carousel_item_visible(i, GameConfig.FLEET.size(), "_fleet_scroll_x", 188.0, 12.0, 580.0)
 	_turntable_goal = -2.32
 	_turntable_yaw = -2.32
 	_rotate_pause = 1.0
 	_refresh_preview_kart()
 	_rebuild_ui()
+
+
+func _ensure_carousel_item_visible(idx: int, total: int, prop_name: String, item_w: float, gap: float, view_w: float) -> void:
+	if total <= 0:
+		return
+	var cur_x := float(get(prop_name))
+	var step := item_w + gap
+	var left := float(idx) * step
+	var right := left + item_w
+	var max_scroll := maxf(0.0, float(total) * step - gap - view_w)
+	if left < cur_x:
+		set(prop_name, clampf(left - 8.0, 0.0, max_scroll))
+	elif right > cur_x + view_w:
+		set(prop_name, clampf(right - view_w + 8.0, 0.0, max_scroll))
 
 func _card(node_name: String, title: String, tex: Texture2D, r: Rect2, selected: bool, cb: Callable, accent: Color, cover: bool = false) -> void:
 	var b := UI.button(_ui_root, node_name, "", r, cb, selected)
@@ -521,6 +572,25 @@ func _build_home_page() -> void:
 		_rebuild_ui()
 	, 13)
 
+	# Top-Left Quick Celebration Picker pill above Player Card
+	var cur_celeb: Dictionary = GameConfig.CELEBRATIONS[clampi(GameConfig.celebration_index, 0, GameConfig.CELEBRATIONS.size() - 1)]
+	var celeb_accent: Color = cur_celeb["accent"]
+	var hcb := BUTTONS.slate_button(_ui_root, "HomeCelebrationButton", "", Rect2(26, y + 114, 276, 52), func():
+		_page = 1
+		_tuning = false
+		_celebrate = true
+		_celeb_preview_t = 0.0
+		_turntable_goal = -2.32
+		_turntable_yaw = -2.32
+		_preview_kart.rotation.y = _turntable_yaw
+		_rebuild_ui()
+	, 12, HORIZONTAL_ALIGNMENT_LEFT)
+	UI.rect(hcb, Rect2(8, 9, 4, 34), celeb_accent)
+	UI.label(hcb, "WIN CELEBRATION", Rect2(18, 6, 172, 16), 10, Color("#9bb8ce"), true)
+	UI.label(hcb, String(cur_celeb["name"]).to_upper(), Rect2(18, 22, 186, 22), 14, celeb_accent, true)
+	UI.panel(hcb, Rect2(204, 14, 62, 24), Color("#0b2b40"), celeb_accent, 5, 1)
+	UI.label(hcb, "CHANGE", Rect2(204, 14, 62, 24), 10, Color.WHITE, true, HORIZONTAL_ALIGNMENT_CENTER)
+
 	# Left Column: Player Card + Profile Button + Orange CUSTOMIZE button
 	HOME.panel(_ui_root, Rect2(26, y + 176, 276, 184), 12)
 	HOME.shield_badge(_ui_root, Rect2(42, y + 186, 54, 58), GameConfig.player_level)
@@ -534,6 +604,8 @@ func _build_home_page() -> void:
 	BUTTONS.orange_button(_ui_root, "CustomizeButton", "CUSTOMIZE", Rect2(40, y + 290, 248, 56), func():
 		_page = 1
 		_tuning = false
+		_celebrate = false
+		_celeb_preview_t = 0.0
 		_turntable_goal = -2.32
 		_turntable_yaw = -2.32
 		_preview_kart.rotation.y = _turntable_yaw
@@ -1250,6 +1322,7 @@ func _build_garage_header() -> void:
 	UI.rect(_ui_root, Rect2(0, y, w, 52), Color("#071320"))
 	GARAGE.rule(_ui_root, Rect2(0, y + 50, w, 2), Color("#1b8eb0"))
 	BUTTONS.slate_button(_ui_root, "BackToLobbyButton", "«  BACK TO LOBBY", Rect2(18, y + 8, 176, 36), func():
+		_exit_celebration_preview()
 		_page = 0
 		_rebuild_ui()
 	, 14)
@@ -1269,17 +1342,42 @@ func _build_garage_header() -> void:
 	UI.image_rect(coin_p, _part(11), Rect2(8, 4, 28, 28),false)
 	UI.label(coin_p, "%d COINS" % GameConfig.coins, Rect2(40, 4, 126, 28), 16, Color("#fbbf24"), true)
 
-func _garage_card(i: int, r: Rect2) -> void:
+func _garage_card(i: int, r: Rect2, parent: Control = null) -> Button:
+	var host := parent if parent != null else _ui_root
 	var selected := GameConfig.fleet_index == i
 	var f: Dictionary = GameConfig.FLEET[i]
-	var b := GARAGE.button(_ui_root,"Fleet%d"%i,"",r,func(): _pick_fleet(i),selected)
-	UI.image_rect(b,GARAGE_CARD_IMAGES[i],Rect2(5,4,r.size.x-10,r.size.y-27),false)
+	var card_ref: Array = []
+	var b := GARAGE.button(host, "Fleet%d" % i, "", r, func():
+		var cb_btn: Button = card_ref[0]
+		if cb_btn.get_meta("swiped", false):
+			cb_btn.set_meta("swiped", false)
+			return
+		_pick_fleet(i)
+	, selected)
+	card_ref.append(b)
+	b.clip_contents = true
+	if parent != null:
+		b.custom_minimum_size = r.size
+		b.mouse_filter = Control.MOUSE_FILTER_PASS
+		_bind_card_swipe(b, parent.get_parent() as ScrollContainer)
+	var label_h := 20.0 if r.size.y < 76.0 else 30.0
+	UI.image_rect(b, GARAGE_CARD_IMAGES[i], Rect2(8, 6, r.size.x - 16, r.size.y - label_h - 8), false)
 	if selected:
-		UI.panel(b, Rect2(7, 7, 74, 18), Color("#1ae0f6"), Color("#67e8f9"), 4, 1)
-		UI.label(b, "EQUIPPED", Rect2(7, 6, 74, 19), 10, Color("#062334"), true, HORIZONTAL_ALIGNMENT_CENTER)
-	var lab := UI.label(b,String(f["name"]),Rect2(4,r.size.y-23,r.size.x-8,21),14,GARAGE.WHITE,false,HORIZONTAL_ALIGNMENT_CENTER)
-	lab.add_theme_font_override("font",GARAGE.BOLD)
+		UI.panel(b, Rect2(6, 6, 74, 18), Color("#1ae0f6"), Color("#67e8f9"), 4, 1)
+		UI.label(b, "EQUIPPED", Rect2(6, 5, 74, 19), 10, Color("#062334"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	var lab_sz := 12 if r.size.y < 76.0 else 15
+	while GARAGE.BOLD.get_string_size(String(f["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, lab_sz).x > r.size.x - 12.0 and lab_sz > 9:
+		lab_sz -= 1
+	var lab := UI.label(b, String(f["name"]), Rect2(5, r.size.y - label_h - 2, r.size.x - 10, label_h), lab_sz, GARAGE.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
+	lab.add_theme_font_override("font", GARAGE.BOLD)
+	lab.clip_text = true
 	b.tooltip_text = String(f["name"])
+	return b
+
+func _wheel_tex(index: int) -> Texture2D:
+	if index >= 4 and index - 4 < WHEEL_EXTRA_IMAGES.size():
+		return WHEEL_EXTRA_IMAGES[index - 4]
+	return _part(index)
 
 func _part(index: int) -> AtlasTexture:
 	var atlas := AtlasTexture.new()
@@ -1292,14 +1390,20 @@ func _part(index: int) -> AtlasTexture:
 	atlas.filter_clip = true
 	return atlas
 
-func _part_card(kind: String, i: int, r: Rect2) -> void:
+func _part_card(kind: String, i: int, r: Rect2, parent: Control = null) -> Button:
+	var host := parent if parent != null else _ui_root
 	var wheel := kind == "Wheel"
 	var glove := kind == "Glove"
 	var data: Dictionary = GameConfig.WHEELS[i] if wheel else (GameConfig.GLOVES[i] if glove else GameConfig.TRAILS[i])
 	var current: int = GameConfig.wheel_index if wheel else (GameConfig.glove_index if glove else GameConfig.trail_index)
 	var unlocked := true if not glove else GameConfig.is_glove_unlocked(i)
 	var active := unlocked and current == i
-	var b := GARAGE.button(_ui_root, kind+str(i), "", r, func():
+	var part_ref: Array = []
+	var b := GARAGE.button(host, kind + str(i), "", r, func():
+		var cb_btn: Button = part_ref[0]
+		if cb_btn.get_meta("swiped", false):
+			cb_btn.set_meta("swiped", false)
+			return
 		if glove and not GameConfig.is_glove_unlocked(i):
 			_unlock_kind = "glove"
 			_unlock_index = i
@@ -1310,6 +1414,7 @@ func _part_card(kind: String, i: int, r: Rect2) -> void:
 		match kind:
 			"Wheel":
 				GameConfig.wheel_index = i
+				_ensure_carousel_item_visible(i, GameConfig.WHEELS.size(), "_wheel_scroll_x", r.size.x, 8.0, 304.0)
 				_turntable_goal = -2.32
 				_rotate_pause = 0.0
 			"Glove":
@@ -1324,26 +1429,153 @@ func _part_card(kind: String, i: int, r: Rect2) -> void:
 		_refresh_preview_kart()
 		_rebuild_ui()
 	, active)
+	part_ref.append(b)
+	b.clip_contents = true
+	if parent != null:
+		b.custom_minimum_size = r.size
+		b.mouse_filter = Control.MOUSE_FILTER_PASS
+		_bind_card_swipe(b, parent.get_parent() as ScrollContainer)
 	var info := GameConfig.get_glove_unlock_info(i) if glove else {}
 	b.tooltip_text = String(data["name"]) if unlocked else ("%s (Unlock Lv %d or %dc)" % [String(data["name"]), int(info.get("req_level", 13)), int(info.get("cost", 140))])
-	var art := UI.image_rect(b,_part(i+(0 if wheel else (4 if glove else 8))),Rect2(3,3,r.size.x-6,r.size.y-22),false)
+	var part_tex: Texture2D = _wheel_tex(i) if wheel else _part(i + (4 if glove else 8))
+	var compact := r.size.y <= 56.0
+	var foot_h := 16.0 if compact else 20.0
+	var art := UI.image_rect(b, part_tex, Rect2(4, 3, r.size.x - 8, r.size.y - foot_h - 4), false)
 	if not unlocked:
 		art.modulate = Color(0.55, 0.58, 0.65, 0.85)
 		UI.panel(b, Rect2(5, 5, r.size.x - 10, 17), Color(0.06, 0.08, 0.14, 0.92), Color("#fbbf24"), 4, 1)
 		var ltag := UI.label(b, "LV %d • %dc" % [int(info.get("req_level", 13)), int(info.get("cost", 140))], Rect2(5, 4, r.size.x - 10, 18), 10, Color("#fbbf24"), true, HORIZONTAL_ALIGNMENT_CENTER)
 		ltag.add_theme_font_override("font", GARAGE.BOLD)
 	if kind == "Trail":
-		art.position.x = r.size.x*0.18
-		art.size.x = r.size.x*0.64
+		art.position.x = r.size.x * 0.18
+		art.size.x = r.size.x * 0.64
 		art.stretch_mode = TextureRect.STRETCH_SCALE
 	if active and glove:
-		UI.panel(b,Rect2(5,5,63,15),Color("#20deef"),Color.TRANSPARENT,3,0)
-		var tag := UI.label(b,"EQUIPPED",Rect2(5,4,63,16),10,Color("#071827"),false,HORIZONTAL_ALIGNMENT_CENTER)
-		tag.add_theme_font_override("font",GARAGE.BOLD)
-	var pt := 13
-	while UI.REGULAR.get_string_size(data["name"],HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x > r.size.x-4 and pt > 9:
+		UI.panel(b, Rect2(5, 5, 63, 15), Color("#20deef"), Color.TRANSPARENT, 3, 0)
+		var tag := UI.label(b, "EQUIPPED", Rect2(5, 4, 63, 16), 10, Color("#071827"), false, HORIZONTAL_ALIGNMENT_CENTER)
+		tag.add_theme_font_override("font", GARAGE.BOLD)
+	var max_lbl_w := r.size.x - 16.0
+	var pt := 11 if compact else 12
+	while UI.REGULAR.get_string_size(data["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, pt).x > max_lbl_w and pt > 7:
 		pt -= 1
-	UI.label(b,data["name"],Rect2(1,r.size.y-20,r.size.x-2,18),pt,UI.WHITE,false,HORIZONTAL_ALIGNMENT_CENTER)
+	var p_lbl := UI.label(b, data["name"], Rect2(6, r.size.y - foot_h - 1, r.size.x - 12.0, foot_h), pt, UI.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
+	p_lbl.clip_text = true
+	return b
+
+
+func _make_h_carousel(id_prefix: String, r: Rect2, item_count: int, card_w: float, gap: float, scroll_prop: String, show_dots: bool = true) -> HBoxContainer:
+	var sc := ScrollContainer.new()
+	sc.name = id_prefix + "Scroll"
+	sc.position = r.position
+	sc.size = r.size
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.clip_contents = true
+	sc.follow_focus = false
+	_ui_root.add_child(sc)
+
+	var hbox := HBoxContainer.new()
+	hbox.name = id_prefix + "Row"
+	hbox.add_theme_constant_override("separation", int(gap))
+	hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	sc.add_child(hbox)
+
+	var step := card_w + gap
+	var max_scroll := maxf(0.0, float(item_count) * step - gap - r.size.x)
+	var start_x := clampf(float(get(scroll_prop)), 0.0, max_scroll)
+	set(scroll_prop, start_x)
+	var hbar := sc.get_h_scroll_bar()
+
+	var dot_row: HBoxContainer = null
+	var dots: Array[Panel] = []
+	var page_count := maxi(1, ceili(float(item_count) * step / maxf(1.0, r.size.x)))
+	if show_dots:
+		dot_row = HBoxContainer.new()
+		dot_row.position = Vector2(r.position.x + (r.size.x - float(page_count) * 14.0) * 0.5, r.position.y + r.size.y + 4.0)
+		dot_row.size = Vector2(float(page_count) * 14.0, 8.0)
+		dot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		dot_row.add_theme_constant_override("separation", 5)
+		dot_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_ui_root.add_child(dot_row)
+		for di in page_count:
+			var dot := Panel.new()
+			dot.custom_minimum_size = Vector2(7.0, 7.0)
+			dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			dot_row.add_child(dot)
+			dots.append(dot)
+
+	var btn_h := minf(42.0, r.size.y - 8.0)
+	var btn_w := 28.0
+	var left_b := GARAGE.button(_ui_root, id_prefix + "Left", "‹", Rect2(r.position.x + 3.0, r.position.y + (r.size.y - btn_h) * 0.5, btn_w, btn_h), func():
+		var nxt := clampf(float(sc.scroll_horizontal) - step, 0.0, max_scroll)
+		set(scroll_prop, nxt)
+		var tw := sc.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(sc, "scroll_horizontal", int(round(nxt)), 0.20)
+	, false, 20)
+	var right_b := GARAGE.button(_ui_root, id_prefix + "Right", "›", Rect2(r.position.x + r.size.x - btn_w - 3.0, r.position.y + (r.size.y - btn_h) * 0.5, btn_w, btn_h), func():
+		var nxt := clampf(float(sc.scroll_horizontal) + step, 0.0, max_scroll)
+		set(scroll_prop, nxt)
+		var tw := sc.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(sc, "scroll_horizontal", int(round(nxt)), 0.20)
+	, false, 20)
+	for ab in [left_b, right_b]:
+		ab.modulate = Color(1.0, 1.0, 1.0, 0.88)
+
+	var sync_chrome := func(sx_val: float) -> void:
+		if not is_instance_valid(sc):
+			return
+		set(scroll_prop, clampf(sx_val, 0.0, max_scroll))
+		if is_instance_valid(left_b):
+			left_b.visible = sx_val > 6.0
+		if is_instance_valid(right_b):
+			right_b.visible = sx_val < max_scroll - 6.0
+		var active_dot := 0
+		if max_scroll > 1.0 and page_count > 1:
+			active_dot = mini(page_count - 1, int(round((sx_val / max_scroll) * float(page_count - 1))))
+		for di in dots.size():
+			var on := di == active_dot
+			dots[di].add_theme_stylebox_override("panel", UI.style(Color("#22e6f5") if on else Color("#33536d"), Color.TRANSPARENT, 4, 0))
+
+	if hbar != null:
+		hbar.value_changed.connect(func(v: float): sync_chrome.call(v))
+	sc.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+				var delta_s := (-step * 0.75) if mb.button_index == MOUSE_BUTTON_WHEEL_UP else (step * 0.75)
+				var nxt := clampf(float(sc.scroll_horizontal) + delta_s, 0.0, max_scroll)
+				sc.scroll_horizontal = int(round(nxt))
+				sync_chrome.call(float(sc.scroll_horizontal))
+	)
+	sc.set_deferred("scroll_horizontal", int(round(start_x)))
+	sync_chrome.call(start_x)
+	return hbox
+
+
+func _bind_card_swipe(btn: Button, sc: ScrollContainer) -> void:
+	if sc == null:
+		return
+	var drag := {"down": false, "start_x": 0.0, "last_x": 0.0}
+	btn.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton:
+			var mb := ev as InputEventMouseButton
+			if mb.button_index == MOUSE_BUTTON_LEFT:
+				if mb.pressed:
+					drag["down"] = true
+					drag["start_x"] = mb.global_position.x
+					drag["last_x"] = mb.global_position.x
+					btn.set_meta("swiped", false)
+				else:
+					drag["down"] = false
+		elif ev is InputEventMouseMotion and bool(drag["down"]):
+			var mm := ev as InputEventMouseMotion
+			var gx := mm.global_position.x
+			var dx := gx - float(drag["last_x"])
+			drag["last_x"] = gx
+			if absf(gx - float(drag["start_x"])) > 7.0:
+				btn.set_meta("swiped", true)
+				sc.scroll_horizontal = maxi(0, sc.scroll_horizontal - int(round(dx)))
+	)
 
 func _build_garage_page() -> void:
 	var m := _garage_metrics()
@@ -1408,39 +1640,62 @@ func _build_garage_page() -> void:
 		_rebuild_ui()
 	, 12)
 	GARAGE.rule(_ui_root, Rect2(ix, y + 116, iw, 1))
-	GARAGE.section(_ui_root, "KART CHASSIS", Vector2(ix, y + 121), iw, 20)
-	var gap := 10.0
-	var card_w := (iw - 2.0 * gap) / 3.0
-	for i in GameConfig.FLEET.size():
-		_garage_card(i, Rect2(ix + (i % 3) * (card_w + gap), y + 155 + int(i / 3.0) * 101.0, card_w, 94.0))
-	GARAGE.rule(_ui_root, Rect2(ix, y + 359, iw, 2))
-	var colgap := 18.0
-	var colw := (iw - colgap) / 2.0
-	var cx2 := ix + colw + colgap
-	if _tuning:
-		_tuning_panel(ix,y,iw)
+	if _celebrate:
+		_build_celebration_panel(ix, y, iw)
 	else:
-		GARAGE.section(_ui_root,"WHEELS",Vector2(ix,y+367),colw,18)
-		GARAGE.section(_ui_root,"GLOVE SKIN",Vector2(cx2,y+367),colw,18)
-		GARAGE.section(_ui_root,"NITRO TRAIL",Vector2(ix,y+492),colw,18)
-		UI.rect(_ui_root,Rect2(cx2-9,y+380,1,220),Color("#264458"))
-		var ww := (colw-15)/4
-		var gw := (colw-8)/2
-		var tw := (colw-12)/3
-		for i in 4:
-			_part_card("Wheel",i,Rect2(ix+i*(ww+5),y+401,ww,84))
-			_part_card("Glove",i,Rect2(cx2+(i%2)*(gw+8),y+401+floori(i/2.0)*106,gw,98))
-		for i in 3:
-			_part_card("Trail",i,Rect2(ix+i*(tw+6),y+526,tw,79))
-	UI.panel(_ui_root,Rect2(rx+1,y+620,rw-2,100),Color("#112537"),Color("#294964"),3,1)
-	GARAGE.button(_ui_root,"TuningButton","PARTS" if _tuning else "TUNING",Rect2(ix,y+649,90,40),func():
+		GARAGE.section(_ui_root, "KART CHASSIS (%d)" % GameConfig.FLEET.size(), Vector2(ix, y + 121), iw - 80.0, 20)
+		UI.label(_ui_root, "←  SCROLL  →", Rect2(ix + iw - 108.0, y + 123, 108.0, 20), 11, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
+		var gap := 10.0
+		var card_w := floorf((iw - 22.0) / 3.2)
+		var fleet_row := _make_h_carousel("Fleet", Rect2(ix, y + 148.0, iw, 178.0), GameConfig.FLEET.size(), card_w, gap, "_fleet_scroll_x", true)
+		for i in GameConfig.FLEET.size():
+			_garage_card(i, Rect2(0.0, 0.0, card_w, 176.0), fleet_row)
+		GARAGE.rule(_ui_root, Rect2(ix, y + 347, iw, 2))
+		var colgap := 18.0
+		var colw := (iw - colgap) / 2.0
+		var cx2 := ix + colw + colgap
+		if _tuning:
+			_tuning_panel(ix, y, iw)
+		else:
+			GARAGE.section(_ui_root, "WHEELS (%d)" % GameConfig.WHEELS.size(), Vector2(ix, y + 356), colw, 18)
+			GARAGE.section(_ui_root, "GLOVE SKIN", Vector2(cx2, y + 356), colw, 18)
+			GARAGE.section(_ui_root, "NITRO TRAIL", Vector2(ix, y + 494), colw, 18)
+			UI.rect(_ui_root, Rect2(cx2 - 9, y + 370, 1, 236), Color("#264458"))
+			var ww := floorf((colw - 8.0) / 2.42)
+			var gw := (colw - 8.0) / 2.0
+			var tw := (colw - 12.0) / 3.0
+			var wheel_row := _make_h_carousel("Wheel", Rect2(ix, y + 386.0, colw, 90.0), GameConfig.WHEELS.size(), ww, 8.0, "_wheel_scroll_x", true)
+			for i in GameConfig.WHEELS.size():
+				_part_card("Wheel", i, Rect2(0.0, 0.0, ww, 88.0), wheel_row)
+			for i in GameConfig.GLOVES.size():
+				_part_card("Glove", i, Rect2(cx2 + float(i % 2) * (gw + 8.0), y + 386.0 + float(int(i / 2.0)) * 112.0, gw, 102.0))
+			for i in GameConfig.TRAILS.size():
+				_part_card("Trail", i, Rect2(ix + float(i) * (tw + 6.0), y + 524.0, tw, 84.0))
+	UI.panel(_ui_root, Rect2(rx + 1, y + 620, rw - 2, 100), Color("#112537"), Color("#294964"), 3, 1)
+	GARAGE.button(_ui_root, "TuningButton", "PARTS" if _tuning else "TUNING", Rect2(ix, y + 646, 98, 46), func():
+		_exit_celebration_preview()
 		_tuning = not _tuning
 		_rebuild_ui()
-	,false,14)
-	var apply := GARAGE.button(_ui_root,"NextButton","APPLY & EQUIP  »",Rect2(rx+rw/2-170,y+641,340,55),func():
+	, _tuning, 14)
+	GARAGE.button(_ui_root, "CelebrationButton", "PARTS" if _celebrate else "CELEBRATION", Rect2(ix + 106, y + 646, 174, 46), func():
+		if _celebrate:
+			_exit_celebration_preview()
+		else:
+			_tuning = false
+			_celebrate = true
+			_celeb_preview_t = 0.0
+			_turntable_goal = -2.32
+			_turntable_yaw = -2.32
+			_preview_kart.rotation.y = _turntable_yaw
+		_rebuild_ui()
+	, _celebrate, 14)
+	var apply := GARAGE.button(_ui_root, "NextButton", "APPLY & EQUIP  »", Rect2(ix + 290, y + 641, iw - 290, 55), func():
+		_exit_celebration_preview()
 		_page = 0
 		_rebuild_ui()
-	,false,21,true)
+	, false, 20, true)
+	apply.size.y = 55
+	UI.label(_ui_root, "TUNE: %d/%d  •  WIN: %s" % [GameConfig.get_used_upgrade_points(), GameConfig.get_upgrade_pool(), GameConfig.get_celebration_name().to_upper()], Rect2(ix + 290, y + 699, iw - 290, 18), 11, Color("#9bb8ce"), true, HORIZONTAL_ALIGNMENT_CENTER)
 	for state in ["normal","hover","pressed","hover_pressed"]:
 		var style := StyleBoxTexture.new()
 		style.texture = EQUIP
@@ -1450,6 +1705,54 @@ func _build_garage_page() -> void:
 	for child in _ui_root.get_children():
 		if child is Label and child.text in ["PAINT","GARAGE CUSTOMIZATION","KART CHASSIS","WHEELS","GLOVE SKIN","NITRO TRAIL"]:
 			child.add_theme_font_override("font",GARAGE.BOLD)
+
+func _build_celebration_panel(ix: float, y: float, iw: float) -> void:
+	GARAGE.section(_ui_root, "VICTORY CELEBRATIONS", Vector2(ix, y + 121), iw - 126.0, 20)
+	GARAGE.button(_ui_root, "ReplayCelebrationPreview", "REPLAY MOVE", Rect2(ix + iw - 120.0, y + 120.0, 120.0, 28.0), func():
+		_celeb_preview_t = 0.0
+		_rotate_pause = 6.0
+	, false, 12)
+	UI.label(_ui_root, "Live 3D preview plays on your kart at left! Pick your signature championship celebration:", Rect2(ix, y + 148, iw, 20), 12, Color("#93c5fd"))
+	var ch := 78.0
+	var cgap := 8.0
+	var y0 := y + 174.0
+	for i in GameConfig.CELEBRATIONS.size():
+		var cel: Dictionary = GameConfig.CELEBRATIONS[i]
+		var selected := GameConfig.celebration_index == i
+		var accent: Color = cel["accent"]
+		var cr := Rect2(ix, y0 + float(i) * (ch + cgap), iw, ch)
+		var cb := GARAGE.button(_ui_root, "Celebrate%d" % i, "", cr, func():
+			GameConfig.celebration_index = i
+			GameConfig.save_progress()
+			LanManager.sync_local_profile()
+			_celeb_preview_t = 0.0
+			_rotate_pause = 6.0
+			_rebuild_ui()
+		, selected)
+		UI.rect(cb, Rect2(6, 8, 5, ch - 16), accent)
+		var badge_col := Color(accent.r, accent.g, accent.b, 0.18)
+		UI.panel(cb, Rect2(20, 14, 72, 50), badge_col, accent, 8, 1)
+		var ic := TextureRect.new()
+		ic.position = Vector2(44, 18)
+		ic.size = Vector2(24, 24)
+		var icon_name := "trophy" if i == 0 else ("car" if i == 1 or i == 4 else "ko")
+		ic.texture = PROFILE.svg_icon(icon_name, "#ffffff")
+		ic.modulate = accent
+		ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cb.add_child(ic)
+		UI.label(cb, String(cel["badge"]), Rect2(20, 44, 72, 16), 10, accent, true, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.label(cb, String(cel["short"]), Rect2(104, 10, iw - 220.0, 26), 18, Color.WHITE, true)
+		var d_lbl := UI.label(cb, String(cel["desc"]), Rect2(104, 38, iw - 210.0, 32), 13, Color("#cbd5e1"))
+		d_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		if selected:
+			UI.panel(cb, Rect2(iw - 102, 24, 88, 28), Color("#1ae0f6"), Color("#67e8f9"), 5, 1)
+			UI.label(cb, "EQUIPPED", Rect2(iw - 102, 24, 88, 28), 11, Color("#062334"), true, HORIZONTAL_ALIGNMENT_CENTER)
+		else:
+			UI.panel(cb, Rect2(iw - 102, 24, 88, 28), Color("#0b2033"), Color("#2c5b7c"), 5, 1)
+			UI.label(cb, "SELECT", Rect2(iw - 102, 24, 88, 28), 11, Color("#93c5fd"), true, HORIZONTAL_ALIGNMENT_CENTER)
+
 
 func _tuning_panel(ix: float, y: float, iw: float) -> void:
 	var tw := (iw-10)/3
@@ -1935,28 +2238,51 @@ func _build_profile_page() -> void:
 	var ix := rx + 16.0
 	var iw := rw - 32.0
 
-	# Row 1: Kart Chassis (6)
-	UI.label(_ui_root, "/ UNLOCKED KART CHASSIS (%d / %d)" % [int(summary["chassis"]), GameConfig.FLEET.size()], Rect2(ix, py + 79.0, iw, 20.0), 12, Color("#f1f5f9"), true)
-	var cw6 := (iw - 5.0 * 8.0) / 6.0
+	# Row 1: Kart Chassis (9 - left-to-right scrollable)
+	UI.label(_ui_root, "/ UNLOCKED KART CHASSIS (%d / %d)" % [int(summary["chassis"]), GameConfig.FLEET.size()], Rect2(ix, py + 79.0, iw - 90.0, 20.0), 12, Color("#f1f5f9"), true)
+	UI.label(_ui_root, "← SCROLL →", Rect2(ix + iw - 90.0, py + 79.0, 90.0, 18.0), 10, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
+	var pf_w := 124.0
+	var prof_fleet_row := _make_h_carousel("ProfFleet", Rect2(ix, py + 101.0, iw, 88.0), GameConfig.FLEET.size(), pf_w, 8.0, "_prof_fleet_scroll_x", false)
 	for i in GameConfig.FLEET.size():
 		var f: Dictionary = GameConfig.FLEET[i]
-		PROFILE.collection_card(_ui_root, "ProfFleet%d" % i, String(f["name"]), GARAGE_CARD_IMAGES[i], Rect2(ix + float(i) * (cw6 + 8.0), py + 101.0, cw6, 86.0), true, GameConfig.fleet_index == i, func():
+		var pf_ref: Array = []
+		var card_b := PROFILE.collection_card(prof_fleet_row, "ProfFleet%d" % i, String(f["name"]), GARAGE_CARD_IMAGES[i], Rect2(0.0, 0.0, pf_w, 86.0), true, GameConfig.fleet_index == i, func():
+			var cb_btn: Button = pf_ref[0]
+			if cb_btn.get_meta("swiped", false):
+				cb_btn.set_meta("swiped", false)
+				return
 			GameConfig.select_fleet(i)
 			_refresh_preview_kart()
 			_rebuild_ui()
 		)
+		pf_ref.append(card_b)
+		card_b.custom_minimum_size = Vector2(pf_w, 86.0)
+		card_b.mouse_filter = Control.MOUSE_FILTER_PASS
+		_bind_card_swipe(card_b, prof_fleet_row.get_parent() as ScrollContainer)
 
-	# Row 2: Wheels (4)
-	UI.label(_ui_root, "/ UNLOCKED WHEELS (%d / %d)" % [int(summary["wheels"]), GameConfig.WHEELS.size()], Rect2(ix, py + 195.0, iw, 20.0), 12, Color("#f1f5f9"), true)
+	# Row 2: Wheels (8 - left-to-right scrollable)
+	UI.label(_ui_root, "/ UNLOCKED WHEELS (%d / %d)" % [int(summary["wheels"]), GameConfig.WHEELS.size()], Rect2(ix, py + 195.0, iw - 90.0, 20.0), 12, Color("#f1f5f9"), true)
+	UI.label(_ui_root, "← SCROLL →", Rect2(ix + iw - 90.0, py + 195.0, 90.0, 18.0), 10, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
 	var cw4 := minf(162.0, (iw - 3.0 * 10.0) / 4.0)
+	var pw_w := 112.0
+	var prof_wheel_row := _make_h_carousel("ProfWheel", Rect2(ix, py + 217.0, iw, 84.0), GameConfig.WHEELS.size(), pw_w, 8.0, "_prof_wheel_scroll_x", false)
 	for i in GameConfig.WHEELS.size():
 		var w_item: Dictionary = GameConfig.WHEELS[i]
-		PROFILE.collection_card(_ui_root, "ProfWheel%d" % i, String(w_item["name"]), _part(i), Rect2(ix + float(i) * (cw4 + 10.0), py + 217.0, cw4, 82.0), true, GameConfig.wheel_index == i, func():
+		var pw_ref: Array = []
+		var wcard_b := PROFILE.collection_card(prof_wheel_row, "ProfWheel%d" % i, String(w_item["name"]), _wheel_tex(i), Rect2(0.0, 0.0, pw_w, 82.0), true, GameConfig.wheel_index == i, func():
+			var cb_btn: Button = pw_ref[0]
+			if cb_btn.get_meta("swiped", false):
+				cb_btn.set_meta("swiped", false)
+				return
 			GameConfig.wheel_index = i
 			GameConfig.save_progress()
 			_refresh_preview_kart()
 			_rebuild_ui()
 		)
+		pw_ref.append(wcard_b)
+		wcard_b.custom_minimum_size = Vector2(pw_w, 82.0)
+		wcard_b.mouse_filter = Control.MOUSE_FILTER_PASS
+		_bind_card_swipe(wcard_b, prof_wheel_row.get_parent() as ScrollContainer)
 
 	# Row 3: Punches & Glove Skins (4)
 	UI.label(_ui_root, "/ UNLOCKED PUNCHES & GLOVE SKINS (%d / %d)" % [int(summary["gloves"]), GameConfig.GLOVES.size()], Rect2(ix, py + 307.0, iw, 20.0), 12, Color("#f1f5f9"), true)

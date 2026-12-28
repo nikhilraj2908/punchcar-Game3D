@@ -165,9 +165,10 @@ static func collection_card(parent: Control, node_name: String, title: String, t
 	UI.rect(b, Rect2(1.0, r.size.y - label_h, r.size.x - 2.0, label_h - 1.0), Color("#0b2c3d") if equipped else (Color("#0a192a") if unlocked else Color("#09111d")))
 	var cap_txt := title
 	var pt := 11
-	while UI.REGULAR.get_string_size(cap_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pt).x > r.size.x - 8.0 and pt > 8:
+	while UI.REGULAR.get_string_size(cap_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, pt).x > r.size.x - 10.0 and pt > 7:
 		pt -= 1
-	UI.label(b, cap_txt, Rect2(4.0, r.size.y - label_h - 1.0, r.size.x - 8.0, label_h), pt, Color.WHITE if unlocked else Color("#94a3b8"), false, HORIZONTAL_ALIGNMENT_CENTER)
+	var cap_lbl := UI.label(b, cap_txt, Rect2(5.0, r.size.y - label_h - 1.0, r.size.x - 10.0, label_h), pt, Color.WHITE if unlocked else Color("#94a3b8"), false, HORIZONTAL_ALIGNMENT_CENTER)
+	cap_lbl.clip_text = true
 	return b
 
 

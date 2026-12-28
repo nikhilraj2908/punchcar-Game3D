@@ -245,6 +245,7 @@ func start_match() -> void:
 					"wheel": GameConfig.wheel_index,
 					"glove": GameConfig.glove_index,
 					"trail": GameConfig.trail_index,
+					"celebration": GameConfig.celebration_index,
 				})
 			else:
 				var b_name: String = String(BOT_NAMES[(i - 1) % BOT_NAMES.size()])
@@ -254,11 +255,12 @@ func start_match() -> void:
 				roster_profiles.append({
 					"peer_id": 0,
 					"name": b_name,
-					"body": i % 4,
+					"body": i % GameConfig.CHASSIS.size(),
 					"paint": b_paint,
-					"wheel": i % 4,
-					"glove": i % 4,
-					"trail": i % 3,
+					"wheel": i % GameConfig.WHEELS.size(),
+					"glove": i % GameConfig.GLOVES.size(),
+					"trail": i % GameConfig.TRAILS.size(),
+					"celebration": i % GameConfig.CELEBRATIONS.size(),
 				})
 			_spawn_kart(i)
 
@@ -302,7 +304,7 @@ func _spawn_kart(roster_idx: int, forced_pos: Vector3 = Vector3.INF, forced_yaw:
 		else:
 			var b_name: String = roster_names[roster_idx]
 			var b_paint: int = roster_paints[roster_idx]
-			k.setup_kart(b_name, false, roster_idx, roster_idx % 4, b_paint, roster_idx % 4, roster_idx % 4, roster_idx % 3)
+			k.setup_kart(b_name, false, roster_idx, roster_idx % GameConfig.CHASSIS.size(), b_paint, roster_idx % GameConfig.WHEELS.size(), roster_idx % GameConfig.GLOVES.size(), roster_idx % GameConfig.TRAILS.size())
 
 	if is_local_kart:
 		player_kart = k
@@ -1444,9 +1446,11 @@ func _enter_victory_sequence(payload: Dictionary) -> void:
 	}
 
 	var w_kart := _find_kart_by_roster(winner_idx)
-	var w_profile: Dictionary = roster_profiles[winner_idx] if winner_idx >= 0 and winner_idx < roster_profiles.size() else {
-		"name": winner_name, "body": 1, "paint": 1, "wheel": 1, "glove": 0, "trail": 0
+	var w_profile: Dictionary = roster_profiles[winner_idx].duplicate() if winner_idx >= 0 and winner_idx < roster_profiles.size() else {
+		"name": winner_name, "body": 1, "paint": 1, "wheel": 1, "glove": 0, "trail": 0, "celebration": 0
 	}
+	if is_local_winner:
+		w_profile["celebration"] = GameConfig.celebration_index
 
 	hud.set_gameplay_visible(false, 0.35)
 	_victory_celebration.begin_celebration(arena, camera, w_kart, w_profile, summary, alive_karts, survival_ring_radius)

@@ -25,6 +25,7 @@ var state: int = State.INACTIVE
 var winner_kart: Kart3D = null
 var stage_pos := Vector3.ZERO
 var stage_yaw := 0.0
+var celebration_style := 0
 
 var _elapsed := 0.0
 var _idle_burst_timer := 0.0
@@ -35,6 +36,9 @@ var _spawned_replacement := false
 var _results_revealed := false
 
 var _did_intro_sfx := false
+var _did_fc1 := false
+var _did_bomb1 := false
+var _did_bomb2 := false
 var _did_hop_up := false
 var _did_hop_land := false
 var _did_punch1 := false
@@ -43,6 +47,8 @@ var _did_fw1 := false
 var _did_punch2 := false
 var _did_punch2_spark := false
 var _did_fw2 := false
+var _did_punch3 := false
+var _did_punch3_spark := false
 var _did_wheelie_rev := false
 var _did_wheelie_land := false
 var _did_flash1 := false
@@ -70,6 +76,7 @@ func begin_celebration(p_arena: Arena3D, p_gameplay_cam: Camera3D, p_winner_kart
 	_elapsed = 0.0
 	_idle_burst_timer = 0.0
 	_results_revealed = false
+	celebration_style = clampi(int(p_winner_profile.get("celebration", GameConfig.celebration_index if bool(p_summary.get("is_local_winner", false)) else 0)), 0, GameConfig.CELEBRATIONS.size() - 1)
 	_reset_milestones()
 
 	# Clear temporary match hazards & hide non-winning karts out of showcase range.
@@ -146,12 +153,20 @@ func skip_to_results() -> void:
 	_did_punch2 = true
 	_did_punch2_spark = true
 	_did_fw2 = true
+	_did_punch3 = true
+	_did_punch3_spark = true
 	_did_wheelie_rev = true
 	_did_wheelie_land = true
 	_did_flash1 = true
 	_did_flash2 = true
 	if is_instance_valid(winner_kart):
-		winner_kart.set_celebration_pose(0.0, 0.0, 0.0, 0.0, 0.0, 0.20, 0.0, 0.0, 0.28, 0.0, 0.32, 0.0, 0.0, 0.016)
+		var settle := evaluate_style_pose(celebration_style, 5.85, 0.016)
+		winner_kart.set_celebration_pose(
+			float(settle["body_y"]), float(settle["pitch"]), float(settle["roll"]),
+			float(settle["fl_lift"]), float(settle["fr_lift"]), float(settle["steer"]),
+			0.0, 0.0, float(settle["glove_pitch"]), float(settle["glove_yaw"]), float(settle["glove_ext"]),
+			0.0, 0.0, 0.016, float(settle["body_yaw"]), bool(settle["spin_gloves"]), float(settle["spin_scale"])
+		)
 	_reveal_results()
 
 
@@ -199,17 +214,7 @@ func _process(delta: float) -> void:
 		victory_camera.update_celebration(_elapsed, winner_kart.global_position, stage_yaw, state == State.VICTORY_IDLE or state == State.RESULTS, real_dt)
 
 
-func _step_choreography(dt: float) -> void:
-	if not is_instance_valid(winner_kart):
-		return
-	var pending_spark := false
-	var t := _elapsed
-
-	if t >= 0.05 and not _did_intro_sfx:
-		_did_intro_sfx = true
-		Sound3D.play_victory_fanfare(Sound3D.GAIN_PLAYER)
-		Sound3D.play_crowd_cheer(0.55)
-
+static func evaluate_style_pose(style: int, t: float, dt: float) -> Dictionary:
 	var body_y := 0.0
 	var pitch := 0.0
 	var roll := 0.0
@@ -223,157 +228,507 @@ func _step_choreography(dt: float) -> void:
 	var glove_ext := 0.0
 	var headlight := 0.0
 	var nitro := 0.0
+	var body_yaw := 0.0
+	var spin_gloves := false
+	var spin_scale := -1.0
 
-	if t < 0.50:
-		# 0.0 - 0.5s: Settle into spotlight
-		var s := clampf(t / 0.50, 0.0, 1.0)
-		glove_pitch = lerpf(0.0, 0.14, s)
-	elif t < 1.50:
-		# 0.5 - 1.5s: Front suspension compress -> bounce -> front wheels lift -> soft landing dust
-		if t < 0.72:
-			var f := sin(clampf((t - 0.50) / 0.22, 0.0, 1.0) * PI * 0.5)
-			body_y = -0.11 * f
-			pitch = -0.055 * f
-			fl_lift = 0.06 * f
-			fr_lift = 0.06 * f
-			glove_pitch = lerpf(0.14, 0.06, f)
-		elif t < 1.28:
-			if not _did_hop_up:
-				_did_hop_up = true
-				Sound3D.play_glove_extend(0.45)
-			var u := clampf((t - 0.72) / 0.56, 0.0, 1.0)
-			var arc := sin(u * PI)
-			body_y = arc * 0.94
-			pitch = 0.16 * arc
-			fl_lift = -0.10 * arc
-			fr_lift = -0.10 * arc
-			glove_pitch = 0.14 + 0.18 * arc
-			rear_spin = 6.0 * dt
-			front_spin = 6.0 * dt
-		else:
-			if not _did_hop_land:
-				_did_hop_land = true
-				Sound3D.play_car_land(Sound3D.GAIN_PLAYER)
+	match style:
+		1:
+			# Tornado Donut: full lock 720 deg burnout spin + blazing twin nitro + champ punch finisher
+			if t < 0.45:
+				var f := clampf(t / 0.45, 0.0, 1.0)
+				steer = 0.62 * f
+				roll = 0.08 * f
+				glove_pitch = 0.22 * f
+				nitro = 0.45 * f
+			elif t < 3.20:
+				var u := clampf((t - 0.45) / 2.75, 0.0, 1.0)
+				var s_u := u * u * (3.0 - 2.0 * u)
+				body_yaw = s_u * TAU * 2.0
+				steer = 0.64
+				roll = 0.11 * sin(minf(1.0, u * 4.0) * PI * 0.5)
+				pitch = -0.05
+				rear_spin = 32.0 * dt
+				front_spin = 16.0 * dt
+				glove_pitch = 0.38
+				glove_ext = 0.45
+				nitro = 1.0
+			elif t < 4.65:
+				var u := clampf((t - 3.20) / 1.45, 0.0, 1.0)
+				var p := sin(clampf((t - 3.35) / 0.75, 0.0, 1.0) * PI) if t >= 3.35 and t <= 4.10 else 0.0
+				steer = lerpf(0.64, 0.20, u)
+				glove_pitch = 0.44
+				glove_ext = p * 4.5
+				pitch = -0.07 * p
+				nitro = 0.35 * (1.0 - u)
+			elif t < 6.00:
+				steer = 0.20
+				glove_pitch = 0.30
+				glove_ext = 0.30
+				body_y = sin((t - 4.65) * 3.0) * 0.015
+				if (t >= 4.78 and t <= 4.98) or (t >= 5.18 and t <= 5.38):
+					headlight = 5.4
+			else:
+				var idle_t := t - 6.00
+				steer = 0.22 + sin(idle_t * 1.4) * 0.10
+				body_y = sin(idle_t * 2.8) * 0.025
+				body_yaw = sin(idle_t * 1.2) * 0.08
+				glove_pitch = 0.28 + sin(idle_t * 2.2) * 0.06
+				glove_ext = 0.25 + maxf(0.0, sin(idle_t * 1.6)) * 0.28
+				rear_spin = 4.0 * dt
+				front_spin = 2.0 * dt
+				if fmod(idle_t, 4.2) < 0.16:
+					headlight = 4.2
+		2:
+			# Rocket Stunt: squat -> sky-high 360 deg aerial stunt flip -> hard slam -> punch salute
+			if t < 0.75:
+				var f := sin(clampf(t / 0.75, 0.0, 1.0) * PI * 0.5)
+				body_y = -0.18 * f
+				pitch = -0.08 * f
+				fl_lift = 0.09 * f
+				fr_lift = 0.09 * f
+				headlight = 4.2 * f
+				nitro = 0.55 * f
+			elif t < 2.65:
+				var u := clampf((t - 0.75) / 1.90, 0.0, 1.0)
+				var arc := sin(u * PI)
+				body_y = arc * 3.10
+				body_yaw = u * TAU
+				pitch = sin(u * TAU) * 0.36 + 0.18 * arc
+				roll = sin(u * PI) * 0.14
+				fl_lift = -0.12 * arc
+				fr_lift = -0.12 * arc
+				rear_spin = 18.0 * dt
+				front_spin = 14.0 * dt
+				glove_pitch = 0.42 * arc
+				glove_ext = 1.2 * arc
+				nitro = 1.0
+			elif t < 3.35:
+				var u := clampf((t - 2.65) / 0.70, 0.0, 1.0)
+				var dip := sin(minf(1.0, u * 1.5) * PI)
+				body_y = -0.16 * dip
+				pitch = -0.07 * dip
+				fl_lift = 0.08 * dip
+				fr_lift = 0.08 * dip
+				glove_pitch = 0.25
+			elif t < 4.75:
+				var u := clampf((t - 3.35) / 0.90, 0.0, 1.0)
+				var p := sin(u * PI) if t < 4.25 else 0.0
+				glove_pitch = lerpf(0.28, 0.56, p)
+				glove_ext = p * 4.8
+				pitch = -0.07 * p
+				steer = 0.20 * clampf((t - 4.20) / 0.55, 0.0, 1.0)
+			elif t < 6.00:
+				steer = 0.20
+				glove_pitch = 0.28
+				glove_ext = 0.30
+				if (t >= 4.90 and t <= 5.10) or (t >= 5.30 and t <= 5.50):
+					headlight = 5.4
+			else:
+				var idle_t := t - 6.00
+				steer = 0.20 + sin(idle_t * 1.1) * 0.06
+				body_y = absf(sin(idle_t * 2.1)) * 0.16
+				glove_pitch = 0.28 + sin(idle_t * 2.2) * 0.06
+				glove_ext = 0.28 + maxf(0.0, sin(idle_t * 1.8)) * 0.34
+				if fmod(idle_t, 4.2) < 0.16:
+					headlight = 4.2
+		3:
+			# 360° Barrage: activates ALL 4 gloves + floor ring + turret spin triple barrage + wheelie
+			spin_gloves = true
+			spin_scale = 1.55
+			if t < 0.55:
+				var f := clampf(t / 0.55, 0.0, 1.0)
+				body_y = -0.08 * sin(f * PI)
+				glove_pitch = 0.18 * f
+				glove_ext = 0.45 * f
+			elif t < 3.80:
+				var u := clampf((t - 0.55) / 3.25, 0.0, 1.0)
+				body_yaw = sin(u * PI) * 1.35 + u * TAU
+				var wave := fmod(t - 0.55, 1.08) / 1.08
+				var p := sin(clampf(wave / 0.72, 0.0, 1.0) * PI)
+				glove_pitch = 0.24 + 0.18 * p
+				glove_ext = p * 4.1
+				pitch = -0.045 * p
+				rear_spin = 10.0 * dt
+				front_spin = 10.0 * dt
+			elif t < 5.05:
+				var u := clampf((t - 3.80) / 1.25, 0.0, 1.0)
+				var w_curve := sin(u * PI)
+				var w_ang := 0.24 * pow(maxf(0.0, w_curve), 0.75)
+				pitch = w_ang
+				body_y = 1.45 * sin(w_ang)
+				fl_lift = -0.07 * w_curve
+				fr_lift = -0.07 * w_curve
+				rear_spin = 18.0 * dt
+				glove_pitch = 0.42
+				glove_ext = 0.55 + 0.35 * w_curve
+				nitro = 0.85
+			elif t < 6.00:
+				steer = 0.18
+				glove_pitch = 0.28
+				glove_ext = 0.35
+				if (t >= 5.15 and t <= 5.35) or (t >= 5.52 and t <= 5.72):
+					headlight = 5.4
+			else:
+				var idle_t := t - 6.00
+				steer = 0.18
+				body_y = sin(idle_t * 2.6) * 0.025
+				body_yaw = sin(idle_t * 0.9) * 0.16
+				glove_pitch = 0.26 + sin(idle_t * 2.4) * 0.05
+				glove_ext = 0.30 + maxf(0.0, sin(idle_t * 2.0)) * 0.45
+				if fmod(idle_t, 4.2) < 0.16:
+					headlight = 4.2
+		4:
+			# Nitro Inferno: fierce drift fishtails + roaring nitro overdrive + power uppercut wheelie
+			if t < 0.48:
+				var f := clampf(t / 0.48, 0.0, 1.0)
+				headlight = 3.5 * f
+				nitro = 0.5 * f
+				glove_pitch = 0.14 * f
+			elif t < 3.25:
+				var u := clampf((t - 0.48) / 2.77, 0.0, 1.0)
+				var s_env := sin(u * PI)
+				body_yaw = sin(u * PI * 3.0) * 0.68 * s_env
+				roll = -sin(u * PI * 3.0) * 0.14 * s_env
+				steer = cos(u * PI * 3.0) * 0.52 * s_env
+				rear_spin = 28.0 * dt
+				front_spin = 20.0 * dt
+				glove_pitch = 0.30
+				glove_ext = 0.35
+				nitro = 1.0
+				headlight = 2.6
+			elif t < 4.70:
+				var u := clampf((t - 3.25) / 1.45, 0.0, 1.0)
+				var w_curve := sin(u * PI)
+				var w_ang := 0.29 * pow(maxf(0.0, w_curve), 0.72)
+				pitch = w_ang
+				body_y = 1.54 * sin(w_ang)
+				fl_lift = -0.09 * w_curve
+				fr_lift = -0.09 * w_curve
+				rear_spin = 24.0 * dt
+				glove_pitch = lerpf(0.32, 0.54, w_curve)
+				glove_ext = w_curve * 4.9
+				nitro = 1.0
+			elif t < 6.00:
+				steer = 0.20
+				glove_pitch = 0.28
+				glove_ext = 0.32
+				nitro = 0.25
+				if (t >= 4.82 and t <= 5.02) or (t >= 5.22 and t <= 5.42):
+					headlight = 5.4
+			else:
+				var idle_t := t - 6.00
+				steer = 0.20 + sin(idle_t * 1.3) * 0.07
+				body_y = sin(idle_t * 2.8) * 0.025
+				glove_pitch = 0.26 + sin(idle_t * 2.2) * 0.06
+				glove_ext = 0.28 + maxf(0.0, sin(idle_t * 1.7)) * 0.32
+				nitro = 0.30
+				if fmod(idle_t, 4.2) < 0.16:
+					headlight = 4.2
+		_:
+			# 0: Victory Punch (signature hop, twin uppercuts, celebratory wheelie)
+			if t < 0.50:
+				var s := clampf(t / 0.50, 0.0, 1.0)
+				glove_pitch = lerpf(0.0, 0.14, s)
+			elif t < 1.50:
+				if t < 0.72:
+					var f := sin(clampf((t - 0.50) / 0.22, 0.0, 1.0) * PI * 0.5)
+					body_y = -0.11 * f
+					pitch = -0.055 * f
+					fl_lift = 0.06 * f
+					fr_lift = 0.06 * f
+					glove_pitch = lerpf(0.14, 0.06, f)
+				elif t < 1.28:
+					var u := clampf((t - 0.72) / 0.56, 0.0, 1.0)
+					var arc := sin(u * PI)
+					body_y = arc * 0.94
+					pitch = 0.16 * arc
+					fl_lift = -0.10 * arc
+					fr_lift = -0.10 * arc
+					glove_pitch = 0.14 + 0.18 * arc
+					rear_spin = 6.0 * dt
+					front_spin = 6.0 * dt
+				else:
+					var u := clampf((t - 1.28) / 0.22, 0.0, 1.0)
+					var dip := sin(u * PI)
+					body_y = -0.10 * dip
+					pitch = -0.045 * dip
+					fl_lift = 0.06 * dip
+					fr_lift = 0.06 * dip
+					glove_pitch = lerpf(0.14, 0.44, u)
+			elif t < 3.00:
+				if t < 2.24:
+					var u := clampf((t - 1.56) / 0.64, 0.0, 1.0)
+					var p := sin(u * PI)
+					glove_pitch = lerpf(0.42, 0.52, p)
+					glove_yaw = -0.14 * p
+					glove_ext = p * 4.3
+					pitch = -0.065 * p
+					roll = 0.04 * p
+					body_y = -0.04 * p
+				else:
+					var u := clampf((t - 2.26) / 0.68, 0.0, 1.0)
+					var p := sin(u * PI)
+					glove_pitch = lerpf(0.42, 0.58, p)
+					glove_yaw = 0.16 * p
+					glove_ext = p * 4.9
+					pitch = -0.08 * p
+					roll = -0.045 * p
+					body_y = -0.05 * p
+			elif t < 4.50:
+				if t < 4.08:
+					var u := clampf((t - 3.00) / 1.08, 0.0, 1.0)
+					var w_curve := sin(u * PI)
+					var w_ang := 0.27 * pow(maxf(0.0, w_curve), 0.72)
+					pitch = w_ang
+					body_y = 1.52 * sin(w_ang)
+					fl_lift = -0.08 * w_curve
+					fr_lift = -0.08 * w_curve
+					rear_spin = 20.0 * dt
+					glove_pitch = 0.34 + 0.12 * w_curve
+					glove_ext = 0.30 * w_curve
+					nitro = 0.95
+				else:
+					var u := clampf((t - 4.08) / 0.42, 0.0, 1.0)
+					var dip := sin(u * PI)
+					body_y = -0.09 * dip
+					pitch = -0.04 * dip
+					fl_lift = 0.06 * dip
+					fr_lift = 0.06 * dip
+					glove_pitch = lerpf(0.34, 0.28, u)
+					glove_ext = 0.25
+					steer = lerpf(0.0, 0.20, u)
+			elif t < 6.00:
+				var f := clampf((t - 4.50) / 0.50, 0.0, 1.0)
+				steer = 0.20
+				glove_pitch = lerpf(0.28, 0.26, f)
+				glove_ext = 0.30
+				body_y = sin((t - 4.50) * 3.0) * 0.015
+				if (t >= 4.66 and t <= 4.86) or (t >= 5.08 and t <= 5.28):
+					headlight = 5.4
+			else:
+				var idle_t := t - 6.00
+				steer = 0.20 + sin(idle_t * 1.1) * 0.06
+				body_y = sin(idle_t * 2.8) * 0.025
+				pitch = sin(idle_t * 2.8 - 0.5) * 0.014
+				glove_pitch = 0.26 + sin(idle_t * 2.2) * 0.06
+				glove_ext = 0.28 + maxf(0.0, sin(idle_t * 1.6)) * 0.32
+				rear_spin = 1.4 * dt
+				front_spin = 1.4 * dt
+				if fmod(idle_t, 4.2) < 0.16:
+					headlight = 4.2
+
+	return {
+		"body_y": body_y, "pitch": pitch, "roll": roll,
+		"fl_lift": fl_lift, "fr_lift": fr_lift, "steer": steer,
+		"rear_spin": rear_spin, "front_spin": front_spin,
+		"glove_pitch": glove_pitch, "glove_yaw": glove_yaw, "glove_ext": glove_ext,
+		"headlight": headlight, "nitro": nitro,
+		"body_yaw": body_yaw, "spin_gloves": spin_gloves, "spin_scale": spin_scale,
+	}
+
+
+func _step_choreography(dt: float) -> void:
+	if not is_instance_valid(winner_kart):
+		return
+	var pending_spark := false
+	var t := _elapsed
+
+	if t >= 0.05 and not _did_intro_sfx:
+		_did_intro_sfx = true
+		Sound3D.play_victory_fanfare(Sound3D.GAIN_PLAYER)
+		Sound3D.play_crowd_cheer(0.55)
+	if t >= 0.42 and not _did_fc1:
+		_did_fc1 = true
+		victory_effects.trigger_firecrackers(0.70)
+	if t >= 1.55 and not _did_bomb1:
+		_did_bomb1 = true
+		victory_effects.trigger_celebration_bomb(-1.0)
+	if t >= 2.75 and not _did_bomb2:
+		_did_bomb2 = true
+		victory_effects.trigger_firecrackers(0.60)
+		victory_effects.trigger_celebration_bomb(1.0)
+
+	var pose := evaluate_style_pose(celebration_style, t, dt)
+
+	match celebration_style:
+		1:
+			# Tornado Donut SFX & VFX milestones
+			if t >= 0.45 and not _did_wheelie_rev:
+				_did_wheelie_rev = true
+				Sound3D.play_engine_rev(Sound3D.GAIN_PLAYER)
 				victory_effects.trigger_landing_dust(winner_kart.global_position)
-			var u := clampf((t - 1.28) / 0.22, 0.0, 1.0)
-			var dip := sin(u * PI)
-			body_y = -0.10 * dip
-			pitch = -0.045 * dip
-			fl_lift = 0.06 * dip
-			fr_lift = 0.06 * dip
-			glove_pitch = lerpf(0.14, 0.44, u)
-	elif t < 3.00:
-		# 1.5 - 3.0s: Boxing glove raises and throws TWO celebratory uppercuts with golden sparks
-		if t < 2.24:
-			if not _did_punch1 and t >= 1.55:
+			if t >= 1.45 and not _did_fw1:
+				_did_fw1 = true
+				victory_effects.trigger_fireworks()
+				victory_effects.trigger_landing_dust(winner_kart.global_position)
+			if t >= 2.55 and not _did_fw2:
+				_did_fw2 = true
+				victory_effects.trigger_fireworks()
+			if t >= 3.35 and not _did_punch1:
 				_did_punch1 = true
 				Sound3D.play_glove_extend(Sound3D.GAIN_PLAYER)
 				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
-			if not _did_fw1 and t >= 1.66:
-				_did_fw1 = true
-				victory_effects.trigger_fireworks()
-			var u := clampf((t - 1.56) / 0.64, 0.0, 1.0)
-			var p := sin(u * PI)
-			glove_pitch = lerpf(0.42, 0.52, p)
-			glove_yaw = -0.14 * p
-			glove_ext = p * 4.3
-			pitch = -0.065 * p
-			roll = 0.04 * p
-			body_y = -0.04 * p
-			if u >= 0.45 and not _did_punch1_spark:
+			if t >= 3.72 and not _did_punch1_spark:
 				_did_punch1_spark = true
 				pending_spark = true
-		else:
-			if not _did_punch2 and t >= 2.26:
-				_did_punch2 = true
-				Sound3D.play_glove_extend(Sound3D.GAIN_PLAYER)
-				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
-			if not _did_fw2 and t >= 2.45:
+			if t >= 4.78 and not _did_flash1:
+				_did_flash1 = true
+				Sound3D.play_pickup(0.35)
+			if t >= 5.18 and not _did_flash2:
+				_did_flash2 = true
+				Sound3D.play_pickup(0.35)
+		2:
+			# Rocket Stunt SFX & VFX milestones
+			if t >= 0.75 and not _did_hop_up:
+				_did_hop_up = true
+				Sound3D.play_engine_rev(Sound3D.GAIN_PLAYER)
+				Sound3D.play_glove_extend(0.60)
+			if t >= 1.35 and not _did_fw1:
+				_did_fw1 = true
+				victory_effects.trigger_fireworks()
+			if t >= 2.15 and not _did_fw2:
 				_did_fw2 = true
 				victory_effects.trigger_fireworks()
-			var u := clampf((t - 2.26) / 0.68, 0.0, 1.0)
-			var p := sin(u * PI)
-			glove_pitch = lerpf(0.42, 0.58, p)
-			glove_yaw = 0.16 * p
-			glove_ext = p * 4.9
-			pitch = -0.08 * p
-			roll = -0.045 * p
-			body_y = -0.05 * p
-			if u >= 0.45 and not _did_punch2_spark:
+			if t >= 2.65 and not _did_hop_land:
+				_did_hop_land = true
+				Sound3D.play_car_land(Sound3D.GAIN_PLAYER)
+				victory_effects.trigger_landing_dust(winner_kart.global_position)
+			if t >= 3.38 and not _did_punch1:
+				_did_punch1 = true
+				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
+			if t >= 3.80 and not _did_punch1_spark:
+				_did_punch1_spark = true
+				pending_spark = true
+			if t >= 4.90 and not _did_flash1:
+				_did_flash1 = true
+				Sound3D.play_pickup(0.35)
+			if t >= 5.30 and not _did_flash2:
+				_did_flash2 = true
+				Sound3D.play_pickup(0.35)
+		3:
+			# 360° Barrage SFX & VFX milestones
+			if t >= 0.55 and not _did_punch1:
+				_did_punch1 = true
+				Sound3D.play_glove_extend(Sound3D.GAIN_PLAYER)
+				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
+			if t >= 0.94 and not _did_punch1_spark:
+				_did_punch1_spark = true
+				pending_spark = true
+				victory_effects.trigger_fireworks()
+			if t >= 1.63 and not _did_punch2:
+				_did_punch2 = true
+				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
+			if t >= 2.02 and not _did_punch2_spark:
 				_did_punch2_spark = true
 				pending_spark = true
-	elif t < 4.50:
-		# 3.0 - 4.5s: Controlled celebratory wheelie, spinning rear wheels, equipped nitro burst, realistic landing
-		if t < 4.08:
-			if not _did_wheelie_rev:
+				victory_effects.trigger_fireworks()
+			if t >= 2.71 and not _did_punch3:
+				_did_punch3 = true
+				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
+			if t >= 3.10 and not _did_punch3_spark:
+				_did_punch3_spark = true
+				pending_spark = true
+			if t >= 3.80 and not _did_wheelie_rev:
 				_did_wheelie_rev = true
 				Sound3D.play_engine_rev(Sound3D.GAIN_PLAYER)
-			var u := clampf((t - 3.00) / 1.08, 0.0, 1.0)
-			var w_curve := sin(u * PI)
-			var w_ang := 0.27 * pow(maxf(0.0, w_curve), 0.72)
-			pitch = w_ang
-			# Pivot cleanly around rear axle (+1.52 Z) so rear tires stay grounded while front wheels lift.
-			body_y = 1.52 * sin(w_ang)
-			fl_lift = -0.08 * w_curve
-			fr_lift = -0.08 * w_curve
-			rear_spin = 20.0 * dt
-			glove_pitch = 0.34 + 0.12 * w_curve
-			glove_ext = 0.30 * w_curve
-			nitro = 0.95
-		else:
-			if not _did_wheelie_land:
+			if t >= 5.15 and not _did_flash1:
+				_did_flash1 = true
+				Sound3D.play_pickup(0.35)
+			if t >= 5.52 and not _did_flash2:
+				_did_flash2 = true
+				Sound3D.play_pickup(0.35)
+		4:
+			# Nitro Inferno SFX & VFX milestones
+			if t >= 0.48 and not _did_wheelie_rev:
+				_did_wheelie_rev = true
+				Sound3D.play_engine_rev(Sound3D.GAIN_PLAYER)
+				victory_effects.trigger_landing_dust(winner_kart.global_position)
+			if t >= 1.50 and not _did_fw1:
+				_did_fw1 = true
+				victory_effects.trigger_fireworks()
+			if t >= 2.45 and not _did_fw2:
+				_did_fw2 = true
+				victory_effects.trigger_fireworks()
+			if t >= 3.25 and not _did_punch1:
+				_did_punch1 = true
+				Sound3D.play_glove_extend(Sound3D.GAIN_PLAYER)
+				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
+			if t >= 3.95 and not _did_punch1_spark:
+				_did_punch1_spark = true
+				pending_spark = true
+			if t >= 4.70 and not _did_wheelie_land:
 				_did_wheelie_land = true
 				Sound3D.play_car_land(Sound3D.GAIN_PLAYER)
 				victory_effects.trigger_landing_dust(winner_kart.global_position)
-			var u := clampf((t - 4.08) / 0.42, 0.0, 1.0)
-			var dip := sin(u * PI)
-			body_y = -0.09 * dip
-			pitch = -0.04 * dip
-			fl_lift = 0.06 * dip
-			fr_lift = 0.06 * dip
-			glove_pitch = lerpf(0.34, 0.28, u)
-			glove_ext = 0.25
-			steer = lerpf(0.0, 0.20, u)
-	elif t < 6.00:
-		# 4.5 - 6.0s: Settles into heroic front 3/4 pose + double headlight flash
-		var f := clampf((t - 4.50) / 0.50, 0.0, 1.0)
-		steer = 0.20
-		glove_pitch = lerpf(0.28, 0.26, f)
-		glove_ext = 0.30
-		body_y = sin((t - 4.50) * 3.0) * 0.015
-		if (t >= 4.66 and t <= 4.86) or (t >= 5.08 and t <= 5.28):
-			headlight = 5.4
-			if t < 4.95 and not _did_flash1:
+			if t >= 4.82 and not _did_flash1:
 				_did_flash1 = true
 				Sound3D.play_pickup(0.35)
-			elif t >= 5.08 and not _did_flash2:
+			if t >= 5.22 and not _did_flash2:
 				_did_flash2 = true
 				Sound3D.play_pickup(0.35)
-	else:
-		# 6.0s+: Subtle looping victory idle
-		var idle_t := t - 6.00
-		steer = 0.20 + sin(idle_t * 1.1) * 0.06
-		body_y = sin(idle_t * 2.8) * 0.025
-		pitch = sin(idle_t * 2.8 - 0.5) * 0.014
-		glove_pitch = 0.26 + sin(idle_t * 2.2) * 0.06
-		glove_ext = 0.28 + maxf(0.0, sin(idle_t * 1.6)) * 0.32
-		rear_spin = 1.4 * dt
-		front_spin = 1.4 * dt
-		if fmod(idle_t, 4.2) < 0.16:
-			headlight = 4.2
+		_:
+			# 0: Victory Punch
+			if t >= 0.72 and not _did_hop_up:
+				_did_hop_up = true
+				Sound3D.play_glove_extend(0.45)
+			if t >= 1.28 and not _did_hop_land:
+				_did_hop_land = true
+				Sound3D.play_car_land(Sound3D.GAIN_PLAYER)
+				victory_effects.trigger_landing_dust(winner_kart.global_position)
+			if t >= 1.55 and not _did_punch1:
+				_did_punch1 = true
+				Sound3D.play_glove_extend(Sound3D.GAIN_PLAYER)
+				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
+			if t >= 1.66 and not _did_fw1:
+				_did_fw1 = true
+				victory_effects.trigger_fireworks()
+			if t >= 1.85 and not _did_punch1_spark:
+				_did_punch1_spark = true
+				pending_spark = true
+			if t >= 2.26 and not _did_punch2:
+				_did_punch2 = true
+				Sound3D.play_glove_extend(Sound3D.GAIN_PLAYER)
+				Sound3D.play_punch_whoosh(true, Sound3D.GAIN_PLAYER)
+			if t >= 2.45 and not _did_fw2:
+				_did_fw2 = true
+				victory_effects.trigger_fireworks()
+			if t >= 2.57 and not _did_punch2_spark:
+				_did_punch2_spark = true
+				pending_spark = true
+			if t >= 3.00 and not _did_wheelie_rev:
+				_did_wheelie_rev = true
+				Sound3D.play_engine_rev(Sound3D.GAIN_PLAYER)
+			if t >= 4.08 and not _did_wheelie_land:
+				_did_wheelie_land = true
+				Sound3D.play_car_land(Sound3D.GAIN_PLAYER)
+				victory_effects.trigger_landing_dust(winner_kart.global_position)
+			if t >= 4.66 and not _did_flash1:
+				_did_flash1 = true
+				Sound3D.play_pickup(0.35)
+			if t >= 5.08 and not _did_flash2:
+				_did_flash2 = true
+				Sound3D.play_pickup(0.35)
+
+	if t >= 6.00:
 		_idle_burst_timer += dt
 		if _idle_burst_timer >= 3.4:
 			_idle_burst_timer = 0.0
 			victory_effects.trigger_fireworks()
+			victory_effects.trigger_firecrackers(0.50)
+			victory_effects.trigger_celebration_bomb(-1.0 if int(t) % 2 == 0 else 1.0)
 
 	winner_kart.set_celebration_pose(
-		body_y, pitch, roll, fl_lift, fr_lift, steer,
-		rear_spin, front_spin, glove_pitch, glove_yaw, glove_ext,
-		headlight, nitro, dt
+		float(pose["body_y"]), float(pose["pitch"]), float(pose["roll"]),
+		float(pose["fl_lift"]), float(pose["fr_lift"]), float(pose["steer"]),
+		float(pose["rear_spin"]), float(pose["front_spin"]),
+		float(pose["glove_pitch"]), float(pose["glove_yaw"]), float(pose["glove_ext"]),
+		float(pose["headlight"]), float(pose["nitro"]), dt,
+		float(pose["body_yaw"]), bool(pose["spin_gloves"]), float(pose["spin_scale"])
 	)
 	if pending_spark:
 		victory_effects.trigger_punch_sparks(winner_kart.get_celebration_glove_tip_world())
-	_prev_headlight = headlight
+	_prev_headlight = float(pose["headlight"])
 
 
 func _reveal_results() -> void:
@@ -392,6 +747,9 @@ func _on_ui_skip() -> void:
 
 func _reset_milestones() -> void:
 	_did_intro_sfx = false
+	_did_fc1 = false
+	_did_bomb1 = false
+	_did_bomb2 = false
 	_did_hop_up = false
 	_did_hop_land = false
 	_did_punch1 = false
@@ -400,6 +758,8 @@ func _reset_milestones() -> void:
 	_did_punch2 = false
 	_did_punch2_spark = false
 	_did_fw2 = false
+	_did_punch3 = false
+	_did_punch3_spark = false
 	_did_wheelie_rev = false
 	_did_wheelie_land = false
 	_did_flash1 = false

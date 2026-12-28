@@ -132,6 +132,46 @@ func _ready() -> void:
 
 	ai_celeb.cleanup()
 	check(is_equal_approx(Engine.time_scale, 1.0) and ai_celeb.state == VictoryCelebration.State.INACTIVE, "cleanup leaves clean state & normal time_scale")
+
+	# Verify 2-color disco sunshine beams, firecrackers, and celebration bombs
+	var vfx: VictoryEffects = ai_celeb.victory_effects
+	var disco_cols := {}
+	for bmat in vfx._disco_beam_mats:
+		disco_cols[Color(bmat.albedo_color.r, bmat.albedo_color.g, bmat.albedo_color.b, 1.0)] = true
+	check(disco_cols.size() == 2 and vfx._disco_beams.size() >= 6, "sunbeam disco lighting uses strictly 2 colors")
+	check(vfx._fc_pods.size() == 4 and vfx._fc_emitters.size() == 4, "4 stage firecracker racks built")
+	vfx.setup_for_stage(Vector3.ZERO, 0.0, 0, 3.0)
+	vfx.trigger_firecrackers()
+	vfx.trigger_celebration_bomb(1.0)
+	check(vfx._fc_emitters[0].emitting and vfx._bombs.size() == 1, "firecrackers & celebration bomb launch active")
+	for step_i in 10:
+		vfx.step_effects(0.08, false)
+	check(vfx._bombs.is_empty() and vfx._bomb_burst_gpu.emitting, "celebration bomb detonates cleanly after ascent")
+	vfx.cleanup_effects()
+	check(vfx._fc_pops.is_empty() and vfx._bombs.is_empty(), "celebration bombs & firecracker flashes clean up completely")
+
+	# 3. Verify all 5 user-selectable celebrations play when user wins & match GameConfig.celebration_index
+	for cel_i in GameConfig.CELEBRATIONS.size():
+		GameConfig.celebration_index = cel_i
+		GameConfig.select_fleet((6 + cel_i) % GameConfig.FLEET.size())
+		ai_match.start_match()
+		await get_tree().process_frame
+		ai_match.roster_kills[0] = 9
+		ai_match.roster_kills[1] = 2
+		ai_match._finish_match()
+		await get_tree().process_frame
+		check(ai_celeb.celebration_style == cel_i, "winner uses chosen celebration style %d (%s)" % [cel_i, GameConfig.get_celebration_name(cel_i)])
+		var max_spin_yaw := 0.0
+		for step_dt in [0.60, 0.90, 1.00, 1.30, 1.40]:
+			ai_celeb._elapsed += step_dt
+			ai_celeb._step_choreography(step_dt)
+			max_spin_yaw = maxf(max_spin_yaw, absf(ai_celeb.winner_kart._body_root.rotation.y))
+		if cel_i == 1:
+			check(max_spin_yaw > 1.5, "Tornado Donut rotates winner kart during spin (max_yaw=%.2f)" % max_spin_yaw)
+		elif cel_i == 3:
+			check(ai_celeb.winner_kart._spin_gloves[0]["pivot"].visible, "360 Barrage displays all 4 boxing gloves")
+		ai_celeb.cleanup()
+
 	ai_match.queue_free()
 	await get_tree().process_frame
 

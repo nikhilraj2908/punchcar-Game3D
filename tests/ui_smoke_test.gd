@@ -11,7 +11,7 @@ func check(condition: bool, msg: String) -> void:
 		push_error("FAIL: " + msg)
 
 func press(lobby: Control, action: String) -> bool:
-	var b := lobby._ui_root.get_node_or_null(NodePath(action)) as Button
+	var b := lobby._ui_root.find_child(action, true, false) as Button
 	if b == null or b.disabled:
 		check(false, "missing/disabled button: " + action)
 		return false
@@ -53,17 +53,42 @@ func _ready() -> void:
 	check(GameConfig.coins == start_coins + 100 and GameConfig.daily_claimed, "daily coin reward claimed")
 	await press(lobby, "CustomizeButton")
 	check(lobby._page == 1 and lobby._garage_svc.visible and lobby._ui_root.get_node_or_null("BackToLobbyButton") != null, "customize redirects from home")
+	var f_sc := lobby._ui_root.find_child("FleetScroll", true, false) as ScrollContainer
+	var w_sc := lobby._ui_root.find_child("WheelScroll", true, false) as ScrollContainer
+	check(f_sc != null and w_sc != null, "horizontal car & wheel scroll carousels built")
+	await press(lobby, "FleetRight")
+	await get_tree().create_timer(0.25).timeout
+	check(lobby._fleet_scroll_x > 0.0, "fleet carousel scrolls left-to-right")
+	await press(lobby, "WheelRight")
+	await get_tree().create_timer(0.25).timeout
+	check(lobby._wheel_scroll_x > 0.0, "wheel carousel scrolls left-to-right")
 	for i in GameConfig.FLEET.size():
 		await press(lobby, "Fleet%d" % i)
 		check(GameConfig.fleet_index == i and lobby._preview_kart.body_idx == GameConfig.body_index, "fleet selection %d" % i)
 	await press(lobby, "Paint4")
 	check(GameConfig.paint_index == 4 and lobby._preview_kart.paint_idx == 4, "live paint")
+	for wi in GameConfig.WHEELS.size():
+		await press(lobby, "Wheel%d" % wi)
+		check(GameConfig.wheel_index == wi and lobby._preview_kart.wheel_idx == wi, "live wheel %d" % wi)
 	await press(lobby, "Wheel2")
-	check(GameConfig.wheel_index == 2 and lobby._preview_kart.wheel_idx == 2, "live wheels")
 	await press(lobby, "Glove3")
 	check(GameConfig.glove_index == 3 and lobby._preview_kart.glove_idx == 3, "live glove")
 	await press(lobby, "Trail2")
 	check(GameConfig.trail_index == 2 and lobby._preview_kart.trail_idx == 2, "live trail")
+	await press(lobby, "CelebrationButton")
+	var all_celebs := true
+	for ci in GameConfig.CELEBRATIONS.size():
+		if lobby._ui_root.get_node_or_null("Celebrate%d" % ci) == null:
+			all_celebs = false
+	check(lobby._celebrate and all_celebs, "celebration button opens all 5 celebrations")
+	await press(lobby, "Celebrate3")
+	await get_tree().process_frame
+	check(GameConfig.celebration_index == 3 and lobby._preview_kart._spin_gloves[0]["pivot"].visible, "360 barrage celebration equips & previews live")
+	await press(lobby, "Celebrate1")
+	check(GameConfig.celebration_index == 1, "tornado donut celebration equipped")
+	await press(lobby, "CelebrationButton")
+	check(not lobby._celebrate, "celebration parts button restores parts view")
+	await press(lobby, "TuningButton")
 	var old_speed := GameConfig.upg_speed
 	await press(lobby, "Minusspeed")
 	check(GameConfig.upg_speed == old_speed - 1 and GameConfig.get_remaining_upgrade_points() == 1, "tuning refunds point")
@@ -162,9 +187,13 @@ func _ready() -> void:
 	check(lobby._page == 0, "back to lobby returns home")
 	await press(lobby, "ProfileButton")
 	check(lobby._page == 3 and lobby._ui_root.name == "ProfilePage" and not lobby._garage_svc.visible, "profile button opens profile page")
-	check(lobby._ui_root.get_node_or_null("ProfFleet0") != null and lobby._ui_root.get_node_or_null("ProfWheel0") != null and lobby._ui_root.get_node_or_null("ProfGlove0") != null and lobby._ui_root.get_node_or_null("ProfTrail0") != null, "profile collection item cards built")
+	check(lobby._ui_root.find_child("ProfFleet8", true, false) != null and lobby._ui_root.find_child("ProfWheel7", true, false) != null and lobby._ui_root.get_node_or_null("ProfGlove0") != null and lobby._ui_root.get_node_or_null("ProfTrail0") != null, "profile collection item cards built (9 cars, 8 wheels)")
+	await press(lobby, "ProfFleet8")
+	check(GameConfig.fleet_index == 8, "profile equips new Apex Horizon fleet")
 	await press(lobby, "ProfFleet2")
 	check(GameConfig.fleet_index == 2, "profile equips kart chassis")
+	await press(lobby, "ProfWheel7")
+	check(GameConfig.wheel_index == 7, "profile equips Titanium Spike wheels")
 	await press(lobby, "ProfWheel2")
 	check(GameConfig.wheel_index == 2, "profile equips wheels")
 	await press(lobby, "ProfTrail2")
@@ -191,6 +220,11 @@ func _ready() -> void:
 	await press(lobby, "ProfileTopButton")
 	check(lobby._page == 3, "top-left badge opens profile page")
 	await press(lobby, "BackToLobbyButton")
+	await press(lobby, "HomeCelebrationButton")
+	check(lobby._page == 1 and lobby._celebrate, "home celebration shortcut opens celebration selector")
+	await press(lobby, "Celebrate2")
+	check(GameConfig.celebration_index == 2, "rocket stunt celebration selected from shortcut")
+	await press(lobby, "NextButton")
 	await press(lobby, "PlayButton")
 	check(lobby._page == 2 and GameConfig.arena_index == GameConfig.ARENAS.size() - 1 and GameConfig.mode_index == 1 and GameConfig.camera_style == 2, "match preferences retained")
 	await press(lobby, "BotsDropdown")

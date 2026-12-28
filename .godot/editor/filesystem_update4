@@ -10,3 +10,8 @@ res://tests/gameplay_visual_test.gd
 res://scripts/arena_visuals.gd
 res://scripts/match_dropdown_skin.gd
 res://scripts/victory_ui.gd
+res://scripts/lan_manager.gd
+res://scripts/victory_celebration.gd
+res://tests/render_thumbs.gd
+res://scripts/profile_skin.gd
+res://scripts/victory_effects.gd
