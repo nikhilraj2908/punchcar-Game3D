@@ -50,6 +50,7 @@ var _survival_ring: MeshInstance3D
 
 var skate_entry = null
 var antarctica_entry = null
+var volcano_entry = null
 
 func _ready() -> void:
 	_rng.randomize()
@@ -59,6 +60,13 @@ func _ready() -> void:
 		antarctica_entry = preload("res://addons/antarctica_entry/antarctica.gd").new()
 		add_child(antarctica_entry)
 		antarctica_entry.build(self)
+		_build_mystery_boxes()
+		_build_survival_ring()
+		return
+	if active_id == "volcano":
+		volcano_entry = preload("res://addons/volcano_entry/volcano.gd").new()
+		add_child(volcano_entry)
+		volcano_entry.build(self)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -308,7 +316,10 @@ func _build_environment() -> void:
 	e.sky = sky
 	var tid: String = String(theme["id"])
 	var is_arctic := (tid == "glacier")
+	var is_volcano := (tid == "volcano")
 	var is_light := (tid == "skydeck" or tid == "skatepark")
+	if is_volcano:
+		smat.ground_bottom_color = Color("#240804")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	if is_arctic:
 		e.ambient_light_color = Color("#9cccf5")
@@ -321,6 +332,20 @@ func _build_environment() -> void:
 		e.adjustment_contrast = 1.14
 		e.adjustment_saturation = 1.14
 		e.adjustment_brightness = 0.94
+	elif is_volcano:
+		e.ambient_light_color = Color("#b89c94")
+		e.ambient_light_energy = 0.56
+		e.fog_enabled = true
+		e.fog_light_color = theme["sky_hor"]
+		e.fog_density = 0.00050
+		e.glow_enabled = true
+		e.glow_intensity = 0.50
+		e.tonemap_mode = Environment.TONE_MAPPER_ACES
+		e.tonemap_exposure = 1.02
+		e.adjustment_enabled = true
+		e.adjustment_contrast = 1.14
+		e.adjustment_saturation = 1.12
+		e.adjustment_brightness = 1.00
 	else:
 		e.ambient_light_color = Color("#b8dcff") if is_light else Color("#c9d9ef")
 		e.ambient_light_energy = 0.48 if is_light else 0.72
@@ -350,13 +375,29 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 85.0
 	sun.directional_shadow_blend_splits = false
 	add_child(sun)
 	if is_arctic:
 		sun.light_color = Color("#fff6e8")
 		sun.light_energy = 1.12
+		return
+	if is_volcano:
+		sun.light_color = Color("#ffebd6")
+		sun.light_energy = 1.32
+		var lava_fill_a := OmniLight3D.new()
+		lava_fill_a.position = Vector3(-95.0, 26.0, -70.0)
+		lava_fill_a.light_color = Color("#ff5a1f")
+		lava_fill_a.light_energy = 1.35
+		lava_fill_a.omni_range = 170.0
+		add_child(lava_fill_a)
+		var lava_fill_b := OmniLight3D.new()
+		lava_fill_b.position = Vector3(95.0, 26.0, 70.0)
+		lava_fill_b.light_color = Color("#fb923c")
+		lava_fill_b.light_energy = 1.35
+		lava_fill_b.omni_range = 170.0
+		add_child(lava_fill_b)
 		return
 	if is_light:
 		sun.light_color = Color("#fff6e5")
@@ -1081,6 +1122,8 @@ func _build_mystery_boxes() -> void:
 		spawns = antarctica_entry.pickups()
 	elif skate_entry != null:
 		spawns = skate_entry.pickups()
+	elif volcano_entry != null:
+		spawns = volcano_entry.pickups()
 
 	var theme_bundle := VISUALS.smash_cube_materials(GameConfig.arena_index)
 	var ring_col: Color = theme_bundle["ring"]
@@ -1256,6 +1299,9 @@ func _check_sky_jump(k: Kart3D) -> void:
 func reset_round() -> void:
 	if antarctica_entry != null: antarctica_entry.reset()
 	if skate_entry != null: skate_entry.reset()
+	if volcano_entry != null: volcano_entry.reset()
+	if is_instance_valid(crates_root):
+		crates_root.visible = true
 	_jump_lock.clear()
 	match_active = false
 	for i in range(pits.size() - 1, -1, -1):
@@ -1297,6 +1343,14 @@ func _physics_process(_delta: float) -> void:
 			pit_entered.emit(k, k.global_position, -1)
 			if k.is_falling:
 				continue
+		if volcano_entry != null and k.global_position.y < volcano_entry.LAVA_FALL_Y:
+			if k.has_power(GameConfig.PowerType.PIT_HOVER):
+				k.global_position.y = -0.25
+				k.velocity.y = maxf(k.velocity.y, 1.5)
+			else:
+				pit_entered.emit(k, k.global_position, -1)
+				if k.is_falling:
+					continue
 		for p in pits:
 			if p.get("is_trap", false) and (int(p["owner_id"]) == k.get_instance_id() or (int(p.get("owner_roster", -1)) >= 0 and int(p.get("owner_roster", -1)) == k.roster_idx)):
 				continue

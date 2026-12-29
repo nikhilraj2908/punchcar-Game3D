@@ -76,10 +76,12 @@ func begin_celebration(p_arena: Arena3D, p_gameplay_cam: Camera3D, p_winner_kart
 	celebration_style = clampi(int(p_winner_profile.get("celebration", GameConfig.celebration_index if bool(p_summary.get("is_local_winner", false)) else 0)), 0, GameConfig.CELEBRATIONS.size() - 1)
 	_reset_milestones()
 
-	# Clear temporary match hazards & hide non-winning karts out of showcase range.
+	# Clear temporary match hazards, hide non-winning karts & arena pickup/crate boxes out of showcase view.
 	if is_instance_valid(_arena):
 		_arena.match_active = false
 		_arena.frenzy_mode = false
+		if is_instance_valid(_arena.crates_root):
+			_arena.crates_root.visible = false
 		for h in _arena.tire_jam_hazards:
 			var hn: Node = h.get("node")
 			if is_instance_valid(hn):
@@ -184,6 +186,8 @@ func cleanup() -> void:
 		winner_kart.queue_free()
 	winner_kart = null
 	_spawned_replacement = false
+	if is_instance_valid(_arena) and is_instance_valid(_arena.crates_root):
+		_arena.crates_root.visible = true
 	_arena = null
 	_gameplay_cam = null
 
@@ -769,6 +773,11 @@ func _find_safe_presentation_transform(arena: Arena3D, kart: Kart3D, surv_radius
 		candidates.insert(0, Vector3(0.0, 0.0, -68.0))
 		candidates.insert(1, Vector3(-125.0, 0.0, 24.0))
 		candidates.insert(2, Vector3(125.0, 0.0, 24.0))
+	elif GameConfig.arena_index == 3:
+		candidates.insert(0, Vector3(-56.0, 0.0, 38.0))
+		candidates.insert(1, Vector3(56.0, 0.0, -38.0))
+		candidates.insert(2, Vector3(-56.0, 0.0, -38.0))
+		candidates.insert(3, Vector3(56.0, 0.0, 38.0))
 	elif GameConfig.arena_index == 5:
 		candidates.insert(0, Vector3(0.0, 0.0, 0.0))
 		candidates.insert(1, Vector3(-42.0, 0.0, 38.0))

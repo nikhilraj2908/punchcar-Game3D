@@ -15,7 +15,7 @@ const ARENA_CARDS := [
 	preload("res://assets/ui/match/card_cyber.png"),
 	preload("res://assets/ui/match/card_rooftop.png"),
 	preload("res://assets/antarctica/preview.png"),
-	preload("res://assets/ui/match/card_volcano.png"),
+	preload("res://assets/volcano/preview.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
 ]
@@ -45,7 +45,7 @@ const ARENA_IMAGES := [
 	preload("res://assets/ui/match/hero_cyber.png"),
 	preload("res://assets/ui/match/hero_rooftop.png"),
 	preload("res://assets/antarctica/preview.png"),
-	preload("res://assets/ui/match/hero_volcano.png"),
+	preload("res://assets/volcano/preview.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
 ]

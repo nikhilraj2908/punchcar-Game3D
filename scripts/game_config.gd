@@ -184,7 +184,7 @@ const ARENAS := [
 	{"id": "cyber", "name": "Cyber Colosseum", "sky_top": Color("#09162e"), "sky_hor": Color("#1e3a5f"), "floor": Color("#1f2e47"), "accent": Color("#22d3ee"), "pit": Color("#f97316")},
 	{"id": "rooftop", "name": "Rooftop", "sky_top": Color("#1a1033"), "sky_hor": Color("#3b1d5e"), "floor": Color("#262238"), "accent": Color("#ec4899"), "pit": Color("#f43f5e")},
 	{"id": "glacier", "name": "Antarctica", "sky_top": Color("#14528d"), "sky_hor": Color("#bae6fd"), "floor": Color("#cfe8f8"), "accent": Color("#38bdf8"), "pit": Color("#0284c7")},
-	{"id": "volcano", "name": "Volcano", "sky_top": Color("#2a0a0a"), "sky_hor": Color("#7c2d12"), "floor": Color("#291c1a"), "accent": Color("#fb923c"), "pit": Color("#ef4444")},
+	{"id": "volcano", "name": "Volcano", "sky_top": Color("#110608"), "sky_hor": Color("#631f0e"), "floor": Color("#221b1d"), "accent": Color("#fb923c"), "pit": Color("#ef4444")},
 	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#c2cdd6"), "accent": Color("#0087ec"), "pit": Color("#ff750e")},
 	{"id":"skatepark","name":"Skate Park","sky_top":Color("#2889ed"),"sky_hor":Color("#cdefff"),"floor":Color("#bbbfc4"),"accent":Color("#13d4ff"),"pit":Color("#ff7628")},
 ]

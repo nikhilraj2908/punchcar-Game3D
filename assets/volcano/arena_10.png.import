@@ -2,16 +2,19 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bvbmpaajaqrli"
-path="res://.godot/imported/card_volcano.png-7e8018db314143fdc306304074c0f995.ctex"
+uid="uid://dbdrex56y04jp"
+path="res://.godot/imported/arena_10.png-16ef27c337dc51abfeba7fa254792496.ctex"
 metadata={
 "vram_texture": false
+}
+generator_parameters={
+"md5": "26c663c07ee7a4c80e8817ffcdee722d"
 }
 
 [deps]
 
-source_file="res://assets/ui/match/card_volcano.png"
-dest_files=["res://.godot/imported/card_volcano.png-7e8018db314143fdc306304074c0f995.ctex"]
+source_file="res://assets/volcano/arena_10.png"
+dest_files=["res://.godot/imported/arena_10.png-16ef27c337dc51abfeba7fa254792496.ctex"]
 
 [params]
 
@@ -23,7 +26,7 @@ compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
 compress/normal_map=0
 compress/channel_pack=0
-mipmaps/generate=false
+mipmaps/generate=true
 mipmaps/limit=-1
 roughness/mode=0
 roughness/src_normal=""

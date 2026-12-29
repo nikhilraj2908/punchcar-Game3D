@@ -38,6 +38,7 @@ func _ready() -> void:
 
 		var celeb: VictoryCelebration = match_node._victory_celebration
 		check(celeb.state != VictoryCelebration.State.INACTIVE, "arena %d celebration activates" % a_idx)
+		check(not match_node.arena.crates_root.visible, "arena %d hides mystery/gift boxes during celebration" % a_idx)
 		check(is_instance_valid(celeb.winner_kart), "arena %d winner kart presented" % a_idx)
 		check(celeb.victory_camera.current and not match_node.camera.current, "arena %d switches to dedicated VictoryCamera" % a_idx)
 		check(celeb.victory_ui._banner.visible and celeb.victory_ui._banner_title.text == "VICTORY!", "arena %d local win shows VICTORY!" % a_idx)
@@ -79,6 +80,7 @@ func _ready() -> void:
 		match_node.start_match()
 		await get_tree().process_frame
 		check(celeb.state == VictoryCelebration.State.INACTIVE and not celeb.victory_camera.current and match_node.camera.current, "arena %d replay cleans VictoryCamera & restores gameplay camera" % a_idx)
+		check(match_node.arena.crates_root.visible, "arena %d restores mystery/gift boxes on replay" % a_idx)
 		check(is_equal_approx(Engine.time_scale, 1.0), "arena %d Engine.time_scale restored to 1.0 on replay" % a_idx)
 
 		match_node.queue_free()

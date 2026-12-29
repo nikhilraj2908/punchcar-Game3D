@@ -25,6 +25,11 @@ func _ready() -> void:
 			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0, "theme 2 Antarctica removes gates while keeping open spawns and pickups")
 			arena.spawn_trap_circle(Vector3(50, 0, 50), 10)
 			check(arena.pits.size() == 1 and arena.pits[0]["disc"].position.y > 0, "theme 2 tactical trap remains a temporary surface effect")
+		elif i == 3:
+			check(arena.volcano_entry != null and arena.volcano_entry.find_child("VolcanoBowl", true, false) != null, "theme 3 Volcano Bay GLB arena and VolcanoBowl collision loaded")
+			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0 and arena.open_spawn_points.size() >= 12, "theme 3 Volcano Bay removes gates while keeping open spawns and pickups")
+			arena.spawn_trap_circle(Vector3(50, 0, 50), 10)
+			check(arena.pits.size() == 1 and arena.pits[0]["disc"].position.y > 0, "theme 3 tactical trap remains a temporary surface effect")
 		else:
 			var stage_name: String = ["StadiumTerrace","CityTower","GlacierCrystal","DistantVolcano"][i]
 			check(stage != null and stage.has_node(stage_name), "theme %d real 3D scenery: %s" % [i,stage_name])

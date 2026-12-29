@@ -17,3 +17,6 @@ res://scripts/profile_skin.gd
 res://scripts/victory_effects.gd
 res://scripts/loading_3d.gd
 res://scripts/sound_3d.gd
+res://addons/volcano_entry/volcano.gd
+res://assets/volcano/volcano_lava.gdshader
+res://assets/volcano/volcano_surface.gdshader

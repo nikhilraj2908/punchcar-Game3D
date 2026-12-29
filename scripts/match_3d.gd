@@ -560,7 +560,7 @@ func _update_camera(delta: float) -> void:
 		focus_kart = player_kart
 		_spectate_kart = null
 		_last_cam_target = player_kart.global_position
-		_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 10.0, 1.0))
+		_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 12.5, 1.0))
 	elif is_instance_valid(player_kart):
 		focus_kart = player_kart
 		var fall_focus := player_kart.global_position
@@ -600,7 +600,7 @@ func _update_camera(delta: float) -> void:
 
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if is_instance_valid(arena) and arena.antarctica_entry != null and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and (arena.antarctica_entry != null or arena.volcano_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
@@ -623,7 +623,7 @@ func _update_camera(delta: float) -> void:
 		camera.global_position = desired_cam
 		_camera_initialized = true
 	else:
-		camera.global_position = camera.global_position.lerp(desired_cam, clampf(delta * 9.0, 0.0, 1.0)) + shake_vec
+		camera.global_position = camera.global_position.lerp(desired_cam, clampf(delta * 11.5, 0.0, 1.0)) + shake_vec
 	camera.look_at(desired_look, Vector3.UP)
 
 	var spd := absf(focus_kart.speed) if is_instance_valid(focus_kart) else 0.0

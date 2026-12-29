@@ -21,6 +21,7 @@ var reverse_held := false
 var punch_held := false
 
 var _joy_touch_id := -1
+var _joy_rest_center := Vector2(145.0, 565.0)
 var _joy_center := Vector2(145.0, 565.0)
 var _joy_knob := Vector2(145.0, 565.0)
 var _rev_center := Vector2(280.0, 625.0)
@@ -110,6 +111,7 @@ func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
 	reverse_held = false
 	punch_held = false
 	_joy_touch_id = -1
+	_joy_center = _joy_rest_center
 	_joy_knob = _joy_center
 	_is_spectating = false
 	_is_respawning = false
@@ -149,8 +151,9 @@ func _reposition_controls() -> void:
 	if not is_instance_valid(_controls_layer):
 		return
 	var vp := get_viewport().get_visible_rect().size
-	_joy_center = Vector2(155.0, vp.y - 155.0)
+	_joy_rest_center = Vector2(155.0, vp.y - 155.0)
 	if _joy_touch_id == -1:
+		_joy_center = _joy_rest_center
 		_joy_knob = _joy_center
 	_rev_center = Vector2(325.0, vp.y - 88.0)
 	_punch_center = Vector2(vp.x - 160.0, vp.y - 155.0)
@@ -415,6 +418,8 @@ func set_gameplay_visible(vis: bool, fade_dur: float = 0.35) -> void:
 		reverse_held = false
 		punch_held = false
 		_joy_touch_id = -1
+		_joy_center = _joy_rest_center
+		_joy_knob = _joy_center
 		if is_instance_valid(_controls_layer):
 			_controls_layer.visible = false
 		if is_instance_valid(_spectator_bar):
@@ -469,6 +474,8 @@ func set_spectator_state(spectating: bool, respawning: bool, target: Kart3D, ran
 		reverse_held = false
 		punch_held = false
 		_joy_touch_id = -1
+		_joy_center = _joy_rest_center
+		_joy_knob = _joy_center
 		if is_instance_valid(_controls_layer):
 			_controls_layer.reset_touches()
 			_controls_layer.visible = false
@@ -489,6 +496,8 @@ func set_spectator_state(spectating: bool, respawning: bool, target: Kart3D, ran
 		reverse_held = false
 		punch_held = false
 		_joy_touch_id = -1
+		_joy_center = _joy_rest_center
+		_joy_knob = _joy_center
 		if is_instance_valid(_spectator_bar):
 			_spectator_bar.visible = false
 		if is_instance_valid(_controls_layer):
@@ -1340,11 +1349,19 @@ class TouchOverlay extends Control:
 			hud.reverse_held = true
 		elif pos.x < size.x * 0.48 and hud._joy_touch_id == -1:
 			hud._joy_touch_id = idx
+			if pos.distance_to(hud._joy_rest_center) > 105.0:
+				hud._joy_center = Vector2(
+					clampf(pos.x, 110.0, size.x * 0.45),
+					clampf(pos.y, 120.0, size.y - 110.0)
+				)
+			else:
+				hud._joy_center = hud._joy_rest_center
 			_update_joy(pos)
 
 	func _on_up(idx: int) -> void:
 		if idx == hud._joy_touch_id:
 			hud._joy_touch_id = -1
+			hud._joy_center = hud._joy_rest_center
 			hud._joy_knob = hud._joy_center
 			hud.steer_vector = Vector2.ZERO
 		elif idx == _punch_id:
@@ -1355,11 +1372,19 @@ class TouchOverlay extends Control:
 			hud.reverse_held = false
 
 	func _update_joy(pos: Vector2) -> void:
+		const DEADZONE := 8.0
+		const MAX_RAD := 100.0
 		var d: Vector2 = pos - hud._joy_center
-		if d.length() > 100.0:
-			d = d.normalized() * 100.0
-		hud._joy_knob = hud._joy_center + d
-		hud.steer_vector = d / 100.0
+		var dist := d.length()
+		if dist <= DEADZONE:
+			hud._joy_knob = hud._joy_center + d
+			hud.steer_vector = Vector2.ZERO
+			return
+		var clamped_dist := minf(dist, MAX_RAD)
+		var dir := d / dist
+		hud._joy_knob = hud._joy_center + dir * clamped_dist
+		var mag := (clamped_dist - DEADZONE) / (MAX_RAD - DEADZONE)
+		hud.steer_vector = dir * mag
 
 	func _draw() -> void:
 		if not hud._controls_layer.visible:

@@ -92,6 +92,9 @@ var _glove_timer := 0.0
 var _punch_charge := 0.0
 var _active_punch_scale := 1.0
 var _was_punch_held := false
+var _punch_charge_armed := false
+var _drive_vel := Vector3.ZERO
+var _drive_vel_ready := false
 var _drone_tick := 0.0
 var _spin_tick := 0.0
 var _gun_cooldown := 0.0
@@ -203,6 +206,9 @@ func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p
 	boost_speed_bonus = GameConfig.get_boost_speed_bonus() if (p_boost_spd < 0.0 and p_is_player) else (0.0 if p_boost_spd < 0.0 else p_boost_spd)
 	boost_dur_mult = GameConfig.get_boost_duration_mult() if (p_boost_dur < 0.0 and p_is_player) else (1.0 if p_boost_dur < 0.0 else p_boost_dur)
 	spawn_shield_timer = 2.8
+	_drive_vel = Vector3.ZERO
+	_drive_vel_ready = false
+	_punch_charge_armed = false
 	build_visuals()
 
 
@@ -1223,6 +1229,8 @@ func prepare_for_victory_celebration() -> void:
 	collision_mask = 0
 	velocity = Vector3.ZERO
 	knockback_vel = Vector3.ZERO
+	_drive_vel = Vector3.ZERO
+	_drive_vel_ready = false
 	speed = 0.0
 	scale = Vector3.ONE
 	spawn_shield_timer = 0.0
@@ -1233,6 +1241,7 @@ func prepare_for_victory_celebration() -> void:
 	boost_timer = 0.0
 	_punch_charge = 0.0
 	_was_punch_held = false
+	_punch_charge_armed = false
 	_glove_state = 0
 	_glove_ext = 0.0
 	_active_punch_scale = 1.0
@@ -1773,7 +1782,8 @@ func _read_human_input(delta: float, remote_power_signal: bool) -> void:
 	_up_kick_timer = maxf(0.0, _up_kick_timer - delta)
 	var kb_x := Input.get_axis("move_left", "move_right")
 	turn_axis = -kb_x if absf(kb_x) > 0.05 else -steer_input.x
-	var joy_active := absf(kb_x) <= 0.05 and steer_input.length() > 0.15
+	var joy_len := steer_input.length()
+	var joy_active := absf(kb_x) <= 0.05 and joy_len > 0.12
 	var iso_joy := joy_active and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D
 	_remote_iso_steer = iso_joy
 	reverse_held = Input.is_action_pressed("move_down") or touch_reverse or (not iso_joy and not GameConfig.auto_accelerate and steer_input.y > 0.45)
@@ -1781,14 +1791,15 @@ func _read_human_input(delta: float, remote_power_signal: bool) -> void:
 		_up_kick_timer = 0.0
 		throttle_input = -1.0
 	else:
-		var up_held := Input.is_action_pressed("move_up") or (not iso_joy and joy_active and steer_input.y < -0.78)
+		var joy_sprint := joy_active and ((iso_joy and joy_len > 0.82) or (not iso_joy and (steer_input.y < -0.72 or (joy_len > 0.82 and steer_input.y <= 0.35))))
+		var up_held := Input.is_action_pressed("move_up") or joy_sprint
 		if Input.is_action_just_pressed("move_up") and GameConfig.auto_accelerate:
 			_up_kick_timer = 0.55
 		var sprinting := up_held or (GameConfig.auto_accelerate and _up_kick_timer > 0.0)
 		if sprinting:
 			throttle_input = 1.45
 		elif iso_joy:
-			throttle_input = clampf(steer_input.length(), 0.45, 1.0)
+			throttle_input = clampf(joy_len, 0.55, 1.0)
 		elif GameConfig.auto_accelerate or (joy_active and steer_input.y <= 0.45):
 			throttle_input = 1.0
 		else:
@@ -1996,11 +2007,13 @@ func _update_movement(delta: float) -> void:
 
 	var is_human := is_player or is_human_remote
 	var speed_cap := MAX_KMH_SPEED * jam_mult
-	var cruise_spd := minf((20.6 if is_human else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult, speed_cap)
+	var cruise_spd := minf((23.5 if is_human else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult, speed_cap)
 	var sprint_active := is_human and throttle_input > 1.25
 	var max_spd: float = speed_cap if sprint_active else cruise_spd
 	var max_rev := -10.5 * jam_mult
 	var turn_spd := (3.6 if tyre_jam_timer <= 0.0 else 1.6) * (1.0 + turn_upg * 0.075)
+	if is_human and throttle_input < -0.1 and speed > 4.0:
+		turn_spd *= 1.18
 	var prev_speed := speed
 	var prev_yaw := rotation.y
 
@@ -2050,8 +2063,18 @@ func _update_movement(delta: float) -> void:
 	else:
 		speed = move_toward(speed, 0.0, 36.0 * delta)
 
+	var target_drive := forward * speed
+	if not _drive_vel_ready:
+		_drive_vel = target_drive
+		_drive_vel_ready = true
+	var hard_turn := absf(_steer_visual) > 0.55 and absf(speed) > 13.0
+	var grip := 2.8 if not is_on_floor() else (6.5 if (hard_turn and throttle_input < -0.1) else (8.2 if hard_turn else 13.5))
+	if tyre_jam_timer > 0.0 and is_on_floor():
+		grip = 4.5
+	_drive_vel = _drive_vel.lerp(target_drive, 1.0 - exp(-grip * delta))
+
 	var launched_up := knockback_vel.y > 0.5
-	var horiz := forward * speed + knockback_vel
+	var horiz := _drive_vel + knockback_vel
 	if knockback_vel.y > 0.0:
 		velocity.y = maxf(velocity.y, knockback_vel.y)
 		knockback_vel.y = 0.0
@@ -2060,20 +2083,22 @@ func _update_movement(delta: float) -> void:
 
 	if is_on_floor() and not launched_up:
 		var fn := get_floor_normal()
-		var slope_proj := forward - fn * forward.dot(fn)
+		var drive_spd := _drive_vel.length()
+		var flat_dir := (_drive_vel / drive_spd) if drive_spd > 0.05 else forward
+		var slope_proj := flat_dir - fn * flat_dir.dot(fn)
 		var slope_dir := slope_proj.normalized() if slope_proj.length_squared() > 0.002 else forward
-		if velocity.y > maxf(slope_dir.y * absf(speed), 0.0) + 7.5:
+		if velocity.y > maxf(slope_dir.y * drive_spd, 0.0) + 7.5:
 			velocity.x = horiz.x
 			velocity.z = horiz.z
 			velocity.y -= GRAVITY * delta
-		elif fn.y < 0.992 and absf(speed) > 0.2:
+		elif fn.y < 0.992 and drive_spd > 0.2:
 			# Align thrust along steep/curved skate ramps and gently keep tires hugging transitions.
-			var climb_vel := slope_dir * speed
+			var climb_vel := slope_dir * drive_spd
 			var kb_flat := Vector3(knockback_vel.x, 0.0, knockback_vel.z)
-			velocity = climb_vel + kb_flat - fn * (minf(absf(speed) * 0.26, 5.5) * clampf(fn.y * 1.4, 0.2, 1.0))
-			if slope_dir.y * signf(speed) > 0.45:
+			velocity = climb_vel + kb_flat - fn * (minf(drive_spd * 0.26, 5.5) * clampf(fn.y * 1.4, 0.2, 1.0))
+			if slope_dir.y > 0.45 and speed > 0.0:
 				# Forward lip carry helps crest onto the upper concrete deck instead of launching backwards.
-				velocity += forward * signf(speed) * minf(absf(speed) * 0.36, 7.8)
+				velocity += forward * minf(drive_spd * 0.36, 7.8)
 		else:
 			velocity.x = horiz.x
 			velocity.z = horiz.z
@@ -2083,6 +2108,9 @@ func _update_movement(delta: float) -> void:
 		velocity.z = horiz.z
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
+	if is_on_wall():
+		var post_drive := Vector3(velocity.x - knockback_vel.x, 0.0, velocity.z - knockback_vel.z)
+		_drive_vel = _drive_vel.lerp(post_drive, 0.65)
 	_check_and_emit_skid(delta, forward, prev_speed, prev_yaw, (reverse_held or throttle_input < -0.1))
 
 	# Check kart-to-kart collisions & wide Bulldozer plow sweep
@@ -2184,47 +2212,52 @@ func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, 
 	skid_mark_3d.emit(rl_pos, rr_pos, forward, norm, intensity, is_brake)
 
 
+func _fire_punch_now(is_giant: bool, is_spin: bool, charge: float) -> void:
+	_glove_state = 1
+	_glove_timer = 0.0
+	_punch_reach = (9.5 if is_giant else (8.4 if is_spin else 5.4)) * lerpf(1.0, 1.55, charge)
+	_active_punch_scale = (2.45 if is_giant else (1.75 if is_spin else 1.0)) * lerpf(1.0, 2.35, charge)
+	var fx_front := Vector3.ZERO
+	if charge >= 0.45:
+		fx_front = global_position + (-global_transform.basis.z) * 2.5 + Vector3(0.0, 1.0, 0.0)
+		shockwave_3d.emit(fx_front, Color("#facc15"), lerpf(6.5, 13.0, charge))
+	Sound3D.play_punch(is_giant or is_spin or charge >= 0.45, Sound3D.gain_for_car(self, is_player))
+	punch_fired_3d.emit(self, is_giant or is_spin or charge >= 0.45, charge, fx_front)
+	_trigger_punch_targets(is_giant, is_spin, charge)
+
+
 func _step_glove(delta: float) -> void:
 	var has_gun := has_power(GameConfig.PowerType.MACHINE_GUN)
 	if has_gun:
 		_step_machine_gun(delta)
 	var is_giant := has_power(GameConfig.PowerType.GIANT_GLOVE)
 	var is_spin := has_power(GameConfig.PowerType.SPIN_360)
+	if not punch_held:
+		_punch_charge_armed = false
 	match _glove_state:
 		0:
 			if punch_lock_timer > 0.0 or has_gun:
 				_was_punch_held = false
+				_punch_charge_armed = false
 				_punch_charge = 0.0
 				_active_punch_scale = 2.45 if is_giant else 1.0
 				_glove_ext = 0.0
 			elif punch_held:
 				if is_player or is_human_remote:
-					_was_punch_held = true
-					_punch_charge = minf(1.0, _punch_charge + delta / 0.85)
-					_glove_ext = -0.35 * _punch_charge
+					if not _punch_charge_armed:
+						_punch_charge_armed = true
+						_fire_punch_now(is_giant, is_spin, 0.0)
+					else:
+						_was_punch_held = true
+						_punch_charge = minf(1.0, _punch_charge + delta / 0.65)
+						_glove_ext = -0.35 * _punch_charge
 				else:
-					_glove_state = 1
-					_glove_timer = 0.0
-					_punch_reach = 9.5 if is_giant else (8.4 if is_spin else 5.4)
-					_active_punch_scale = 2.45 if is_giant else (1.75 if is_spin else 1.0)
-					Sound3D.play_punch(is_giant or is_spin, Sound3D.gain_for_car(self, false))
-					punch_fired_3d.emit(self, is_giant or is_spin, 0.0, Vector3.ZERO)
-					_trigger_punch_targets(is_giant, is_spin, 0.0)
+					_fire_punch_now(is_giant, is_spin, 0.0)
 			elif _was_punch_held:
 				var charge := _punch_charge
 				_was_punch_held = false
 				_punch_charge = 0.0
-				_glove_state = 1
-				_glove_timer = 0.0
-				_punch_reach = (9.5 if is_giant else (8.4 if is_spin else 5.4)) * lerpf(1.0, 1.55, charge)
-				_active_punch_scale = (2.45 if is_giant else (1.75 if is_spin else 1.0)) * lerpf(1.0, 2.35, charge)
-				var fx_front := Vector3.ZERO
-				if charge >= 0.45:
-					fx_front = global_position + (-global_transform.basis.z) * 2.5 + Vector3(0.0, 1.0, 0.0)
-					shockwave_3d.emit(fx_front, Color("#facc15"), lerpf(6.5, 13.0, charge))
-				Sound3D.play_punch(is_giant or is_spin or charge >= 0.45, Sound3D.gain_for_car(self, is_player))
-				punch_fired_3d.emit(self, is_giant or is_spin or charge >= 0.45, charge, fx_front)
-				_trigger_punch_targets(is_giant, is_spin, charge)
+				_fire_punch_now(is_giant, is_spin, charge)
 			else:
 				_glove_ext = 0.0
 				_active_punch_scale = 2.45 if is_giant else (1.55 if is_spin else 1.0)
@@ -2927,7 +2960,7 @@ func _ai_avoid_hazards_and_walls(arena: Arena3D, desired: Vector2) -> Vector2:
 			if hit_c > 0.0:
 				out += right2 * (_ai_flank_sign * hit_c * 3.1)
 
-	var uses_custom_mesh := arena != null and (arena.antarctica_entry != null or arena.skate_entry != null)
+	var uses_custom_mesh := arena != null and (arena.antarctica_entry != null or arena.skate_entry != null or arena.volcano_entry != null)
 	if not uses_custom_mesh:
 		if absf(global_position.x) > Arena3D.HALF_W - 18.0:
 			out.x += -signf(global_position.x) * 2.6
