@@ -9,9 +9,7 @@ const MATCH_SKIN := preload("res://scripts/match_skin.gd")
 const HOME_BG := preload("res://assets/ui/home/home_garage_bg.png")
 const HOME_LOGO := preload("res://assets/ui/home/home_logo.png")
 const MATCH_HEADER := preload("res://assets/ui/match/heading_banner.png")
-const MATCH_START := preload("res://assets/ui/match/start_button.png")
 const MATCH_BACK := preload("res://assets/ui/match/back_button.png")
-const MATCH_POWERS := preload("res://assets/ui/match/powers_button.png")
 const MATCH_SPEAKER := preload("res://assets/ui/match/speaker.png")
 const ARENA_CARDS := [
 	preload("res://assets/ui/match/card_cyber.png"),
@@ -43,14 +41,6 @@ const VICTORY_CELEB_SCRIPT := preload("res://scripts/victory_celebration.gd")
 const KART_SCENE := preload("res://scenes/Kart3D.tscn")
 const MATCH_SCENE_PATH := "res://scenes/Match3D.tscn"
 const LOADER_PATH := "res://scenes/Loading3D.tscn"
-const FLEET_IMAGES := [
-	preload("res://assets/ui/kart_Cyber_Raptor.jpg"),
-	preload("res://assets/ui/kart_Brute_Gold.jpg"),
-	preload("res://assets/ui/kart_Volt_Buggy.jpg"),
-	preload("res://assets/ui/kart_Iron_Titan.jpg"),
-	preload("res://assets/ui/kart_Plasma_Viper.jpg"),
-	preload("res://assets/ui/kart_Crimson_Fury.jpg"),
-]
 const ARENA_IMAGES := [
 	preload("res://assets/ui/match/hero_cyber.png"),
 	preload("res://assets/ui/match/hero_rooftop.png"),
@@ -316,9 +306,10 @@ func _platform_disc(world: Node3D, top: float, bottom: float, depth: float, y: f
 	mesh.top_radius = top
 	mesh.bottom_radius = bottom
 	mesh.height = depth
-	mesh.radial_segments = 96
+	mesh.radial_segments = 48
 	mi.mesh = mesh
 	mi.position.y = y
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.material_override = _mat(color, false, metallic)
 	world.add_child(mi)
 
@@ -327,10 +318,11 @@ func _platform_ring(world: Node3D, inner: float, outer: float, y: float, color: 
 	var ring := TorusMesh.new()
 	ring.inner_radius = inner
 	ring.outer_radius = outer
-	ring.rings = 96
-	ring.ring_segments = 16
+	ring.rings = 48
+	ring.ring_segments = 8
 	mi.mesh = ring
 	mi.position.y = y
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.material_override = _mat(color,glow,0.6)
 	world.add_child(mi)
 
@@ -351,6 +343,7 @@ func _box(world: Node3D, pos: Vector3, dims: Vector3, c: Color, glow: bool = fal
 	mesh.size = dims
 	node.mesh = mesh
 	node.position = pos
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.material_override = _mat(c, glow)
 	world.add_child(node)
 

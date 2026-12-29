@@ -350,8 +350,8 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 120.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 85.0
 	sun.directional_shadow_blend_splits = false
 	add_child(sun)
 	if is_arctic:
@@ -423,6 +423,8 @@ func _build_floor_and_walls() -> void:
 	var h_torus := TorusMesh.new()
 	h_torus.inner_radius = 27.0
 	h_torus.outer_radius = 28.4
+	h_torus.rings = 32
+	h_torus.ring_segments = 8
 	halo.mesh = h_torus
 	halo.position = Vector3(0.0, 0.05, 0.0)
 	var h_mat := StandardMaterial3D.new()
@@ -506,6 +508,7 @@ func _add_wall(pos: Vector3, sz: Vector3, neon_col: Color) -> void:
 	tmat.emission_enabled = true
 	tmat.emission = neon_col
 	tmat.emission_energy_multiplier = 1.6
+	trim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	trim.material_override = tmat
 	body.add_child(trim)
 
@@ -517,6 +520,7 @@ func _add_wall(pos: Vector3, sz: Vector3, neon_col: Color) -> void:
 	haz.position = Vector3(0.0, -sz.y * 0.42, 0.0)
 	var hmat := StandardMaterial3D.new()
 	hmat.albedo_color = Color("#facc15")
+	haz.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	haz.material_override = hmat
 	body.add_child(haz)
 
@@ -677,8 +681,11 @@ func _build_tire_stacks() -> void:
 			var tm := TorusMesh.new()
 			tm.inner_radius = rad * 0.45
 			tm.outer_radius = rad
+			tm.rings = 18
+			tm.ring_segments = 8
 			tire.mesh = tm
 			tire.position = Vector3(0.0, 0.65 + t * 1.15, 0.0)
+			tire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			tire.material_override = red_mat if (t == 1) else black_mat
 			area.add_child(tire)
 
@@ -797,7 +804,10 @@ func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: fl
 		var tm := TorusMesh.new()
 		tm.inner_radius = 1.65
 		tm.outer_radius = 1.92
+		tm.rings = 16
+		tm.ring_segments = 6
 		aura.mesh = tm
+		aura.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		aura.material_override = ice_mat
 		root.add_child(aura)
 
@@ -858,8 +868,11 @@ func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: 
 		var it := TorusMesh.new()
 		it.inner_radius = radius * 0.42
 		it.outer_radius = radius * 0.58
+		it.rings = 18
+		it.ring_segments = 8
 		inner_ring.mesh = it
 		inner_ring.position = Vector3(0.0, 0.19, 0.0)
+		inner_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var imat := StandardMaterial3D.new()
 		imat.albedo_color = Color("#6b21a8")
 		imat.emission_enabled = true
@@ -872,8 +885,11 @@ func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: 
 	var torus := TorusMesh.new()
 	torus.inner_radius = radius - 0.8
 	torus.outer_radius = radius + 0.9
+	torus.rings = 24
+	torus.ring_segments = 8
 	ring.mesh = torus
 	ring.position = Vector3(0.0, 0.22, 0.0)
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var rmat := StandardMaterial3D.new()
 	rmat.albedo_color = col
 	rmat.emission_enabled = true
@@ -882,17 +898,22 @@ func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: 
 	ring.material_override = rmat
 	area.add_child(ring)
 
-	# Clearly visible alternating hot hazard bands with a dark center.
+	# Batch the 24 hazard bands per pit into one MultiMesh draw call.
+	var seg_mmi := MultiMeshInstance3D.new()
+	seg_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var seg_mm := MultiMesh.new()
+	seg_mm.transform_format = MultiMesh.TRANSFORM_3D
+	var seg_box := BoxMesh.new()
+	seg_box.size = Vector3(0.75, 0.15, radius * 0.14)
+	seg_box.material = rmat
+	seg_mm.mesh = seg_box
+	seg_mm.instance_count = 24
 	for k in 24:
 		var a := TAU * float(k) / 24.0
-		var segment := MeshInstance3D.new()
-		var part := BoxMesh.new()
-		part.size = Vector3(0.75, 0.15, radius * 0.14)
-		segment.mesh = part
-		segment.position = Vector3(sin(a) * (radius - 1.35), 0.26, cos(a) * (radius - 1.35))
-		segment.rotation.y = a + PI / 2.0
-		segment.material_override = rmat
-		area.add_child(segment)
+		var xform := Transform3D(Basis(Vector3.UP, a + PI * 0.5), Vector3(sin(a) * (radius - 1.35), 0.26, cos(a) * (radius - 1.35)))
+		seg_mm.set_instance_transform(k, xform)
+	seg_mmi.multimesh = seg_mm
+	area.add_child(seg_mmi)
 	pits.append({"node": area, "pos": pos, "radius": radius, "ttl": ttl, "ring": ring, "disc": disc, "owner_id": owner_id, "owner_roster": owner_roster, "is_trap": is_trap})
 
 
@@ -1102,6 +1123,7 @@ func _build_mystery_boxes() -> void:
 		cube.name = "SmashCube"
 		cube.mesh = cube_mesh
 		cube.rotation.y = _rng.randf_range(0.0, TAU)
+		cube.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tilt.add_child(cube)
 
 		var ring_root := Node3D.new()
@@ -1112,7 +1134,10 @@ func _build_mystery_boxes() -> void:
 		var tm := TorusMesh.new()
 		tm.inner_radius = 1.92
 		tm.outer_radius = 2.24
+		tm.rings = 20
+		tm.ring_segments = 8
 		ring.mesh = tm
+		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		ring.material_override = ring_mat
 		ring_root.add_child(ring)
 
@@ -1121,8 +1146,9 @@ func _build_mystery_boxes() -> void:
 		cm.top_radius = 1.90
 		cm.bottom_radius = 1.90
 		cm.height = 0.04
-		cm.radial_segments = 24
+		cm.radial_segments = 18
 		disc.mesh = cm
+		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		disc.material_override = shadow_mat
 		ring_root.add_child(disc)
 
@@ -1320,8 +1346,11 @@ func _build_survival_ring() -> void:
 	var tm := TorusMesh.new()
 	tm.inner_radius = 99.0
 	tm.outer_radius = 101.0
+	tm.rings = 48
+	tm.ring_segments = 8
 	_survival_ring.mesh = tm
 	_survival_ring.position = Vector3(0.0, 0.25, 0.0)
+	_survival_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_survival_ring.visible = false
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color("#ef4444")

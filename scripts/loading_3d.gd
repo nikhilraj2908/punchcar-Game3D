@@ -2,7 +2,6 @@ extends Control
 ## Threaded scene loading with real progress, punch-glove loader element, and retry state.
 const UI := preload("res://scripts/menu_style.gd")
 const ART := preload("res://assets/ui/loading_art.png")
-const PUNCH_TEX := preload("res://assets/gameplay/hud/icon_punch.png")
 const LOBBY := "res://scenes/Lobby3D.tscn"
 const MATCH := "res://scenes/Match3D.tscn"
 const TIPS := [

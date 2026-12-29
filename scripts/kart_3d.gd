@@ -258,11 +258,9 @@ func build_visuals() -> void:
 
 	# Exclusive local-player ring; never recolor bots with this locator.
 	if is_player and not kart_name.is_empty():
-		_locator_ring = _make_torus(3.25, 3.55, 0.16, Color("#00e5ff"))
-		_locator_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_locator_ring = _make_torus(3.25, 3.55, 0.16, Color("#00e5ff"), 32, 8)
 		add_child(_locator_ring)
-		_locator_pulse = _make_torus(3.55, 3.68, 0.18, Color("#ffffff"))
-		_locator_pulse.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_locator_pulse = _make_torus(3.55, 3.68, 0.18, Color("#ffffff"), 32, 8)
 		add_child(_locator_pulse)
 
 	# Quad Chrome Exhausts + Sculpted Nitro Trails
@@ -299,13 +297,17 @@ func build_visuals() -> void:
 	_glove_pivot.position = Vector3(0.0, 1.18, -hull_l * 0.52)
 	_body_root.add_child(_glove_pivot)
 
+	var coil_mesh := TorusMesh.new()
+	coil_mesh.inner_radius = 0.24
+	coil_mesh.outer_radius = 0.38
+	coil_mesh.rings = 14
+	coil_mesh.ring_segments = 6
+
 	for s in 7:
 		var coil := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 0.24
-		tm.outer_radius = 0.38
-		coil.mesh = tm
+		coil.mesh = coil_mesh
 		coil.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+		coil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		coil.material_override = chrome_mat
 		_glove_pivot.add_child(coil)
 		_spring_coils.append(coil)
@@ -334,17 +336,16 @@ func build_visuals() -> void:
 		var scoils: Array[MeshInstance3D] = []
 		for s in 7:
 			var scoil := MeshInstance3D.new()
-			var stm := TorusMesh.new()
-			stm.inner_radius = 0.24
-			stm.outer_radius = 0.38
-			scoil.mesh = stm
+			scoil.mesh = coil_mesh
 			scoil.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+			scoil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			scoil.material_override = chrome_mat
 			spivot.add_child(scoil)
 			scoils.append(scoil)
 		var sglove := Node3D.new()
 		spivot.add_child(sglove)
 		var svis := _build_glove_visual(glove_cfg)
+		_disable_shadows_recursive(svis)
 		sglove.add_child(svis)
 		sglove.position = Vector3(0, 0, -0.97)
 		for i in scoils.size():
@@ -353,6 +354,7 @@ func build_visuals() -> void:
 
 	# Power-up Visual Attachments
 	_jcb_blade = _build_bulldozer_blade(hull_w, hull_l, dark_mat)
+	_disable_shadows_recursive(_jcb_blade)
 	add_child(_jcb_blade)
 
 	_drone_node = Node3D.new()
@@ -366,18 +368,21 @@ func build_visuals() -> void:
 	var dglove := MeshInstance3D.new()
 	var dgs := SphereMesh.new()
 	dgs.radius = 0.48
+	dgs.radial_segments = 10
+	dgs.rings = 5
 	dglove.mesh = dgs
 	dglove.position = Vector3(3.4, 3.35, -0.7)
 	var dgmat := StandardMaterial3D.new()
 	dgmat.albedo_color = Color("#fb923c")
 	dglove.material_override = dgmat
 	_drone_node.add_child(dglove)
+	_disable_shadows_recursive(_drone_node)
 	add_child(_drone_node)
 
 	_spin_ring = Node3D.new()
 	_spin_ring.visible = false
-	_spin_ring.add_child(_make_torus(4.7, 5.25, 0.45, Color("#fde047")))
-	_spin_ring.add_child(_make_torus(5.55, 5.95, 0.28, Color("#fb923c")))
+	_spin_ring.add_child(_make_torus(4.7, 5.25, 0.45, Color("#fde047"), 28, 8))
+	_spin_ring.add_child(_make_torus(5.55, 5.95, 0.28, Color("#fb923c"), 28, 8))
 	add_child(_spin_ring)
 
 	# Sky-blue Immunity Cover over our car
@@ -385,9 +390,12 @@ func build_visuals() -> void:
 	var isph := SphereMesh.new()
 	isph.radius = 3.7
 	isph.height = 5.8
+	isph.radial_segments = 16
+	isph.rings = 8
 	_iron_shield_mesh.mesh = isph
 	_iron_shield_mesh.position = Vector3(0.0, 1.35, 0.0)
 	_iron_shield_mesh.scale = Vector3(1.0, 0.78, 1.28)
+	_iron_shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_iron_shield_mesh.visible = false
 	var is_mat := StandardMaterial3D.new()
 	is_mat.albedo_color = Color(0.28, 0.82, 1.0, 0.36)
@@ -398,7 +406,7 @@ func build_visuals() -> void:
 	_iron_shield_mesh.material_override = is_mat
 	add_child(_iron_shield_mesh)
 
-	_punch_block_ring = _make_torus(3.2, 3.65, 0.55, Color("#f43f5e"))
+	_punch_block_ring = _make_torus(3.2, 3.65, 0.55, Color("#f43f5e"), 22, 8)
 	_punch_block_ring.visible = false
 	add_child(_punch_block_ring)
 
@@ -441,18 +449,19 @@ func build_visuals() -> void:
 		tip.material_override = gun_glow
 		_gun_barrels.add_child(tip)
 	_machine_gun_node.add_child(_gun_barrels)
+	_disable_shadows_recursive(_machine_gun_node)
 	add_child(_machine_gun_node)
 
 	# Spawn Halo, Pit Hover Ring, Tyre Jam Ring, Punch Lock Marker, Streak Aura, Leader Crown
-	_spawn_halo = _make_torus(2.9, 3.25, 1.8, Color("#93c5fd"))
+	_spawn_halo = _make_torus(2.9, 3.25, 1.8, Color("#93c5fd"), 22, 8)
 	_spawn_halo.visible = not kart_name.is_empty()
 	add_child(_spawn_halo)
 
-	_hover_ring = _make_torus(2.6, 3.1, 0.35, Color("#34d399"))
+	_hover_ring = _make_torus(2.6, 3.1, 0.35, Color("#34d399"), 22, 8)
 	_hover_ring.visible = false
 	add_child(_hover_ring)
 
-	_jam_ring = _make_torus(2.8, 3.3, 0.75, Color("#38bdf8"))
+	_jam_ring = _make_torus(2.8, 3.3, 0.75, Color("#38bdf8"), 22, 8)
 	_jam_ring.visible = false
 	add_child(_jam_ring)
 
@@ -462,6 +471,7 @@ func build_visuals() -> void:
 	_lock_marker.mesh = lm
 	_lock_marker.position = Vector3(0.0, 4.4, 0.0)
 	_lock_marker.rotation_degrees = Vector3(45.0, 45.0, 0.0)
+	_lock_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_lock_marker.visible = false
 	var lmat := StandardMaterial3D.new()
 	lmat.albedo_color = Color("#f43f5e")
@@ -473,8 +483,8 @@ func build_visuals() -> void:
 
 	_streak_aura = Node3D.new()
 	_streak_aura.visible = false
-	_streak_aura.add_child(_make_torus(3.1, 3.4, 0.45, Color("#f97316")))
-	_streak_aura.add_child(_make_torus(3.4, 3.7, 0.95, Color("#facc15")))
+	_streak_aura.add_child(_make_torus(3.1, 3.4, 0.45, Color("#f97316"), 22, 8))
+	_streak_aura.add_child(_make_torus(3.4, 3.7, 0.95, Color("#facc15"), 22, 8))
 	add_child(_streak_aura)
 
 	_leader_crown = _build_leader_crown()
@@ -497,13 +507,23 @@ func build_visuals() -> void:
 	_build_hp_bar()
 
 
-func _make_torus(inner_r: float, outer_r: float, y_pos: float, col: Color) -> MeshInstance3D:
+func _disable_shadows_recursive(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_disable_shadows_recursive(child)
+
+
+func _make_torus(inner_r: float, outer_r: float, y_pos: float, col: Color, rings: int = 22, segs: int = 8) -> MeshInstance3D:
 	var m := MeshInstance3D.new()
 	var tor := TorusMesh.new()
 	tor.inner_radius = inner_r
 	tor.outer_radius = outer_r
+	tor.rings = rings
+	tor.ring_segments = segs
 	m.mesh = tor
 	m.position = Vector3(0.0, y_pos, 0.0)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.emission_enabled = true
@@ -714,6 +734,8 @@ func _create_wheel_mesh(cfg: Dictionary, sc: float) -> Node3D:
 
 
 func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: bool) -> void:
+	var addon_root := Node3D.new()
+	pivot.add_child(addon_root)
 	var glow_mat := StandardMaterial3D.new()
 	glow_mat.albedo_color = rim_col
 	glow_mat.metallic = 0.55 if not is_neon else 0.25
@@ -734,11 +756,13 @@ func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: boo
 				var tm := TorusMesh.new()
 				tm.inner_radius = 0.34
 				tm.outer_radius = 0.42
+				tm.rings = 16
+				tm.ring_segments = 6
 				tor.mesh = tm
 				tor.position = Vector3(side_x, 0.0, 0.0)
 				tor.rotation_degrees = Vector3(0.0, 0.0, 90.0)
 				tor.material_override = glow_mat
-				pivot.add_child(tor)
+				addon_root.add_child(tor)
 				for s in 6:
 					var a := float(s) * TAU / 6.0
 					var blade := MeshInstance3D.new()
@@ -748,17 +772,19 @@ func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: boo
 					blade.position = Vector3(side_x, sin(a) * 0.19, cos(a) * 0.19)
 					blade.rotation.x = a
 					blade.material_override = glow_mat
-					pivot.add_child(blade)
+					addon_root.add_child(blade)
 			"inferno":
 				var hub := MeshInstance3D.new()
 				var htm := TorusMesh.new()
 				htm.inner_radius = 0.16
 				htm.outer_radius = 0.24
+				htm.rings = 14
+				htm.ring_segments = 6
 				hub.mesh = htm
 				hub.position = Vector3(side_x, 0.0, 0.0)
 				hub.rotation_degrees = Vector3(0.0, 0.0, 90.0)
 				hub.material_override = glow_mat
-				pivot.add_child(hub)
+				addon_root.add_child(hub)
 				for s in 8:
 					var a := float(s) * TAU / 8.0
 					var fin := MeshInstance3D.new()
@@ -768,26 +794,30 @@ func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: boo
 					fin.position = Vector3(side_x, sin(a) * 0.26, cos(a) * 0.26)
 					fin.rotation.x = a + 0.42
 					fin.material_override = glow_mat if s % 2 == 0 else chrome
-					pivot.add_child(fin)
+					addon_root.add_child(fin)
 			"plasma":
 				for rads in [[0.20, 0.26], [0.36, 0.42]]:
 					var ring := MeshInstance3D.new()
 					var rm := TorusMesh.new()
 					rm.inner_radius = float(rads[0])
 					rm.outer_radius = float(rads[1])
+					rm.rings = 16
+					rm.ring_segments = 6
 					ring.mesh = rm
 					ring.position = Vector3(side_x, 0.0, 0.0)
 					ring.rotation_degrees = Vector3(0.0, 0.0, 90.0)
 					ring.material_override = glow_mat
-					pivot.add_child(ring)
+					addon_root.add_child(ring)
 				var cap := MeshInstance3D.new()
 				var cs := SphereMesh.new()
 				cs.radius = 0.13
 				cs.height = 0.26
+				cs.radial_segments = 10
+				cs.rings = 5
 				cap.mesh = cs
 				cap.position = Vector3(side_x, 0.0, 0.0)
 				cap.material_override = chrome
-				pivot.add_child(cap)
+				addon_root.add_child(cap)
 			"spike":
 				var cone_m := MeshInstance3D.new()
 				var cm := CylinderMesh.new()
@@ -799,17 +829,20 @@ func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: boo
 				cone_m.position = Vector3(side_x + signf(side_x) * 0.11, 0.0, 0.0)
 				cone_m.rotation_degrees = Vector3(0.0, 0.0, -90.0 if side_x > 0.0 else 90.0)
 				cone_m.material_override = chrome
-				pivot.add_child(cone_m)
+				addon_root.add_child(cone_m)
 				for s in 8:
 					var a := float(s) * TAU / 8.0
 					var stud := MeshInstance3D.new()
 					var sm := SphereMesh.new()
 					sm.radius = 0.045
 					sm.height = 0.09
+					sm.radial_segments = 8
+					sm.rings = 4
 					stud.mesh = sm
 					stud.position = Vector3(side_x, sin(a) * 0.37, cos(a) * 0.37)
 					stud.material_override = chrome
-					pivot.add_child(stud)
+					addon_root.add_child(stud)
+	_disable_shadows_recursive(addon_root)
 
 
 func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> void:
@@ -871,11 +904,12 @@ func _add_glove_torus(parent: Node3D, z_pos: float, inner_r: float, outer_r: flo
 	var tor := TorusMesh.new()
 	tor.inner_radius = inner_r
 	tor.outer_radius = outer_r
-	tor.rings = 28
-	tor.ring_segments = 10
+	tor.rings = 16
+	tor.ring_segments = 6
 	m.mesh = tor
 	m.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 	m.position = Vector3(0.0, 0.0, z_pos)
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.material_override = mat
 	parent.add_child(m)
 
@@ -889,6 +923,7 @@ func _add_cuff_ribs(parent: Node3D, rib_mat: Material, count: int = 8) -> void:
 		rib.mesh = bm
 		rib.position = Vector3(cos(a) * 0.548, sin(a) * 0.548, 0.54)
 		rib.rotation.z = a + PI * 0.5
+		rib.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rib.material_override = rib_mat
 		parent.add_child(rib)
 
@@ -1509,8 +1544,11 @@ func _decor_spiked_glove(visual: Node3D) -> void:
 		var rs := SphereMesh.new()
 		rs.radius = 0.076
 		rs.height = 0.152
+		rs.radial_segments = 8
+		rs.rings = 4
 		rivet.mesh = rs
 		rivet.position = Vector3(cos(a) * 0.550, sin(a) * 0.550, 0.54)
+		rivet.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		rivet.material_override = chrome_spike
 		visual.add_child(rivet)
 	var spikes := [
@@ -1534,8 +1572,9 @@ func _decor_spiked_glove(visual: Node3D) -> void:
 		wm.bottom_radius = r_sp * 1.18
 		wm.top_radius = r_sp * 1.02
 		wm.height = 0.055
-		wm.radial_segments = 12
+		wm.radial_segments = 8
 		washer.mesh = wm
+		washer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		washer.material_override = collar_mat
 		_orient_to_normal(washer, pos + nrm * 0.012, nrm)
 		visual.add_child(washer)
@@ -1544,8 +1583,9 @@ func _decor_spiked_glove(visual: Node3D) -> void:
 		cm.bottom_radius = r_sp
 		cm.top_radius = 0.008
 		cm.height = h_sp
-		cm.radial_segments = 14
+		cm.radial_segments = 8
 		cone.mesh = cm
+		cone.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cone.material_override = chrome_spike
 		_orient_to_normal(cone, pos + nrm * (h_sp * 0.34), nrm)
 		visual.add_child(cone)

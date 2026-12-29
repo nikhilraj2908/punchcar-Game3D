@@ -1,0 +1,13 @@
+Punch Car | Recorded match & background audio
+
+Porsche 911 engine recording (C_Porsche_911.wav)
+porsche_low.wav, porsche_mid.wav, porsche_high.wav - phase-aligned, equal-power crossfaded, and level-matched mono WAV loops extracted from C_Porsche_911.wav.
+
+CC0 1.0 sources (marked CC0 1.0 on 28 December 2026, https://creativecommons.org/publicdomain/zero/1.0/):
+
+audible-edge - Chrysler LHS tire squeal 03, Freesound HQ MP3 preview
+skid.ogg  https://freesound.org/people/audible-edge/sounds/71738/
+(Trimmed, filtered, crossfaded, level matched and encoded as mono Ogg Vorbis.)
+
+Umplix - Super Wreck Roadway (loop), original WAV converted to Ogg Vorbis
+roadway.ogg https://opengameart.org/content/super-wreck-roadway

@@ -3,6 +3,7 @@ extends Node
 
 var _players: Array[AudioStreamPlayer] = []
 var _next_idx := 0
+var _wav_cache: Dictionary = {}
 var listener_pos := Vector3.ZERO
 var listener_valid := false
 const SAMPLE_RATE := 22050
@@ -193,21 +194,24 @@ func play_victory_fanfare(gain: float = GAIN_PLAYER) -> void:
 func play_crowd_cheer(gain: float = 0.65) -> void:
 	if gain <= 0.005 or GameConfig.muted or _players.is_empty():
 		return
-	var dur := 1.45
-	var count := int(SAMPLE_RATE * dur)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var smooth := 0.0
-	for i in count:
-		var t := float(i) / float(count)
-		var env := sin(minf(1.0, t * 4.5) * PI * 0.5) * pow(maxf(0.0, 1.0 - t), 0.85)
-		var raw := randf_range(-1.0, 1.0)
-		smooth = lerpf(smooth, raw, 0.22)
-		var crowd := (smooth * 0.72 + raw * 0.28 + sin(t * 28.0) * 0.10 * smooth) * env * 0.28 * gain
-		var sample := clampi(int(crowd * 32767.0), -32768, 32767)
-		data[i * 2] = sample & 0xFF
-		data[i * 2 + 1] = (sample >> 8) & 0xFF
-	_dispatch_wav(data)
+	var key := "crowd_cheer"
+	if not _wav_cache.has(key):
+		var dur := 1.45
+		var count := int(SAMPLE_RATE * dur)
+		var data := PackedByteArray()
+		data.resize(count * 2)
+		var smooth := 0.0
+		for i in count:
+			var t := float(i) / float(count)
+			var env := sin(minf(1.0, t * 4.5) * PI * 0.5) * pow(maxf(0.0, 1.0 - t), 0.85)
+			var raw := randf_range(-1.0, 1.0)
+			smooth = lerpf(smooth, raw, 0.22)
+			var crowd := (smooth * 0.72 + raw * 0.28 + sin(t * 28.0) * 0.10 * smooth) * env * 0.35
+			var sample := clampi(int(crowd * 32767.0), -32768, 32767)
+			data[i * 2] = sample & 0xFF
+			data[i * 2 + 1] = (sample >> 8) & 0xFF
+		_wav_cache[key] = _make_wav(data)
+	_dispatch_stream(_wav_cache[key], linear_to_db(clampf(0.28 * gain / 0.35, 0.001, 2.0)))
 
 
 func play_firework_burst(gain: float = 0.72) -> void:
@@ -240,21 +244,24 @@ func play_car_land(gain: float = GAIN_PLAYER) -> void:
 func play_engine_rev(gain: float = GAIN_PLAYER) -> void:
 	if gain <= 0.005 or GameConfig.muted or _players.is_empty():
 		return
-	var dur := 0.85
-	var count := int(SAMPLE_RATE * dur)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var phase := 0.0
-	for i in count:
-		var t := float(i) / float(count)
-		var f := lerpf(85.0, 235.0, sin(t * PI * 0.72))
-		phase += TAU * f / float(SAMPLE_RATE)
-		var env := sin(minf(1.0, t * 5.0) * PI * 0.5) * (1.0 - t * 0.65) * 0.26 * gain
-		var wave_val := (sin(phase) * 0.65 + sin(phase * 2.0) * 0.28 + sin(phase * 3.0) * 0.15) * env
-		var sample := clampi(int(wave_val * 32767.0), -32768, 32767)
-		data[i * 2] = sample & 0xFF
-		data[i * 2 + 1] = (sample >> 8) & 0xFF
-	_dispatch_wav(data)
+	var key := "engine_rev"
+	if not _wav_cache.has(key):
+		var dur := 0.85
+		var count := int(SAMPLE_RATE * dur)
+		var data := PackedByteArray()
+		data.resize(count * 2)
+		var phase := 0.0
+		for i in count:
+			var t := float(i) / float(count)
+			var f := lerpf(85.0, 235.0, sin(t * PI * 0.72))
+			phase += TAU * f / float(SAMPLE_RATE)
+			var env := sin(minf(1.0, t * 5.0) * PI * 0.5) * (1.0 - t * 0.65) * 0.40
+			var wave_val := (sin(phase) * 0.65 + sin(phase * 2.0) * 0.28 + sin(phase * 3.0) * 0.15) * env
+			var sample := clampi(int(wave_val * 32767.0), -32768, 32767)
+			data[i * 2] = sample & 0xFF
+			data[i * 2 + 1] = (sample >> 8) & 0xFF
+		_wav_cache[key] = _make_wav(data)
+	_dispatch_stream(_wav_cache[key], linear_to_db(clampf(0.26 * gain / 0.40, 0.001, 2.0)))
 
 
 func play_reward_chime(gain: float = GAIN_PLAYER) -> void:
@@ -264,75 +271,83 @@ func play_reward_chime(gain: float = GAIN_PLAYER) -> void:
 
 
 func _play_arpeggio(freqs: Array, step_gap: float, note_dur: float, vol: float) -> void:
-	if GameConfig.muted or _players.is_empty():
+	if GameConfig.muted or _players.is_empty() or vol <= 0.001:
 		return
-	var total_dur := step_gap * float(maxi(0, freqs.size() - 1)) + note_dur
-	var count := int(SAMPLE_RATE * total_dur)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var accum := PackedFloat32Array()
-	accum.resize(count)
+	var key := "arp_%s_%.3f_%.3f" % [str(freqs), step_gap, note_dur]
+	if not _wav_cache.has(key):
+		var total_dur := step_gap * float(maxi(0, freqs.size() - 1)) + note_dur
+		var count := int(SAMPLE_RATE * total_dur)
+		var data := PackedByteArray()
+		data.resize(count * 2)
+		var accum := PackedFloat32Array()
+		accum.resize(count)
 
-	for n in freqs.size():
-		var start_i := int(n * step_gap * SAMPLE_RATE)
-		var note_len := int(note_dur * SAMPLE_RATE)
-		var f := float(freqs[n])
-		var phase := 0.0
-		for j in note_len:
-			var idx := start_i + j
-			if idx >= count:
-				break
-			var t := float(j) / float(note_len)
-			phase += TAU * f / float(SAMPLE_RATE)
-			var env := (1.0 - t) * vol
-			accum[idx] += sin(phase) * env
+		for n in freqs.size():
+			var start_i := int(n * step_gap * SAMPLE_RATE)
+			var note_len := int(note_dur * SAMPLE_RATE)
+			var f := float(freqs[n])
+			var phase := 0.0
+			for j in note_len:
+				var idx := start_i + j
+				if idx >= count:
+					break
+				var t := float(j) / float(note_len)
+				phase += TAU * f / float(SAMPLE_RATE)
+				accum[idx] += sin(phase) * (1.0 - t) * 0.40
 
-	for i in count:
-		var sample := clampi(int(accum[i] * 32767.0), -32768, 32767)
-		data[i * 2] = sample & 0xFF
-		data[i * 2 + 1] = (sample >> 8) & 0xFF
-	_dispatch_wav(data)
+		for i in count:
+			var sample := clampi(int(accum[i] * 32767.0), -32768, 32767)
+			data[i * 2] = sample & 0xFF
+			data[i * 2 + 1] = (sample >> 8) & 0xFF
+		_wav_cache[key] = _make_wav(data)
+	_dispatch_stream(_wav_cache[key], linear_to_db(clampf(vol / 0.40, 0.001, 2.0)))
 
 
 func _play_noise(dur: float, vol: float) -> void:
-	if GameConfig.muted or _players.is_empty():
+	if GameConfig.muted or _players.is_empty() or vol <= 0.001:
 		return
-	var count := int(SAMPLE_RATE * dur)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	for i in count:
-		var t := float(i) / float(count)
-		var env := (1.0 - t) * (1.0 - t) * vol
-		var sample := clampi(int(randf_range(-1.0, 1.0) * env * 32767.0), -32768, 32767)
-		data[i * 2] = sample & 0xFF
-		data[i * 2 + 1] = (sample >> 8) & 0xFF
-	_dispatch_wav(data)
+	var key := "noise_%.3f" % dur
+	if not _wav_cache.has(key):
+		var count := int(SAMPLE_RATE * dur)
+		var data := PackedByteArray()
+		data.resize(count * 2)
+		for i in count:
+			var t := float(i) / float(count)
+			var env := (1.0 - t) * (1.0 - t)
+			var sample := clampi(int(randf_range(-1.0, 1.0) * env * 32767.0), -32768, 32767)
+			data[i * 2] = sample & 0xFF
+			data[i * 2 + 1] = (sample >> 8) & 0xFF
+		_wav_cache[key] = _make_wav(data)
+	_dispatch_stream(_wav_cache[key], linear_to_db(clampf(vol, 0.001, 1.0)))
 
 
 func _play_tone(freq_start: float, freq_end: float, dur: float, vol: float) -> void:
-	if GameConfig.muted or _players.is_empty():
+	if GameConfig.muted or _players.is_empty() or vol <= 0.001:
 		return
-	var count := int(SAMPLE_RATE * dur)
-	var data := PackedByteArray()
-	data.resize(count * 2)
-	var phase := 0.0
-	for i in count:
-		var t := float(i) / float(count)
-		var f := lerpf(freq_start, freq_end, t)
-		phase += TAU * f / float(SAMPLE_RATE)
-		var env := (1.0 - t) * vol
-		var sample := clampi(int(sin(phase) * env * 32767.0), -32768, 32767)
-		data[i * 2] = sample & 0xFF
-		data[i * 2 + 1] = (sample >> 8) & 0xFF
-	_dispatch_wav(data)
+	var key := "tone_%.1f_%.1f_%.3f" % [freq_start, freq_end, dur]
+	if not _wav_cache.has(key):
+		var count := int(SAMPLE_RATE * dur)
+		var data := PackedByteArray()
+		data.resize(count * 2)
+		var phase := 0.0
+		for i in count:
+			var t := float(i) / float(count)
+			var f := lerpf(freq_start, freq_end, t)
+			phase += TAU * f / float(SAMPLE_RATE)
+			var env := 1.0 - t
+			var sample := clampi(int(sin(phase) * env * 32767.0), -32768, 32767)
+			data[i * 2] = sample & 0xFF
+			data[i * 2 + 1] = (sample >> 8) & 0xFF
+		_wav_cache[key] = _make_wav(data)
+	_dispatch_stream(_wav_cache[key], linear_to_db(clampf(vol, 0.001, 1.0)))
 
 
-func _dispatch_wav(data: PackedByteArray) -> void:
+func _make_wav(data: PackedByteArray) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
 	wav.format = AudioStreamWAV.FORMAT_16_BITS
 	wav.mix_rate = SAMPLE_RATE
 	wav.data = data
-	_dispatch_stream(wav)
+	return wav
 
 
 func _dispatch_stream(stream: AudioStream, db_vol: float = 0.0) -> void:
@@ -343,3 +358,144 @@ func _dispatch_stream(stream: AudioStream, db_vol: float = 0.0) -> void:
 	p.volume_db = db_vol
 	p.stream = stream
 	p.play()
+
+
+# Recorded driving mix and continuous background music. All levels in dB.
+const MOTOR_DB := -10.5
+const TYRES_DB := -17.0
+const BG_MUSIC_DB := -27.0
+const DRIVE_LOOPS := [
+	"res://audio/drive/porsche_low.wav",
+	"res://audio/drive/porsche_mid.wav",
+	"res://audio/drive/porsche_high.wav",
+	"res://audio/drive/skid.ogg",
+]
+const BG_MUSIC_PATH := "res://audio/drive/roadway.ogg"
+var _drive: Array[AudioStreamPlayer] = []
+var _bg_player: AudioStreamPlayer = null
+var _rev := 0.0
+
+
+func _process(delta: float) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	_mix_bg_music(delta)
+	_mix_drive(get_tree().current_scene, delta)
+
+
+func _configure_loop_stream(stream: AudioStream) -> void:
+	if stream is AudioStreamOggVorbis:
+		(stream as AudioStreamOggVorbis).loop = true
+	elif stream is AudioStreamWAV:
+		var wav := stream as AudioStreamWAV
+		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		if wav.loop_end <= 0:
+			var bytes_per_sample := 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
+			var channels := 2 if wav.stereo else 1
+			wav.loop_begin = 0
+			wav.loop_end = int(wav.data.size() / maxi(1, bytes_per_sample * channels))
+
+
+func _mix_bg_music(delta: float) -> void:
+	if GameConfig.muted:
+		if is_instance_valid(_bg_player):
+			if _bg_player.playing:
+				_bg_player.stop()
+			_bg_player.volume_db = -80.0
+		return
+	if not is_instance_valid(_bg_player):
+		var clip := load(BG_MUSIC_PATH) as AudioStream
+		if clip == null:
+			return
+		_configure_loop_stream(clip)
+		_bg_player = AudioStreamPlayer.new()
+		_bg_player.stream = clip
+		_bg_player.pitch_scale = 1.0
+		_bg_player.volume_db = -80.0
+		add_child(_bg_player)
+	_fade_player(_bg_player, db_to_linear(BG_MUSIC_DB), delta, 2.5)
+
+
+func _compute_drive_mix(kart: Node, delta: float) -> Dictionary:
+	var motor := 0.0
+	var scrub := 0.0
+	var rev_target := 0.0
+	if is_instance_valid(kart) and kart.is_alive and not kart.is_falling:
+		var speed_norm := clampf(absf(float(kart.speed)) / 32.26, 0.0, 1.0)
+		var throttle := float(kart.throttle_input)
+		var boosting := float(kart.boost_timer) > 0.0
+		var accel_drive := clampf((throttle - 1.05) / 0.40, 0.0, 1.0)
+		if not GameConfig.auto_accelerate and throttle > 0.1:
+			accel_drive = maxf(accel_drive, clampf(throttle, 0.0, 1.0))
+		if boosting:
+			accel_drive = 1.0
+		rev_target = clampf(speed_norm * 0.62 + accel_drive * 0.38, 0.0, 1.0) + (0.14 if boosting else 0.0)
+		var motor_gain := 0.25 + 0.30 * speed_norm + 0.45 * accel_drive + (0.10 if boosting else 0.0)
+		if throttle < -0.1:
+			rev_target = clampf(speed_norm * 0.55 + 0.12, 0.0, 0.65)
+			motor_gain = 0.28 + 0.28 * speed_norm
+		motor = db_to_linear(MOTOR_DB) * clampf(motor_gain, 0.0, 1.12)
+		if kart.is_on_floor():
+			scrub = smoothstep(0.20, 0.75, speed_norm) * smoothstep(0.28, 0.95, absf(float(kart._steer_visual)))
+		elif speed_norm > 0.05:
+			motor *= 0.58
+	_rev = lerpf(_rev, rev_target, 1.0 - exp(-7.5 * delta))
+	return {"motor": motor, "scrub": scrub, "rev": _rev}
+
+
+func _mix_drive(scene: Node, delta: float) -> void:
+	var in_match := is_instance_valid(scene) and scene.scene_file_path == "res://scenes/Match3D.tscn"
+	if not in_match or GameConfig.muted:
+		for p in _drive:
+			if p.playing:
+				p.stop()
+			p.volume_db = -80.0
+		_rev = 0.0
+		return
+	if not scene.get("playing"):
+		for p in _drive:
+			_fade_player(p, 0.0, delta, 5.0)
+		_rev = 0.0
+		return
+	if _drive.is_empty():
+		for path in DRIVE_LOOPS:
+			var clip := load(path) as AudioStream
+			if clip == null:
+				continue
+			_configure_loop_stream(clip)
+			var player := AudioStreamPlayer.new()
+			player.stream = clip
+			player.volume_db = -80.0
+			add_child(player)
+			_drive.append(player)
+	if _drive.size() < 4:
+		return
+	var mix := _compute_drive_mix(scene.get("player_kart"), delta)
+	var motor: float = float(mix["motor"])
+	var scrub: float = float(mix["scrub"])
+	# Equal-power fades across Porsche 911 loops, pitched to matching RPM fundamentals.
+	var first := smoothstep(0.26, 0.54, _rev) * PI * 0.5
+	var second := smoothstep(0.58, 0.86, _rev) * PI * 0.5
+	var hz := 100.0 + 92.0 * _rev
+	_drive[0].pitch_scale = clampf(hz / 120.0, 0.78, 1.38)
+	_drive[1].pitch_scale = clampf(hz / 144.0, 0.78, 1.38)
+	_drive[2].pitch_scale = clampf(hz / 164.0, 0.78, 1.38)
+	_drive[3].pitch_scale = 0.86 + _rev * 0.18
+	_fade_player(_drive[0], motor * maxf(0.0, cos(first)), delta, 18.0)
+	_fade_player(_drive[1], motor * maxf(0.0, sin(first) * cos(second)), delta, 18.0)
+	_fade_player(_drive[2], motor * sin(second), delta, 18.0)
+	_fade_player(_drive[3], scrub * db_to_linear(TYRES_DB), delta, 14.0)
+
+
+func _fade_player(p: AudioStreamPlayer, target: float, dt: float, rate: float) -> void:
+	if not is_instance_valid(p):
+		return
+	var level := lerpf(db_to_linear(p.volume_db), target, 1.0 - exp(-rate * dt))
+	if level < 0.0004 and target < 0.0004:
+		if p.playing:
+			p.stop()
+		p.volume_db = -80.0
+		return
+	p.volume_db = linear_to_db(maxf(level, 0.0001))
+	if not p.playing:
+		p.play()

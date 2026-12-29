@@ -88,8 +88,6 @@ func build(arena) -> void:
 
 
 func _style_antarctica_materials(model: Node3D) -> void:
-	var track_root := model.find_child("TrackModels", true, false)
-	var floor_root := model.find_child("BattleAntarcticaFloor", true, false)
 	var water_mat := ShaderMaterial.new()
 	water_mat.shader = WATER_SHADER
 	var snow_tint: Dictionary = {}
@@ -98,11 +96,7 @@ func _style_antarctica_materials(model: Node3D) -> void:
 		var mi := mi_n as MeshInstance3D
 		if mi.mesh == null:
 			continue
-		var in_track: bool = track_root != null and track_root.is_ancestor_of(mi)
-		if not in_track:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		elif floor_root != null and floor_root.is_ancestor_of(mi):
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.get_active_material(s) as StandardMaterial3D
