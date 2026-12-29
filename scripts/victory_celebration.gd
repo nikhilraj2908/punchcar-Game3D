@@ -819,8 +819,8 @@ func _find_safe_presentation_transform(arena: Arena3D, kart: Kart3D, surv_radius
 
 
 func _is_spot_hazard_free(arena: Arena3D, pos: Vector3, surv_radius: float) -> bool:
-	var max_x := Arena3D.HALF_W - 22.0
-	var max_z := Arena3D.HALF_H - 20.0
+	var max_x := Arena3D.PILOT.half_w() - 22.0
+	var max_z := Arena3D.PILOT.half_h() - 20.0
 	if absf(pos.x) > max_x or absf(pos.z) > max_z:
 		return false
 	if Vector2(pos.x, pos.z).length() > surv_radius - 13.5:
@@ -910,7 +910,7 @@ func _best_open_facing_yaw(space_state: PhysicsDirectSpaceState3D, arena: Arena3
 			var d := 26.0 if hit.is_empty() else start_p.distance_to(hit["position"] as Vector3)
 			front_clear = minf(front_clear, d)
 			var cam_probe := gpos + dir * 18.0
-			if absf(cam_probe.x) > Arena3D.HALF_W - 6.0 or absf(cam_probe.z) > Arena3D.HALF_H - 6.0 or Vector2(cam_probe.x, cam_probe.z).length() > surv_radius - 2.5:
+			if absf(cam_probe.x) > Arena3D.PILOT.half_w() - 6.0 or absf(cam_probe.z) > Arena3D.PILOT.half_h() - 6.0 or Vector2(cam_probe.x, cam_probe.z).length() > surv_radius - 2.5:
 				front_clear = minf(front_clear, 8.0)
 			for p in arena.pits:
 				var pit_pos: Vector3 = p["pos"]

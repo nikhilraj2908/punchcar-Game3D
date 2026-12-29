@@ -107,6 +107,7 @@ func _ready() -> void:
 func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
 	player = p_player
 	arena = p_arena
+	_reposition_controls()
 	steer_vector = Vector2.ZERO
 	reverse_held = false
 	punch_held = false
@@ -158,6 +159,14 @@ func _reposition_controls() -> void:
 	_rev_center = Vector2(325.0, vp.y - 88.0)
 	_punch_center = Vector2(vp.x - 160.0, vp.y - 155.0)
 	_power_center = Vector2(vp.x - 345.0, vp.y - 110.0)
+	if Arena3D.PILOT.enabled():
+		_joy_rest_center = Vector2(125,vp.y-125)
+		if _joy_touch_id == -1:
+			_joy_center = _joy_rest_center
+			_joy_knob = _joy_center
+		_rev_center = Vector2(260,vp.y-66)
+		_punch_center = Vector2(vp.x-130,vp.y-125)
+		_power_center = Vector2(vp.x-290,vp.y-86)
 	_controls_layer.queue_redraw()
 
 
@@ -1335,7 +1344,7 @@ class TouchOverlay extends Control:
 				_update_joy(ev.position)
 
 	func _on_down(idx: int, pos: Vector2) -> void:
-		if pos.distance_to(hud._punch_center) <= 138.0 and _punch_id == -1:
+		if pos.distance_to(hud._punch_center) <= (112.0 if Arena3D.PILOT.enabled() else 138.0) and _punch_id == -1:
 			_punch_id = idx
 			hud.punch_held = true
 		elif pos.distance_to(hud._power_center) <= 65.0:
@@ -1392,6 +1401,8 @@ class TouchOverlay extends Control:
 		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
 			return
 		var joy: Vector2 = hud._joy_center
+		var sc := .79 if Arena3D.PILOT.enabled() else 1.0
+		draw_set_transform(joy*(1.0-sc),0,Vector2.ONE*sc)
 		ART.action_rim(self, joy, 105, ART.CYAN)
 		for i in 4:
 			var direction := Vector2.RIGHT.rotated(i*PI/2)
@@ -1403,11 +1414,13 @@ class TouchOverlay extends Control:
 		ART.centered(self,"STEER",joy+Vector2(0,130),18)
 
 		var rev: Vector2 = hud._rev_center
+		draw_set_transform(rev*(1.0-sc),0,Vector2.ONE*sc)
 		ART.action_rim(self,rev,43,ART.AMBER,hud.reverse_held)
 		ART.icon(self,ART.REVERSE,rev-Vector2(0,6),46)
 		ART.centered(self,"REV",rev+Vector2(0,29),13)
 
 		var punch: Vector2 = hud._punch_center
+		draw_set_transform(punch*(1.0-sc),0,Vector2.ONE*sc)
 		var has_gun: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.MACHINE_GUN)
 		var has_spin: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.SPIN_360)
 		var charge: float = hud.player._punch_charge if is_instance_valid(hud.player) else 0.0
@@ -1446,6 +1459,7 @@ class TouchOverlay extends Control:
 		var held: int = hud.player.held_power if is_instance_valid(hud.player) else 0
 		var p_col := GameConfig.get_power_color(held) if held != 0 else Color("#427080")
 		var pc: Vector2 = hud._power_center
+		draw_set_transform(pc*(1.0-sc),0,Vector2.ONE*sc)
 		ART.action_rim(self,pc,57,p_col,held!=0)
 		ART.icon(self,ART.POWER,pc-Vector2(0,12),53,Color.WHITE if held!=0 else Color(0.65,0.78,0.82,0.55))
 		ART.centered(self,"POWER" if held!=0 else "POWER [E]",pc+Vector2(0,36),13)
@@ -1456,6 +1470,8 @@ class TouchOverlay extends Control:
 			draw_rect(pill_r, Color(0.028, 0.082, 0.16, 0.92))
 			draw_rect(pill_r, p_col, false, 1.8)
 			ART.centered(self, held_name, pc + Vector2(0.0, -72.0), 13, p_col.lightened(0.25))
+
+		draw_set_transform(Vector2.ZERO)
 
 
 class RadarView extends Control:
@@ -1477,8 +1493,8 @@ class RadarView extends Control:
 		draw_line(c-Vector2(0,r*0.69),c+Vector2(0,r*0.69),Color(0.2,0.55,0.7,0.3),1,true)
 		if arena == null:
 			return
-		var sx := r * 0.69 / Arena3D.HALF_W
-		var sz := r * 0.69 / Arena3D.HALF_H
+		var sx := r * 0.69 / Arena3D.PILOT.half_w()
+		var sz := r * 0.69 / Arena3D.PILOT.half_h()
 		# Pits & Trap Circles
 		for p in arena.pits:
 			var pp: Vector3 = p["pos"]

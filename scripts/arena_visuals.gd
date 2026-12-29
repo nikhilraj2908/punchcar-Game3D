@@ -9,8 +9,9 @@ const SURFACES := [
 	preload("res://assets/gameplay/arena/floor_volcano.png"),
 	preload("res://assets/gameplay/arena/floor_skydeck.svg"),
 ]
-const W := 175.0
-const H := 120.0
+const PILOT := preload("res://scripts/cyber_pilot.gd")
+var W := 175.0
+var H := 120.0
 var accent := Color("#25e9ff")
 var amber := Color("#ff9e34")
 var metal: StandardMaterial3D
@@ -30,6 +31,12 @@ static func floor_material(index: int) -> ShaderMaterial:
 	m.set_shader_parameter("tile_size", [32.0, 36.0, 50.0, 45.0, 24.0][idx])
 	m.set_shader_parameter("surface_metallic", [0.42, 0.13, 0.08, 0.05, 0.0][idx])
 	m.set_shader_parameter("surface_roughness", [0.55, 0.82, 0.32, 0.91, 0.82][idx])
+	if idx == 0:
+		m.set_shader_parameter("polished_cyber",true)
+		m.set_shader_parameter("cyber_color",PILOT.FLOOR_COLOR)
+		m.set_shader_parameter("cyber_normal",PILOT.FLOOR_NORMAL)
+		m.set_shader_parameter("cyber_rough",PILOT.FLOOR_ROUGH)
+		m.set_shader_parameter("corner_center",Vector2(92.0*PILOT.CYBER_W/175.0,60.0*PILOT.CYBER_H/120.0))
 	return m
 
 static func material(c: Color, metallic: float = 0.0, roughness: float = 0.6, emission: float = 0.0) -> StandardMaterial3D:
@@ -102,6 +109,8 @@ static func batch(parent: Node3D, label: String, dims: Vector3, mat: Material, t
 
 func build(index: int) -> void:
 	name = "ArenaVisuals"
+	W = PILOT.half_w()
+	H = PILOT.half_h()
 	rng.seed = 91273 + index
 	accent = GameConfig.ARENAS[index]["accent"]
 	metal = material(Color("#16212c"), 0.55, 0.5)
@@ -115,7 +124,9 @@ func build(index: int) -> void:
 		warning = material(Color("#ff8508"), 0.1, 0.4, 0.4)
 	_build_perimeter()
 	match index:
-		0: _stadium()
+		0:
+			_stadium()
+			_cyber_polish()
 		1: _rooftop()
 		2: _glacier()
 		3: _volcano()
@@ -127,7 +138,7 @@ func build(index: int) -> void:
 			return
 	_floodlights()
 	for child_n in find_children("*", "GeometryInstance3D", true, false):
-		if child_n.name != "ArmoredWallPanels":
+		if child_n.name not in ["ArmoredWallPanels","CyberButtress","CyberTerraceRoof","CyberRecessedArmor"]:
 			(child_n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_perimeter() -> void:
@@ -157,8 +168,8 @@ func _build_perimeter() -> void:
 		return
 	# Four apron strips leave the recessed pits unobstructed.
 	for s in [-1.0, 1.0]:
-		box(self, "OuterApron", Vector3(0, -1.5, s * 300), Vector3(900, 2, 350), metal)
-		box(self, "OuterApron", Vector3(s * 310, -1.5, 0), Vector3(260, 2, 250), metal)
+		box(self, "OuterApron", Vector3(0,-1.5,s*(H+180)), Vector3(900, 2, 350), metal)
+		box(self, "OuterApron", Vector3(s*(W+135),-1.5,0), Vector3(260,2,H*2+10), metal)
 
 func _stadium() -> void:
 	var seat_mat := material(Color("#25374d"), 0.25, 0.64)
@@ -185,11 +196,80 @@ func _stadium() -> void:
 	batch(self, "StadiumSeatBlocks", Vector3(4.5, 2.0, 3.4), seat_mat, seats)
 	batch(self, "CrowdLights", Vector3(0.7, 0.7, 0.7), warning, lamps)
 	# Large, physical electronic display beyond the far wall.
-	box(self, "JumbotronHousing", Vector3(0, 35, -164), Vector3(68, 28, 5), armor)
-	box(self, "JumbotronDisplay", Vector3(0, 35, -160.8), Vector3(63, 23, 0.8), metal)
+	box(self, "JumbotronHousing", Vector3(0,35,-H-44), Vector3(68, 28, 5), armor)
+	box(self, "JumbotronDisplay", Vector3(0,35,-H-40.8), Vector3(63, 23, 0.8), metal)
 	for i in 3:
-		var bar := box(self, "JumbotronSlash", Vector3(-13+13*i,35,-160.15), Vector3(8,16,0.55), neon)
+		var bar := box(self, "JumbotronSlash", Vector3(-13+13*i,35,-H-40.15), Vector3(8,16,0.55), neon)
 		bar.rotation.z = -0.36
+
+func _cyber_polish() -> void:
+	var deep := material(Color("#1b2935"),0.55,0.52)
+	var steel := material(Color("#526679"),0.66,0.40)
+	var gold := material(Color("#c17c23"),0.25,0.53)
+	var cool := material(Color("#44d6f4"),0.18,0.46,1.10)
+	var warm := material(Color("#ff9a40"),0.10,0.49,1.0)
+	var transforms: Array[Transform3D] = []
+	var large_panels: Array[Transform3D] = []
+	var edge_segments: Array[Transform3D] = []
+	var seams: Array[Transform3D] = []
+	for side in 4:
+		var along := side < 2
+		var sign_dir := -1.0 if side%2==0 else 1.0
+		var extent := W if along else H
+		var half := H if along else W
+		var yaw := 0.0 if along else PI/2.0
+		var b := Basis(Vector3.UP,yaw)
+		var count := int(extent*2.0/17.0)
+		for j in count:
+			var u := -extent+(j+0.5)*extent*2.0/count
+			var p := Vector3(u,4.35,sign_dir*(half+0.35)) if along else Vector3(sign_dir*(half+0.35),4.35,u)
+			var wall_yaw := PI if side==0 else (0.0 if side==1 else (-PI/2.0 if side==2 else PI/2.0))
+			transforms.append(Transform3D(Basis(Vector3.UP,wall_yaw),p))
+			large_panels.append(Transform3D(b,p+Vector3(0,2.0,0)))
+			edge_segments.append(Transform3D(b,p+Vector3(0,4.3,0)))
+			# restrained painted hazard hatching, just inside the perimeter.
+			var floor_p := Vector3(u,0.035,sign_dir*(half-5.2)) if along else Vector3(sign_dir*(half-5.2),0.035,u)
+			for k in 3:
+				seams.append(Transform3D(Basis(Vector3.UP,yaw+0.48),floor_p+b.x*(k-1)*2.2))
+		# elevated exterior canopy creates a readable arena silhouette.
+		var roof_p := Vector3(0,28,sign_dir*(half+38)) if along else Vector3(sign_dir*(half+38),28,0)
+		box(self,"CyberTerraceRoof",roof_p,Vector3(extent*2,1.1,6),deep,yaw)
+		box(self,"CanopyLight",roof_p+Vector3(0,-.7,0),Vector3(extent*1.85,.22,.35),cool,yaw)
+		for j in 4:
+			var u := (-.80+j*.53)*extent
+			var p := Vector3(u,13,sign_dir*(half+44)) if along else Vector3(sign_dir*(half+44),13,u)
+			box(self,"CyberButtress",p,Vector3(4.2,26,5.3),steel,yaw)
+			box(self,"PillarAmber",p+Vector3(0,2,0),Vector3(.42,10,5.42),warm,yaw)
+	var wall_inst := MultiMeshInstance3D.new()
+	wall_inst.name = "CyberRecessedArmor"
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = PILOT.wall_mesh()
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i,transforms[i])
+	wall_inst.multimesh = mm
+	wall_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	add_child(wall_inst)
+	batch(self,"CyberArmorUpper",Vector3(8.7,.8,1.3),steel,large_panels)
+	batch(self,"CyberRailSegments",Vector3(8.5,.16,1.42),cool,edge_segments)
+	batch(self,"CyberFloorHatches",Vector3(.65,.025,2.6),gold,seams)
+	# Jumbotron housing has a separate brand display instead of a flat wall of neon.
+	var screen := Label3D.new()
+	screen.text = "CYBER COLOSSEUM"
+	screen.font_size = 80
+	screen.pixel_size = .13
+	screen.modulate = Color("#88e4fa")
+	screen.position = Vector3(0,43,-H-39.85)
+	add_child(screen)
+	# Top-down player reads quadrant landmarks without adding collision blockers.
+	var lanes: Array[Transform3D] = []
+	for side in [-1.0,1.0]:
+		for j in 7:
+			var z := -64.0+j*21.0
+			# remain away from all five pit rims and existing pickup centerline.
+			lanes.append(Transform3D(Basis(),Vector3(side*101.0,.027,z)))
+	batch(self,"CyberLaneMarkers",Vector3(.32,.025,5.3),gold,lanes)
 
 func _rooftop() -> void:
 	var windows: Array[Transform3D] = []
@@ -295,6 +375,14 @@ static func dress_bridge(root: Node3D) -> void:
 				for n in 3:
 					box(ramp,"Arrow",Vector3(side*3.4,.04,4*n-5),Vector3(7.8,.065,1.35),paint,-side*.46)
 				box(root,"DeckPaint",Vector3(side*10.2,7.44,0),Vector3(.72,.07,76),paint)
+	if PILOT.enabled():
+		var dark := material(Color("#253447"),.55,.50)
+		var warm_dull := material(Color("#d49340"),.30,.52)
+		for x in [-1.0,1.0]:
+			for j in 12:
+				var rib := box(root,"TrussBrace",Vector3(x*11.36,6.12,-34+j*6.2),Vector3(.32,.65,4.1),dark)
+				rib.rotation.x = .16 if j%2==0 else -.16
+			box(root,"BridgeWheelEdge",Vector3(x*10.35,7.43,0),Vector3(.32,.07,75),warm_dull)
 	for x in [-1.0,1.0]:
 		box(root,"BridgeSideArmor",Vector3(x*11.35,6.75,0),Vector3(0.4,1.0,76),shell)
 		box(root,"BridgeCyanEdge",Vector3(x*11.4,7.02,0),Vector3(0.46,0.28,76),edge)

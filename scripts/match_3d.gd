@@ -42,6 +42,7 @@ var player_kart: Kart3D = null
 
 var _fx_items: Array[Dictionary] = []
 var _cam_shake := 0.0
+var _pilot_look := Vector3.ZERO
 var _last_cam_target := Vector3.ZERO
 var _last_cam_yaw := 0.0
 var _rng := RandomNumberGenerator.new()
@@ -201,7 +202,7 @@ func start_match() -> void:
 	_last_cd_num = 4
 	_frenzy_announced = false
 	arena.frenzy_mode = false
-	survival_ring_radius = 210.0
+	survival_ring_radius = 170.0 if Arena3D.PILOT.enabled() else 210.0
 	arena.set_survival_ring(survival_ring_radius, false)
 	playing = true
 
@@ -598,9 +599,19 @@ func _update_camera(delta: float) -> void:
 		offset += Vector3(0.0, 4.5, 0.0)
 		look_ahead = Vector3(0.0, 1.4, 0.0)
 
+	var pilot := Arena3D.PILOT.enabled()
+	if pilot and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D and not awaiting_respawn:
+		var back := Vector3(sin(yaw),0,cos(yaw))
+		var move_speed := absf(focus_kart.speed) if is_instance_valid(focus_kart) else 0.0
+		var action := GameConfig.camera_style == GameConfig.CameraStyle.ACTION
+		offset = back*(16.0 if action else 18.2) + Vector3(0,8.3 if action else 10.0,0)
+		offset += back*clampf(move_speed*.06,0,1.8)
+		look_ahead = -back*(5.3+clampf(move_speed*.045,0,1.5)) + Vector3(0,1.75,0)
+	elif pilot and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
+		offset = Vector3(0,37.0,30.0)
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if is_instance_valid(arena) and (arena.antarctica_entry != null or arena.volcano_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
@@ -617,17 +628,30 @@ func _update_camera(delta: float) -> void:
 	var shake_vec := Vector3.ZERO
 	if _cam_shake > 0.0:
 		_cam_shake = maxf(0.0, _cam_shake - delta * 2.8)
-		shake_vec = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * _cam_shake * 1.1
+		if pilot:
+			# Decaying directional impact instead of per-frame random jolts.
+			var wave := sin(_cam_shake*21.0)
+			shake_vec = Vector3(cos(yaw),0.32,-sin(yaw)) * wave * minf(_cam_shake,1.4)*0.35
+		else:
+			shake_vec = Vector3(_rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0), _rng.randf_range(-1.0, 1.0)) * _cam_shake * 1.1
 
 	if not _camera_initialized:
 		camera.global_position = desired_cam
+		_pilot_look = desired_look
 		_camera_initialized = true
 	else:
-		camera.global_position = camera.global_position.lerp(desired_cam, clampf(delta * 11.5, 0.0, 1.0)) + shake_vec
-	camera.look_at(desired_look, Vector3.UP)
+		camera.global_position = camera.global_position.lerp(desired_cam, 1.0-exp(-delta*(9.0 if pilot else 11.5))) + shake_vec
+	if pilot:
+		_pilot_look = _pilot_look.lerp(desired_look,1.0-exp(-delta*15.0))
+		if camera.global_position.distance_to(_pilot_look)>0.2:
+			camera.look_at(_pilot_look,Vector3.UP)
+	else:
+		camera.look_at(desired_look, Vector3.UP)
 
 	var spd := absf(focus_kart.speed) if is_instance_valid(focus_kart) else 0.0
 	var target_fov := 50.0 if GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D else clampf(56.0 + spd * 0.22, 56.0, 65.0)
+	if pilot and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+		target_fov = clampf(52.0+spd*.20,52.0,61.0)
 	camera.fov = lerpf(camera.fov, target_fov, clampf(delta * 5.0, 0.0, 1.0))
 
 
@@ -1035,7 +1059,7 @@ func _step_fx(delta: float) -> void:
 				if node.global_position.distance_to(k.global_position + Vector3(0.0, 1.0, 0.0)) < 2.8:
 					hit_target = k
 					break
-			var out_of_bounds := absf(node.position.x) > Arena3D.HALF_W or absf(node.position.z) > Arena3D.HALF_H
+			var out_of_bounds := absf(node.position.x) > Arena3D.PILOT.half_w() or absf(node.position.z) > Arena3D.PILOT.half_h()
 			if hit_target != null or out_of_bounds or float(fx["ttl"]) <= 0.0:
 				if hit_target != null:
 					if not is_client_remote:

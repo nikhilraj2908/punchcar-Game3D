@@ -20,3 +20,4 @@ res://scripts/sound_3d.gd
 res://addons/volcano_entry/volcano.gd
 res://assets/volcano/volcano_lava.gdshader
 res://assets/volcano/volcano_surface.gdshader
+res://assets/gameplay/arena/arena_floor.gdshader

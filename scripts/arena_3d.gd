@@ -15,6 +15,7 @@ signal mystery_state_changed(idx: int, active: bool, power_type: int)
 signal crate_state_changed(idx: int, active: bool)
 
 const VISUALS := preload("res://scripts/arena_visuals.gd")
+const PILOT := preload("res://scripts/cyber_pilot.gd")
 
 const HALF_W := 175.0
 const HALF_H := 120.0
@@ -235,7 +236,7 @@ func get_random_spawn_transform(used_positions: Array[Vector3] = []) -> Dictiona
 		if sep_pass == 1:
 			min_sep = 9.0
 		for _attempt in 96:
-			var cand := Vector3(_rng.randf_range(-HALF_W + 20.0, HALF_W - 20.0), 0.35, _rng.randf_range(-HALF_H + 18.0, HALF_H - 18.0))
+			var cand := Vector3(_rng.randf_range(-PILOT.half_w() + 20.0, PILOT.half_w() - 20.0), 0.35, _rng.randf_range(-PILOT.half_h() + 18.0, PILOT.half_h() - 18.0))
 			if _is_classic_spawn_clear(cand, used_positions, min_sep):
 				return {"pos": cand, "yaw": _random_inward_yaw(cand)}
 		var grid_pts := [
@@ -246,7 +247,7 @@ func get_random_spawn_transform(used_positions: Array[Vector3] = []) -> Dictiona
 		]
 		var start_idx := _rng.randi_range(0, grid_pts.size() - 1)
 		for k in grid_pts.size():
-			var gp: Vector3 = grid_pts[(start_idx + k) % grid_pts.size()]
+			var gp: Vector3 = PILOT.layout(grid_pts[(start_idx + k) % grid_pts.size()])
 			if _is_classic_spawn_clear(gp, used_positions, min_sep):
 				return {"pos": gp, "yaw": _random_inward_yaw(gp)}
 	return {"pos": best, "yaw": _random_inward_yaw(best)}
@@ -279,19 +280,24 @@ func _is_spawn_spaced_from(pos: Vector3, used_positions: Array[Vector3], min_sep
 func _is_classic_spawn_clear(pos: Vector3, used_positions: Array[Vector3], min_sep: float) -> bool:
 	if not _is_spawn_spaced_from(pos, used_positions, min_sep):
 		return false
-	if absf(pos.x) > HALF_W - 18.0 or absf(pos.z) > HALF_H - 16.0:
+	if absf(pos.x) > PILOT.half_w() - 18.0 or absf(pos.z) > PILOT.half_h() - 16.0:
 		return false
 	if absf(absf(pos.x) - 38.0) < 13.5 and absf(absf(pos.z) - 34.0) < 13.5:
 		return false
-	if absf(pos.x) > 128.0 and absf(pos.z) > 74.0:
+	if absf(pos.x) > PILOT.layout(Vector3(128,0,74)).x and absf(pos.z) > PILOT.layout(Vector3(128,0,74)).z:
 		return false
-	if absf(pos.x) < 62.0 and absf(absf(pos.z) - 92.0) < 11.0:
+	if absf(pos.x) < PILOT.layout(Vector3(62,0,92)).x and absf(absf(pos.z) - PILOT.layout(Vector3(62,0,92)).z) < 11.0:
 		return false
 	if GameConfig.arena_index == 4:
 		if absf(absf(pos.x) - 68.0) < 12.0 and absf(absf(pos.z) - 81.0) < 12.0:
 			return false
 		if absf(absf(pos.x) - 143.0) < 22.0 and absf(pos.z) < 66.0:
 			return false
+	if PILOT.enabled():
+		for crate in breakable_crates:
+			var cp: Vector3 = crate["node"].position
+			if Vector2(pos.x-cp.x,pos.z-cp.z).length() < 7.0:
+				return false
 	var c := cos(-BRIDGE_ANGLE)
 	var s := sin(-BRIDGE_ANGLE)
 	var lx := pos.x * c - pos.z * s
@@ -367,6 +373,17 @@ func _build_environment() -> void:
 		coastline.set_shader_parameter("bay",preload("res://assets/gameplay/arena/sky_bay.png"))
 		sky.sky_material = coastline
 		e.glow_enabled = false
+	if PILOT.enabled():
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+		e.ambient_light_sky_contribution = 0.72
+		e.ambient_light_energy = 0.70
+		e.tonemap_exposure = 1.03
+		e.glow_intensity = 0.42
+		e.glow_hdr_threshold = 1.18
+		e.fog_density = 0.0008
+		e.adjustment_enabled = true
+		e.adjustment_contrast = 1.10
+		e.adjustment_saturation = 1.06
 	env.environment = e
 	add_child(env)
 
@@ -399,6 +416,11 @@ func _build_environment() -> void:
 		lava_fill_b.omni_range = 170.0
 		add_child(lava_fill_b)
 		return
+	if PILOT.enabled():
+		sun.light_energy = 1.42
+		sun.light_color = Color("#fff3dc")
+		sun.directional_shadow_max_distance = 115.0
+		sun.shadow_blur = 1.7
 	if is_light:
 		sun.light_color = Color("#fff6e5")
 		sun.light_energy = 1.38 if tid == "skydeck" else 1.34
@@ -407,14 +429,14 @@ func _build_environment() -> void:
 	var cyan_fill := OmniLight3D.new()
 	cyan_fill.position = Vector3(-80.0, 28.0, -60.0)
 	cyan_fill.light_color = Color("#22d3ee")
-	cyan_fill.light_energy = 3.2
+	cyan_fill.light_energy = 1.35 if PILOT.enabled() else 3.2
 	cyan_fill.omni_range = 160.0
 	add_child(cyan_fill)
 
 	var orange_fill := OmniLight3D.new()
 	orange_fill.position = Vector3(80.0, 28.0, 60.0)
 	orange_fill.light_color = Color("#fb923c")
-	orange_fill.light_energy = 3.0
+	orange_fill.light_energy = 1.0 if PILOT.enabled() else 3.0
 	orange_fill.omni_range = 160.0
 	add_child(orange_fill)
 
@@ -433,14 +455,14 @@ func _build_floor_and_walls() -> void:
 
 	var floor_col := CollisionShape3D.new()
 	var floor_shape := BoxShape3D.new()
-	floor_shape.size = Vector3(HALF_W * 2.0 + 10.0, 2.0, HALF_H * 2.0 + 10.0)
+	floor_shape.size = Vector3(PILOT.half_w() * 2.0 + 10.0, 2.0, PILOT.half_h() * 2.0 + 10.0)
 	floor_col.shape = floor_shape
 	floor_col.position = Vector3(0.0, -1.0, 0.0)
 	floor_body.add_child(floor_col)
 
 	var floor_mesh := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(HALF_W * 2.0 + 6.0, 0.4, HALF_H * 2.0 + 6.0)
+	box.size = Vector3(PILOT.half_w() * 2.0 + 6.0, 0.4, PILOT.half_h() * 2.0 + 6.0)
 	floor_mesh.mesh = box
 	floor_mesh.position = Vector3(0.0, -0.2, 0.0)
 	floor_mesh.name = "TexturedArenaFloor"
@@ -454,10 +476,10 @@ func _build_floor_and_walls() -> void:
 	loop_mat.emission_enabled = true
 	loop_mat.emission = loop_mat.albedo_color
 	loop_mat.emission_energy_multiplier = 0.7
-	_add_strip(Vector3(0.0, 0.03, -97.0), Vector3(304.0, 0.05, 1.4), loop_mat)
-	_add_strip(Vector3(0.0, 0.03, 97.0), Vector3(304.0, 0.05, 1.4), loop_mat)
-	_add_strip(Vector3(-152.0, 0.03, 0.0), Vector3(1.4, 0.05, 194.0), loop_mat)
-	_add_strip(Vector3(152.0, 0.03, 0.0), Vector3(1.4, 0.05, 194.0), loop_mat)
+	_add_strip(Vector3(0.0, 0.03, -PILOT.half_h()+23.0), Vector3((PILOT.half_w()-23.0)*2, 0.05, 1.4), loop_mat)
+	_add_strip(Vector3(0.0, 0.03, PILOT.half_h()-23.0), Vector3((PILOT.half_w()-23.0)*2, 0.05, 1.4), loop_mat)
+	_add_strip(Vector3(-PILOT.half_w()+23.0, 0.03, 0.0), Vector3(1.4, 0.05, (PILOT.half_h()-23.0)*2), loop_mat)
+	_add_strip(Vector3(PILOT.half_w()-23.0, 0.03, 0.0), Vector3(1.4, 0.05, (PILOT.half_h()-23.0)*2), loop_mat)
 
 	# Center Colosseum Ring Halo
 	var halo := MeshInstance3D.new()
@@ -484,8 +506,8 @@ func _build_floor_and_walls() -> void:
 	white_mat.albedo_color = Color("#f8fafc")
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			var cx: float = float(sx) * (HALF_W - 14.0)
-			var cz: float = float(sz) * (HALF_H - 14.0)
+			var cx: float = float(sx) * (PILOT.half_w() - 14.0)
+			var cz: float = float(sz) * (PILOT.half_h() - 14.0)
 			for k in 5:
 				var curb := MeshInstance3D.new()
 				var cb := BoxMesh.new()
@@ -497,10 +519,10 @@ func _build_floor_and_walls() -> void:
 				geometry_root.add_child(curb)
 
 	# 4 Armored Perimeter Walls
-	_add_wall(Vector3(0.0, WALL_H * 0.5, -HALF_H - 1.5), Vector3(HALF_W * 2.0 + 6.0, WALL_H, 3.0), Color("#38bdf8"))
-	_add_wall(Vector3(0.0, WALL_H * 0.5, HALF_H + 1.5), Vector3(HALF_W * 2.0 + 6.0, WALL_H, 3.0), Color("#38bdf8"))
-	_add_wall(Vector3(-HALF_W - 1.5, WALL_H * 0.5, 0.0), Vector3(3.0, WALL_H, HALF_H * 2.0 + 6.0), Color("#fb923c"))
-	_add_wall(Vector3(HALF_W + 1.5, WALL_H * 0.5, 0.0), Vector3(3.0, WALL_H, HALF_H * 2.0 + 6.0), Color("#fb923c"))
+	_add_wall(Vector3(0.0, WALL_H * 0.5, -PILOT.half_h() - 1.5), Vector3(PILOT.half_w() * 2.0 + 6.0, WALL_H, 3.0), Color("#38bdf8"))
+	_add_wall(Vector3(0.0, WALL_H * 0.5, PILOT.half_h() + 1.5), Vector3(PILOT.half_w() * 2.0 + 6.0, WALL_H, 3.0), Color("#38bdf8"))
+	_add_wall(Vector3(-PILOT.half_w() - 1.5, WALL_H * 0.5, 0.0), Vector3(3.0, WALL_H, PILOT.half_h() * 2.0 + 6.0), Color("#fb923c"))
+	_add_wall(Vector3(PILOT.half_w() + 1.5, WALL_H * 0.5, 0.0), Vector3(3.0, WALL_H, PILOT.half_h() * 2.0 + 6.0), Color("#fb923c"))
 
 
 func _add_strip(pos: Vector3, sz: Vector3, mat: Material) -> void:
@@ -583,6 +605,13 @@ func _build_diagonal_bridge() -> void:
 	deck_mat.metallic = 0.35
 	deck_mat.roughness = 0.5
 
+	if PILOT.enabled():
+		deck_mat.albedo_texture = PILOT.FLOOR_COLOR
+		deck_mat.normal_enabled = true
+		deck_mat.normal_texture = PILOT.FLOOR_NORMAL
+		deck_mat.normal_scale = 0.55
+		deck_mat.roughness_texture = PILOT.FLOOR_ROUGH
+		deck_mat.albedo_color = Color("#c3d1de")
 	if GameConfig.arena_index == 4:
 		deck_mat.albedo_color = Color("#9bb8d4")
 		deck_mat.albedo_texture = VISUALS.SURFACES[4]
@@ -701,7 +730,7 @@ func _build_tire_stacks() -> void:
 		{"pos": Vector3(52.0, 0.0, 92.0), "r": 3.4},
 	]
 	for st in stacks:
-		var pos: Vector3 = st["pos"]
+		var pos: Vector3 = PILOT.layout(st["pos"])
 		var rad: float = st["r"]
 		var area := Area3D.new()
 		area.position = pos
@@ -757,7 +786,8 @@ func _build_boost_pads() -> void:
 	]
 	if GameConfig.arena_index == 4:
 		pad_mat = VISUALS.material(Color("#54edff"),0,.28,1.45)
-	for pos in pad_coords:
+	for raw_pos in pad_coords:
+		var pos := PILOT.layout(raw_pos)
 		var area := Area3D.new()
 		area.position = pos
 		area.collision_layer = 0
@@ -794,11 +824,11 @@ func _build_initial_pits() -> void:
 	_create_pit(Vector3(0.0, 0.0, 0.0), 18.0, Color("#f97316"), -1.0, -1, false)
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
-			_create_pit(Vector3(sx * 92.0, 0.0, sz * 60.0), 13.0, Color("#f97316"), -1.0, -1, false)
+			_create_pit(PILOT.layout(Vector3(sx * 92.0, 0.0, sz * 60.0)), 13.0, Color("#f97316"), -1.0, -1, false)
 
 
 func spawn_trap_circle(pos: Vector3, duration: float, owner_id: int = -1, owner_roster: int = -1) -> void:
-	var p := Vector3(clampf(pos.x, -HALF_W + 16.0, HALF_W - 16.0), 0.0, clampf(pos.z, -HALF_H + 16.0, HALF_H - 16.0))
+	var p := Vector3(clampf(pos.x, -PILOT.half_w() + 16.0, PILOT.half_w() - 16.0), 0.0, clampf(pos.z, -PILOT.half_h() + 16.0, PILOT.half_h() - 16.0))
 	_create_pit(p, 9.6, Color("#a855f7"), duration, owner_id, true, owner_roster)
 
 
@@ -824,9 +854,9 @@ func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: fl
 		var dist := rng.randf_range(8.5, 16.0)
 		var offset := Vector3(sin(angle) * dist, 0.0, cos(angle) * dist) + base_dir * 4.0
 		var target := Vector3(
-			clampf(origin.x + offset.x, -HALF_W + 8.0, HALF_W - 8.0),
+			clampf(origin.x + offset.x, -PILOT.half_w() + 8.0, PILOT.half_w() - 8.0),
 			0.18,
-			clampf(origin.z + offset.z, -HALF_H + 8.0, HALF_H - 8.0)
+			clampf(origin.z + offset.z, -PILOT.half_h() + 8.0, PILOT.half_h() - 8.0)
 		)
 		var root := Node3D.new()
 		root.position = origin + Vector3(0.0, 1.8, 0.0)
@@ -976,7 +1006,8 @@ func _build_breakable_crates() -> void:
 	trim_mat.emission = Color("#fb923c")
 	trim_mat.emission_energy_multiplier = 0.9
 
-	for pos in crate_coords:
+	for raw_pos in crate_coords:
+		var pos := PILOT.layout(raw_pos)
 		var body := StaticBody3D.new()
 		body.collision_layer = 1
 		body.collision_mask = 2
@@ -1106,6 +1137,14 @@ func _build_mystery_boxes() -> void:
 		Vector3(-135.0, 2.3, 45.0), Vector3(135.0, 2.3, -45.0),
 		Vector3(-48.0, 2.3, -72.0), Vector3(48.0, 2.3, 72.0),
 	]
+	if PILOT.enabled():
+		spawns = [
+			Vector3(-79,2.3,0),Vector3(79,2.3,0),
+			Vector3(0,2.3,-75),Vector3(0,2.3,75),
+			Vector3(-109,2.3,-24),Vector3(109,2.3,24),
+			Vector3(-109,2.3,24),Vector3(109,2.3,-24),
+			Vector3(-31,2.3,-74),Vector3(31,2.3,74)
+		]
 	if GameConfig.arena_index == 4:
 		# Split the four displaced boxes between upper and lower routes.
 		for k in 2:
@@ -1127,7 +1166,7 @@ func _build_mystery_boxes() -> void:
 
 	var theme_bundle := VISUALS.smash_cube_materials(GameConfig.arena_index)
 	var ring_col: Color = theme_bundle["ring"]
-	var cube_mesh := VISUALS.create_smash_cube_mesh(2.9, theme_bundle["side"], theme_bundle["cap"])
+	var cube_mesh: Mesh = PILOT.gift_mesh() if PILOT.enabled() else VISUALS.create_smash_cube_mesh(2.9, theme_bundle["side"], theme_bundle["cap"])
 
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.albedo_color = ring_col
@@ -1159,7 +1198,7 @@ func _build_mystery_boxes() -> void:
 		area.add_child(visual)
 
 		var tilt := Node3D.new()
-		tilt.rotation.x = -0.35
+		tilt.rotation.x = -0.13 if PILOT.enabled() else -0.35
 		visual.add_child(tilt)
 
 		var cube := MeshInstance3D.new()

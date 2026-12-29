@@ -22,6 +22,9 @@ const BODY_MODELS := [
 const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
 const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
 const GLOVE_MODEL := preload("res://assets/models/boxing_glove.glb")
+const CYBER_PILOT := preload("res://scripts/cyber_pilot.gd")
+var _ground_contact: MeshInstance3D
+var _previous_visual_speed := 0.0
 const NITRO_SHADER := preload("res://assets/models/nitro_flame.gdshader")
 var _locator_ring: MeshInstance3D
 var _locator_pulse: MeshInstance3D
@@ -246,7 +249,7 @@ func build_visuals() -> void:
 	_hull_width = hull_w
 	_hull_len = hull_l
 	var model_idx: int = clampi(int(chassis.get("model_idx", body_idx)), 0, 3)
-	var body: Node3D = BODY_MODELS[model_idx].instantiate()
+	var body: Node3D = (CYBER_PILOT.BODY if body_idx == 1 else BODY_MODELS[model_idx]).instantiate()
 	_body_root.add_child(body)
 	_repaint_model(body, {
 		"PaintPrimary": paint["primary"], "PaintSecondary": paint["secondary"],
@@ -261,6 +264,12 @@ func build_visuals() -> void:
 	collider.shape = cap
 	collider.rotation = Vector3(PI * 0.5, 0.0, 0.0)
 	collider.position.y = 1.02
+
+	if CYBER_PILOT.enabled() and not kart_name.is_empty():
+		_ground_contact = CYBER_PILOT.shadow_plane()
+		add_child(_ground_contact)
+		_ground_contact.top_level = true
+	_previous_visual_speed = speed
 
 	# Exclusive local-player ring; never recolor bots with this locator.
 	if is_player and not kart_name.is_empty():
@@ -728,7 +737,7 @@ func _create_wheel_mesh(cfg: Dictionary, sc: float) -> Node3D:
 	var pivot := Node3D.new()
 	pivot.scale = Vector3.ONE * sc
 	var use_slick := String(cfg.get("base", cfg["id"])) == "slick"
-	var wheel_visual: Node3D = (SLICK_WHEEL if use_slick else OFFROAD_WHEEL).instantiate()
+	var wheel_visual: Node3D = (SLICK_WHEEL if use_slick else (CYBER_PILOT.WHEEL if body_idx == 1 else OFFROAD_WHEEL)).instantiate()
 	pivot.add_child(wheel_visual)
 	var rim_col: Color = cfg["rim"]
 	var is_neon := bool(cfg["neon"])
@@ -1457,7 +1466,7 @@ func _push_star_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, center_
 
 
 func _build_glove_visual(cfg: Dictionary) -> Node3D:
-	var visual: Node3D = GLOVE_MODEL.instantiate()
+	var visual: Node3D = (CYBER_PILOT.GLOVE if body_idx == 1 else GLOVE_MODEL).instantiate()
 	var skin_id := String(cfg.get("id", "red"))
 	var base_col: Color = cfg["color"]
 	var cuff_col: Color = cfg["cuff"]
@@ -1643,19 +1652,45 @@ func _apply_glove_materials(node: Node, paint_mat: Material, cuff_mat: Material,
 					continue
 				match base.resource_name:
 					"GlovePaint":
-						mi.set_surface_override_material(i, paint_mat)
+						mi.set_surface_override_material(i, CYBER_PILOT.keep_glove_maps(paint_mat as StandardMaterial3D,base) if body_idx==1 else paint_mat)
 					"GloveCuff":
-						mi.set_surface_override_material(i, cuff_mat)
+						mi.set_surface_override_material(i, CYBER_PILOT.keep_glove_maps(cuff_mat as StandardMaterial3D,base) if body_idx==1 else cuff_mat)
 					"GloveSeam":
-						mi.set_surface_override_material(i, seam_mat)
+						mi.set_surface_override_material(i, CYBER_PILOT.keep_glove_maps(seam_mat as StandardMaterial3D,base) if body_idx==1 else seam_mat)
 					"Chrome":
-						mi.set_surface_override_material(i, rim_mat)
+						mi.set_surface_override_material(i, CYBER_PILOT.keep_glove_maps(rim_mat as StandardMaterial3D,base) if body_idx==1 else rim_mat)
 	for child in node.get_children():
 		_apply_glove_materials(child, paint_mat, cuff_mat, seam_mat, rim_mat)
 
 
+func _update_ground_contact() -> void:
+	if not is_inside_tree() or not is_alive or is_falling:
+		_ground_contact.visible = false
+		return
+	var world := get_world_3d()
+	if world == null:
+		return
+	var from_pos := global_position + Vector3(0,1.0,0)
+	var query := PhysicsRayQueryParameters3D.create(from_pos,global_position-Vector3(0,4.0,0),1)
+	var hit := world.direct_space_state.intersect_ray(query)
+	if hit.is_empty():
+		_ground_contact.visible = false
+		return
+	var gp: Vector3 = hit["position"]
+	var n: Vector3 = hit["normal"]
+	if global_position.y-gp.y > 2.9 or n.y < .55:
+		_ground_contact.visible = false
+		return
+	var b := Basis(Vector3.UP,global_rotation.y)
+	var z := b.z.slide(n).normalized()
+	_ground_contact.global_transform = Transform3D(Basis(n.cross(z).normalized(),n,z),gp+n*.055)
+	_ground_contact.visible = true
+
+
 func _physics_process(delta: float) -> void:
 	_time += delta
+	if is_instance_valid(_ground_contact):
+		_update_ground_contact()
 	if remote_controlled:
 		_step_remote_kart(delta)
 		return
@@ -2373,6 +2408,11 @@ func _update_wheels_and_visuals(delta: float) -> void:
 			var normal := transform.basis.inverse() * get_floor_normal()
 			pitch = atan2(normal.z, normal.y)
 			roll = -atan2(normal.x, normal.y)
+		if body_idx == 1 or CYBER_PILOT.enabled():
+			var accel_visual := clampf((speed-_previous_visual_speed)/maxf(delta,0.006),-18,18)
+			_previous_visual_speed = speed
+			pitch += clampf(-accel_visual*.004,-.075,.075)
+			roll += clampf(-_steer_visual*absf(speed)/30.0*.14,-.14,.14)
 		var body_roll := roll + sin(_time * 28.0) * 0.18 * wobble_timer
 		_body_root.rotation.x = lerpf(_body_root.rotation.x, pitch, minf(delta * 10.0, 1.0))
 		_body_root.rotation.z = lerpf(_body_root.rotation.z, body_roll, minf(delta * 12.0, 1.0))
@@ -2778,7 +2818,7 @@ func _ai_pick_roam_point(arena: Arena3D) -> void:
 				best_pt = cand
 	else:
 		for _try in 8:
-			var cand := Vector3(_rng.randf_range(-Arena3D.HALF_W + 28.0, Arena3D.HALF_W - 28.0), global_position.y, _rng.randf_range(-Arena3D.HALF_H + 26.0, Arena3D.HALF_H - 26.0))
+			var cand := Vector3(_rng.randf_range(-Arena3D.PILOT.half_w() + 28.0, Arena3D.PILOT.half_w() - 28.0), global_position.y, _rng.randf_range(-Arena3D.PILOT.half_h() + 26.0, Arena3D.PILOT.half_h() - 26.0))
 			if arena != null and _is_near_pit(arena, cand, 13.0):
 				continue
 			var d := Vector2(cand.x - global_position.x, cand.z - global_position.z).length()
@@ -2962,9 +3002,9 @@ func _ai_avoid_hazards_and_walls(arena: Arena3D, desired: Vector2) -> Vector2:
 
 	var uses_custom_mesh := arena != null and (arena.antarctica_entry != null or arena.skate_entry != null or arena.volcano_entry != null)
 	if not uses_custom_mesh:
-		if absf(global_position.x) > Arena3D.HALF_W - 18.0:
+		if absf(global_position.x) > Arena3D.PILOT.half_w() - 18.0:
 			out.x += -signf(global_position.x) * 2.6
-		if absf(global_position.z) > Arena3D.HALF_H - 18.0:
+		if absf(global_position.z) > Arena3D.PILOT.half_h() - 18.0:
 			out.y += -signf(global_position.z) * 2.6
 	return out
 
