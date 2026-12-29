@@ -18,6 +18,9 @@ static var cached_wall: Mesh
 static func enabled() -> bool:
 	return GameConfig.arena_index == 0
 
+static func presentation_enabled() -> bool:
+	return GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size()
+
 static func half_w() -> float:
 	return CYBER_W if enabled() else 175.0
 

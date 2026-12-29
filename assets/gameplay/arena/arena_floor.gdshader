@@ -2,6 +2,10 @@ shader_type spatial;
 render_mode cull_back;
 uniform sampler2D surface_texture : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform bool polished_cyber = false;
+uniform bool premium_surface = false;
+uniform sampler2D detail_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cyber_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cyber_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cyber_rough : filter_linear_mipmap_anisotropic, repeat_enable;
@@ -24,6 +28,15 @@ void fragment() {
 	ALBEDO = tex * 1.13;
 	METALLIC = surface_metallic;
 	ROUGHNESS = surface_roughness;
+	if (premium_surface) {
+		vec2 detail_uv = p / 10.0;
+		vec3 d = texture(detail_color,detail_uv).rgb;
+		// Retain the original authored roadway texture and tyre marks, refine aggregate.
+		ALBEDO = mix(tex*1.10,d*.72,0.48);
+		NORMAL_MAP = texture(detail_normal,detail_uv).rgb;
+		NORMAL_MAP_DEPTH = .70;
+		ROUGHNESS = mix(surface_roughness,texture(detail_rough,detail_uv).r,.60);
+	}
 	if (polished_cyber) {
 		vec2 panel_uv = p / 14.0;
 		vec3 surf = texture(cyber_color,panel_uv).rgb;

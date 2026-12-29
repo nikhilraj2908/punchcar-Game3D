@@ -599,7 +599,7 @@ func _update_camera(delta: float) -> void:
 		offset += Vector3(0.0, 4.5, 0.0)
 		look_ahead = Vector3(0.0, 1.4, 0.0)
 
-	var pilot := Arena3D.PILOT.enabled()
+	var pilot := Arena3D.PILOT.presentation_enabled()
 	if pilot and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D and not awaiting_respawn:
 		var back := Vector3(sin(yaw),0,cos(yaw))
 		var move_speed := absf(focus_kart.speed) if is_instance_valid(focus_kart) else 0.0
@@ -611,7 +611,7 @@ func _update_camera(delta: float) -> void:
 		offset = Vector3(0,37.0,30.0)
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)

@@ -13,7 +13,7 @@ const MATCH_BACK := preload("res://assets/ui/match/back_button.png")
 const MATCH_SPEAKER := preload("res://assets/ui/match/speaker.png")
 const ARENA_CARDS := [
 	preload("res://assets/ui/match/card_cyber.png"),
-	preload("res://assets/ui/match/card_rooftop.png"),
+	preload("res://assets/snes_battle/preview.png"),
 	preload("res://assets/antarctica/preview.png"),
 	preload("res://assets/volcano/preview.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
@@ -30,6 +30,8 @@ const GARAGE_CARD_IMAGES := [
 	preload("res://assets/ui/garage/card_Phantom_GT.png"),
 	preload("res://assets/ui/garage/card_Solar_Striker.png"),
 	preload("res://assets/ui/garage/card_Apex_Horizon.png"),
+	preload("res://assets/ui/garage/card_Lynx_Raider.png"),
+	preload("res://assets/ui/garage/card_Practice_Kart.png"),
 ]
 const WHEEL_EXTRA_IMAGES := [
 	preload("res://assets/ui/garage/wheel_volt.png"),
@@ -43,7 +45,7 @@ const MATCH_SCENE_PATH := "res://scenes/Match3D.tscn"
 const LOADER_PATH := "res://scenes/Loading3D.tscn"
 const ARENA_IMAGES := [
 	preload("res://assets/ui/match/hero_cyber.png"),
-	preload("res://assets/ui/match/hero_rooftop.png"),
+	preload("res://assets/snes_battle/preview.png"),
 	preload("res://assets/antarctica/preview.png"),
 	preload("res://assets/volcano/preview.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
@@ -2231,7 +2233,7 @@ func _build_profile_page() -> void:
 	var ix := rx + 16.0
 	var iw := rw - 32.0
 
-	# Row 1: Kart Chassis (9 - left-to-right scrollable)
+	# Row 1: Kart Chassis (left-to-right scrollable)
 	UI.label(_ui_root, "/ UNLOCKED KART CHASSIS (%d / %d)" % [int(summary["chassis"]), GameConfig.FLEET.size()], Rect2(ix, py + 79.0, iw - 90.0, 20.0), 12, Color("#f1f5f9"), true)
 	UI.label(_ui_root, "← SCROLL →", Rect2(ix + iw - 90.0, py + 79.0, 90.0, 18.0), 10, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
 	var pf_w := 124.0

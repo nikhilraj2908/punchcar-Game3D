@@ -16,6 +16,7 @@ signal crate_state_changed(idx: int, active: bool)
 
 const VISUALS := preload("res://scripts/arena_visuals.gd")
 const PILOT := preload("res://scripts/cyber_pilot.gd")
+const UPGRADE := preload("res://scripts/arena_upgrade.gd")
 
 const HALF_W := 175.0
 const HALF_H := 120.0
@@ -52,15 +53,24 @@ var _survival_ring: MeshInstance3D
 var skate_entry = null
 var antarctica_entry = null
 var volcano_entry = null
+var snes_entry = null
 
 func _ready() -> void:
 	_rng.randomize()
 	_build_environment()
 	var active_id: String = String(GameConfig.ARENAS[clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size() - 1)]["id"])
+	if active_id == "snes_battle":
+		snes_entry = preload("res://addons/snes_battle_entry/snes_battle.gd").new()
+		add_child(snes_entry)
+		snes_entry.build(self)
+		_build_mystery_boxes()
+		_build_survival_ring()
+		return
 	if active_id == "glacier":
 		antarctica_entry = preload("res://addons/antarctica_entry/antarctica.gd").new()
 		add_child(antarctica_entry)
 		antarctica_entry.build(self)
+		UPGRADE.scenery(self,2)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -68,6 +78,7 @@ func _ready() -> void:
 		volcano_entry = preload("res://addons/volcano_entry/volcano.gd").new()
 		add_child(volcano_entry)
 		volcano_entry.build(self)
+		UPGRADE.scenery(self,3)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -75,6 +86,7 @@ func _ready() -> void:
 		skate_entry = preload("res://addons/skate_entry/park.gd").new()
 		add_child(skate_entry)
 		skate_entry.build(self)
+		UPGRADE.scenery(self,5)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -323,9 +335,12 @@ func _build_environment() -> void:
 	var tid: String = String(theme["id"])
 	var is_arctic := (tid == "glacier")
 	var is_volcano := (tid == "volcano")
-	var is_light := (tid == "skydeck" or tid == "skatepark")
+	var is_snes := (tid == "snes_battle")
+	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes)
 	if is_volcano:
 		smat.ground_bottom_color = Color("#240804")
+	elif is_snes:
+		smat.ground_bottom_color = Color("#2f7024")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	if is_arctic:
 		e.ambient_light_color = Color("#9cccf5")
@@ -373,6 +388,20 @@ func _build_environment() -> void:
 		coastline.set_shader_parameter("bay",preload("res://assets/gameplay/arena/sky_bay.png"))
 		sky.sky_material = coastline
 		e.glow_enabled = false
+	if not PILOT.enabled():
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		e.ambient_light_energy = 0.60 if is_arctic else (0.66 if is_volcano else (0.54 if is_snes else (0.56 if is_light else 0.72)))
+		e.ambient_light_color = Color("#c3ddf4") if is_arctic else (Color("#d6b4a2") if is_volcano else (Color("#e4f2ff") if is_snes else Color("#d2ddf2")))
+		e.tonemap_exposure = 0.94 if is_snes else (1.00 if is_light else (1.02 if is_arctic else 1.04))
+		e.adjustment_enabled = true
+		e.adjustment_saturation = 1.12 if is_snes else 1.06
+		e.adjustment_contrast = 1.08
+		e.adjustment_brightness = 0.96 if is_snes else 1.0
+		e.glow_intensity = .43
+		e.glow_hdr_threshold = 1.20
+		e.fog_enabled = not is_light
+		e.fog_density = .00048 if is_arctic else (.00065 if is_volcano else .00110)
+		if is_arctic: e.fog_light_color=Color("#a8d9f1")
 	if PILOT.enabled():
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		e.ambient_light_sky_contribution = 0.72
@@ -392,13 +421,14 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 85.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or is_snes or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_max_distance = 110.0
+	sun.shadow_blur=1.6
 	sun.directional_shadow_blend_splits = false
 	add_child(sun)
 	if is_arctic:
-		sun.light_color = Color("#fff6e8")
-		sun.light_energy = 1.12
+		sun.light_color = Color("#f0f6ff")
+		sun.light_energy = 1.26
 		return
 	if is_volcano:
 		sun.light_color = Color("#ffebd6")
@@ -406,13 +436,13 @@ func _build_environment() -> void:
 		var lava_fill_a := OmniLight3D.new()
 		lava_fill_a.position = Vector3(-95.0, 26.0, -70.0)
 		lava_fill_a.light_color = Color("#ff5a1f")
-		lava_fill_a.light_energy = 1.35
+		lava_fill_a.light_energy = 1.05
 		lava_fill_a.omni_range = 170.0
 		add_child(lava_fill_a)
 		var lava_fill_b := OmniLight3D.new()
 		lava_fill_b.position = Vector3(95.0, 26.0, 70.0)
 		lava_fill_b.light_color = Color("#fb923c")
-		lava_fill_b.light_energy = 1.35
+		lava_fill_b.light_energy = 0.95
 		lava_fill_b.omni_range = 170.0
 		add_child(lava_fill_b)
 		return
@@ -422,21 +452,21 @@ func _build_environment() -> void:
 		sun.directional_shadow_max_distance = 115.0
 		sun.shadow_blur = 1.7
 	if is_light:
-		sun.light_color = Color("#fff6e5")
-		sun.light_energy = 1.38 if tid == "skydeck" else 1.34
+		sun.light_color = Color("#fff6e5") if not is_snes else Color("#fffaf0")
+		sun.light_energy = 1.38 if tid == "skydeck" else (1.08 if is_snes else 1.34)
 		return
 
 	var cyan_fill := OmniLight3D.new()
 	cyan_fill.position = Vector3(-80.0, 28.0, -60.0)
-	cyan_fill.light_color = Color("#22d3ee")
-	cyan_fill.light_energy = 1.35 if PILOT.enabled() else 3.2
+	cyan_fill.light_color = Color("#22d3ee") if PILOT.enabled() else Color("#a2b8ff")
+	cyan_fill.light_energy = 1.35 if PILOT.enabled() else 1.28
 	cyan_fill.omni_range = 160.0
 	add_child(cyan_fill)
 
 	var orange_fill := OmniLight3D.new()
 	orange_fill.position = Vector3(80.0, 28.0, 60.0)
-	orange_fill.light_color = Color("#fb923c")
-	orange_fill.light_energy = 1.0 if PILOT.enabled() else 3.0
+	orange_fill.light_color = Color("#fb923c") if PILOT.enabled() else Color("#fba963")
+	orange_fill.light_energy = 1.0 if PILOT.enabled() else 0.9
 	orange_fill.omni_range = 160.0
 	add_child(orange_fill)
 
@@ -1163,10 +1193,12 @@ func _build_mystery_boxes() -> void:
 		spawns = skate_entry.pickups()
 	elif volcano_entry != null:
 		spawns = volcano_entry.pickups()
+	elif snes_entry != null:
+		spawns = snes_entry.pickups()
 
-	var theme_bundle := VISUALS.smash_cube_materials(GameConfig.arena_index)
+	var theme_bundle := VISUALS.cube_theme_spec(GameConfig.arena_index)
 	var ring_col: Color = theme_bundle["ring"]
-	var cube_mesh: Mesh = PILOT.gift_mesh() if PILOT.enabled() else VISUALS.create_smash_cube_mesh(2.9, theme_bundle["side"], theme_bundle["cap"])
+	var cube_mesh: Mesh = UPGRADE.crate_mesh(GameConfig.arena_index)
 
 	var ring_mat := StandardMaterial3D.new()
 	ring_mat.albedo_color = ring_col
@@ -1198,7 +1230,7 @@ func _build_mystery_boxes() -> void:
 		area.add_child(visual)
 
 		var tilt := Node3D.new()
-		tilt.rotation.x = -0.13 if PILOT.enabled() else -0.35
+		tilt.rotation.x = -0.13
 		visual.add_child(tilt)
 
 		var cube := MeshInstance3D.new()
@@ -1339,6 +1371,7 @@ func reset_round() -> void:
 	if antarctica_entry != null: antarctica_entry.reset()
 	if skate_entry != null: skate_entry.reset()
 	if volcano_entry != null: volcano_entry.reset()
+	if snes_entry != null: snes_entry.reset()
 	if is_instance_valid(crates_root):
 		crates_root.visible = true
 	_jump_lock.clear()
@@ -1378,6 +1411,8 @@ func _physics_process(_delta: float) -> void:
 			continue
 		if not _jump_pads.is_empty():
 			_check_sky_jump(k)
+		if snes_entry != null and snes_entry.check_boost_pads(k, _time):
+			boost_pad_hit.emit(k)
 		if antarctica_entry != null and k.global_position.y < -8.0:
 			pit_entered.emit(k, k.global_position, -1)
 			if k.is_falling:

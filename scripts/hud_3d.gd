@@ -159,7 +159,7 @@ func _reposition_controls() -> void:
 	_rev_center = Vector2(325.0, vp.y - 88.0)
 	_punch_center = Vector2(vp.x - 160.0, vp.y - 155.0)
 	_power_center = Vector2(vp.x - 345.0, vp.y - 110.0)
-	if Arena3D.PILOT.enabled():
+	if Arena3D.PILOT.presentation_enabled():
 		_joy_rest_center = Vector2(125,vp.y-125)
 		if _joy_touch_id == -1:
 			_joy_center = _joy_rest_center
@@ -1344,7 +1344,7 @@ class TouchOverlay extends Control:
 				_update_joy(ev.position)
 
 	func _on_down(idx: int, pos: Vector2) -> void:
-		if pos.distance_to(hud._punch_center) <= (112.0 if Arena3D.PILOT.enabled() else 138.0) and _punch_id == -1:
+		if pos.distance_to(hud._punch_center) <= (112.0 if Arena3D.PILOT.presentation_enabled() else 138.0) and _punch_id == -1:
 			_punch_id = idx
 			hud.punch_held = true
 		elif pos.distance_to(hud._power_center) <= 65.0:
@@ -1401,7 +1401,7 @@ class TouchOverlay extends Control:
 		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
 			return
 		var joy: Vector2 = hud._joy_center
-		var sc := .79 if Arena3D.PILOT.enabled() else 1.0
+		var sc := .79 if Arena3D.PILOT.presentation_enabled() else 1.0
 		draw_set_transform(joy*(1.0-sc),0,Vector2.ONE*sc)
 		ART.action_rim(self, joy, 105, ART.CYAN)
 		for i in 4:

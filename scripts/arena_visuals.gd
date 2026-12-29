@@ -10,6 +10,7 @@ const SURFACES := [
 	preload("res://assets/gameplay/arena/floor_skydeck.svg"),
 ]
 const PILOT := preload("res://scripts/cyber_pilot.gd")
+const UPGRADE := preload("res://scripts/arena_upgrade.gd")
 var W := 175.0
 var H := 120.0
 var accent := Color("#25e9ff")
@@ -25,6 +26,7 @@ static func floor_material(index: int) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
 	if idx == 4:
 		m.shader = preload("res://assets/gameplay/arena/sky_road.gdshader")
+		UPGRADE.set_floor(m,4)
 		return m
 	m.shader = FLOOR_SHADER
 	m.set_shader_parameter("surface_texture", SURFACES[idx])
@@ -37,6 +39,8 @@ static func floor_material(index: int) -> ShaderMaterial:
 		m.set_shader_parameter("cyber_normal",PILOT.FLOOR_NORMAL)
 		m.set_shader_parameter("cyber_rough",PILOT.FLOOR_ROUGH)
 		m.set_shader_parameter("corner_center",Vector2(92.0*PILOT.CYBER_W/175.0,60.0*PILOT.CYBER_H/120.0))
+	elif idx==1:
+		UPGRADE.set_floor(m,1)
 	return m
 
 static func material(c: Color, metallic: float = 0.0, roughness: float = 0.6, emission: float = 0.0) -> StandardMaterial3D:
@@ -115,7 +119,7 @@ func build(index: int) -> void:
 	accent = GameConfig.ARENAS[index]["accent"]
 	metal = material(Color("#16212c"), 0.55, 0.5)
 	armor = material(Color("#384957"), 0.65, 0.4)
-	neon = material(accent, 0.25, 0.3, 1.8)
+	neon = material(accent, 0.25, 0.3, 0.95 if index==1 else 1.8)
 	warning = material(amber, 0.15, 0.4, 1.3)
 	if index == 4:
 		metal = material(Color("#bad4ea"))
@@ -127,11 +131,16 @@ func build(index: int) -> void:
 		0:
 			_stadium()
 			_cyber_polish()
-		1: _rooftop()
+		1:
+			_rooftop()
+			_upgraded_perimeter(1)
+			UPGRADE.scenery(self,1)
 		2: _glacier()
 		3: _volcano()
 		4:
 			_sky_deck()
+			_upgraded_perimeter(4)
+			UPGRADE.scenery(self,4)
 			for child_n in find_children("*", "GeometryInstance3D", true, false):
 				if child_n.name != "ArmoredWallPanels":
 					(child_n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -170,6 +179,46 @@ func _build_perimeter() -> void:
 	for s in [-1.0, 1.0]:
 		box(self, "OuterApron", Vector3(0,-1.5,s*(H+180)), Vector3(900, 2, 350), metal)
 		box(self, "OuterApron", Vector3(s*(W+135),-1.5,0), Vector3(260,2,H*2+10), metal)
+
+
+func _upgraded_perimeter(index: int) -> void:
+	var mesh := PILOT.wall_mesh().duplicate() as ArrayMesh
+	var tint := Color("#db5aa4") if index==1 else Color("#178cd2")
+	for i in mesh.get_surface_count():
+		var original := mesh.surface_get_material(i) as StandardMaterial3D
+		if original==null: continue
+		var m:=original.duplicate() as StandardMaterial3D
+		match String(original.resource_name):
+			"WallGlow":
+				m.albedo_color=tint
+				m.emission=tint
+				m.emission_energy_multiplier=.9 if index==1 else .48
+			"WallAmber":
+				m.albedo_color=Color("#ed943d") if index==1 else Color("#fa8730")
+				m.emission_energy_multiplier=.6
+			"Armor":
+				m.albedo_color=Color("#8b99a8") if index==4 else Color("#465066")
+			"Dark":
+				m.albedo_color=Color("#314d68") if index==4 else Color("#222838")
+		mesh.surface_set_material(i,m)
+	var transforms:Array[Transform3D]=[]
+	var edge_stripes:Array[Transform3D]=[]
+	for side in 4:
+		var along:=side<2
+		var sign_dir:float=-1.0 if side%2==0 else 1.0
+		var extent:=W if along else H
+		var half:=H if along else W
+		var count:=int(extent*2.0/17.0)
+		var rot:float=0.0 if side==1 else (PI if side==0 else (-PI/2.0 if side==2 else PI/2.0))
+		for j in count:
+			var u:float=-extent+(j+.5)*extent*2.0/count
+			var p:=Vector3(u,4.35,sign_dir*(half+.35)) if along else Vector3(sign_dir*(half+.35),4.35,u)
+			transforms.append(Transform3D(Basis(Vector3.UP,rot),p))
+			if j%2==0:
+				var q:=Vector3(u,.055,sign_dir*(half-5.9)) if along else Vector3(sign_dir*(half-5.9),.055,u)
+				edge_stripes.append(Transform3D(Basis(Vector3.UP,0.0 if along else PI/2.0),q))
+	UPGRADE.batch_mesh(self,"PremiumPerimeterPanels",mesh,transforms)
+	batch(self,"PremiumCurbStripes",Vector3(6.0,.03,1.4),material(Color("#f5b04a") if index==1 else Color("#e98728"),.05,.75),edge_stripes)
 
 func _stadium() -> void:
 	var seat_mat := material(Color("#25374d"), 0.25, 0.64)
@@ -602,7 +651,7 @@ static var _cube_asset_cache := {}
 static func cube_theme_spec(arena_idx: int) -> Dictionary:
 	match arena_idx:
 		1:
-			return {"id": "neon", "stops": ["#9333ea", "#c026d3", "#db2777"], "border": "#f3e8ff", "ring": Color("#e879f9")}
+			return {"id": "snes_gold", "stops": ["#fde047", "#f59e0b", "#d97706"], "border": "#fffbeb", "ring": Color("#facc15")}
 		2:
 			return {"id": "glacier", "stops": ["#06b6d4", "#0284c7", "#1e40af"], "border": "#ffffff", "ring": Color("#38bdf8")}
 		3:

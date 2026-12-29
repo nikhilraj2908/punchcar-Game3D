@@ -1,0 +1,8 @@
+[gd_scene format=3 uid="uid://cay3itatdeusm"]
+
+[ext_resource type="PackedScene" uid="uid://c1wn36xwdwvjx" path="res://assets/models/lynx_raider.glb" id="1_a202f"]
+
+[node name="Node3D" type="Node3D" unique_id=1949299639]
+
+[node name="Sketchfab_Scene" parent="." unique_id=506487694 instance=ExtResource("1_a202f")]
+transform = Transform3D(1.1078506, 0.46906438, -0.63306206, -0.37504575, 1.7666727, 0.1301226, 1.2644209, 0.1130397, 0.5932679, 0.8115965, 0.61666465, 3.3748016)

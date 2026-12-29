@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://k2bervey4hbo"
-path="res://.godot/imported/arena_32.png-3f56ecb72d5f4622155d9ce66be5d996.ctex"
+path.s3tc="res://.godot/imported/arena_32.png-3f56ecb72d5f4622155d9ce66be5d996.s3tc.ctex"
+path.etc2="res://.godot/imported/arena_32.png-3f56ecb72d5f4622155d9ce66be5d996.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "34df1fdec244983be324aa75550b1483"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/antarctica/arena_32.png"
-dest_files=["res://.godot/imported/arena_32.png-3f56ecb72d5f4622155d9ce66be5d996.ctex"]
+dest_files=["res://.godot/imported/arena_32.png-3f56ecb72d5f4622155d9ce66be5d996.s3tc.ctex", "res://.godot/imported/arena_32.png-3f56ecb72d5f4622155d9ce66be5d996.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

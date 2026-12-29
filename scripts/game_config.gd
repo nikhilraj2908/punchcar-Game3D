@@ -38,6 +38,8 @@ const CHASSIS := [
 	{"id": "aero_gt", "name": "Phantom GT", "hull_width": 3.15, "hull_len": 4.9, "model_idx": 0, "kit": "aero"},
 	{"id": "baja_striker", "name": "Solar Striker", "hull_width": 2.85, "hull_len": 4.55, "model_idx": 2, "kit": "baja"},
 	{"id": "apex_horizon", "name": "Apex Horizon", "hull_width": 3.65, "hull_len": 5.1, "model_idx": 3, "kit": "horizon"},
+	{"id": "lynx_raider", "name": "Lynx Raider", "hull_width": 3.43, "hull_len": 5.3, "model_idx": 7, "kit": "lynx"},
+	{"id": "practice_kart", "name": "Practice Kart", "hull_width": 3.50, "hull_len": 4.55, "model_idx": 8, "kit": "practice"},
 ]
 
 const PAINTS := [
@@ -105,6 +107,8 @@ const FLEET := [
 	{"name":"Phantom GT", "body":4, "paint":4, "wheel":6, "glove":0, "trail":2},
 	{"name":"Solar Striker", "body":5, "paint":6, "wheel":5, "glove":0, "trail":1},
 	{"name":"Apex Horizon", "body":6, "paint":1, "wheel":4, "glove":0, "trail":0},
+	{"name":"Lynx Raider", "body":7, "paint":1, "wheel":1, "glove":0, "trail":0},
+	{"name":"Practice Kart", "body":8, "paint":1, "wheel":1, "glove":0, "trail":0},
 ]
 
 const WHEELS := [
@@ -182,7 +186,7 @@ const POWER_ORDER := [
 
 const ARENAS := [
 	{"id": "cyber", "name": "Cyber Colosseum", "sky_top": Color("#09162e"), "sky_hor": Color("#1e3a5f"), "floor": Color("#1f2e47"), "accent": Color("#22d3ee"), "pit": Color("#f97316")},
-	{"id": "rooftop", "name": "Rooftop", "sky_top": Color("#1a1033"), "sky_hor": Color("#3b1d5e"), "floor": Color("#262238"), "accent": Color("#ec4899"), "pit": Color("#f43f5e")},
+	{"id": "snes_battle", "name": "Battle Course 1", "sky_top": Color("#1d74e8"), "sky_hor": Color("#bce9ff"), "floor": Color("#5c4433"), "accent": Color("#facc15"), "pit": Color("#ef4444")},
 	{"id": "glacier", "name": "Antarctica", "sky_top": Color("#14528d"), "sky_hor": Color("#bae6fd"), "floor": Color("#cfe8f8"), "accent": Color("#38bdf8"), "pit": Color("#0284c7")},
 	{"id": "volcano", "name": "Volcano", "sky_top": Color("#110608"), "sky_hor": Color("#631f0e"), "floor": Color("#221b1d"), "accent": Color("#fb923c"), "pit": Color("#ef4444")},
 	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#c2cdd6"), "accent": Color("#0087ec"), "pit": Color("#ff750e")},
@@ -270,7 +274,7 @@ var total_kos: int = 0
 var total_damage_dealt: int = 0
 var best_win_streak: int = 0
 var current_win_streak: int = 0
-var fleet_match_counts: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+var fleet_match_counts: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
 var body_index: int = 1
 var paint_index: int = 1
@@ -755,7 +759,7 @@ func load_progress() -> void:
 	total_damage_dealt = maxi(0, int(cfg.get_value("profile", "total_damage_dealt", 0)))
 	best_win_streak = maxi(0, int(cfg.get_value("profile", "best_win_streak", 0)))
 	current_win_streak = maxi(0, int(cfg.get_value("profile", "current_win_streak", 0)))
-	fleet_match_counts = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+	fleet_match_counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 	var saved_fcounts = cfg.get_value("profile", "fleet_match_counts", [])
 	if saved_fcounts is Array:
 		for fi in mini(FLEET.size(), saved_fcounts.size()):
@@ -817,7 +821,7 @@ func reset_progress(fresh_level_1: bool = false) -> void:
 	total_damage_dealt = 0
 	best_win_streak = 0
 	current_win_streak = 0
-	fleet_match_counts = [0, 0, 0, 0, 0, 0, 0, 0, 0]
+	fleet_match_counts = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 	celebration_index = 0
 	daily_claimed = false
 	last_daily_date = ""

@@ -1,4 +1,8 @@
 shader_type spatial;
+uniform bool premium_surface=false;
+uniform sampler2D detail_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_rough : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 pos;
 void vertex(){pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;}
 void fragment(){
@@ -30,6 +34,14 @@ void fragment(){
 	if(abs(p.x-68.0)<6.3 && p.y>90.0 && p.y<99.0 && mod(p.y-abs(p.x-68.0)*.48,3.5)<1.2){
 		c=mix(blue,vec3(.04,.78,1.),.58);
 	}
-	ALBEDO=c;
 	ROUGHNESS=.81;
+	if(premium_surface){
+		vec2 uv=pos.xz/12.0;
+		float lum=dot(texture(detail_color,uv).rgb,vec3(.299,.587,.114));
+		c*=mix(.90,1.15,lum);
+		NORMAL_MAP=texture(detail_normal,uv).rgb;
+		NORMAL_MAP_DEPTH=.54;
+		ROUGHNESS=texture(detail_rough,uv).r;
+	}
+	ALBEDO=c;
 }

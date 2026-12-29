@@ -44,7 +44,7 @@ void fragment() {
 	float t = TIME * 0.08;
 	vec2 warp = vec2(fbm(p + vec2(t, -t * 0.6)), fbm(p + vec2(5.2 - t * 0.5, 1.3 + t)));
 	float ridge = 1.0 - abs(fbm(p * 1.35 + warp * 1.45) * 2.0 - 1.0);
-	float vein = pow(clamp(ridge, 0.0, 1.0), 3.6);
+	float vein = pow(clamp(ridge, 0.0, 1.0), 5.2);
 	float pool = smoothstep(0.60, 0.88, fbm(p * 0.62 + warp * 0.85));
 	float heat = clamp(max(vein, pool * 0.55), 0.0, 1.0);
 	float core = smoothstep(0.72, 0.96, heat);
@@ -54,7 +54,7 @@ void fragment() {
 	col = mix(col, ember_color, core);
 
 	ALBEDO = col;
-	EMISSION = magma_color * smoothstep(0.34, 0.84, heat) * 0.98 + ember_color * core * 1.45;
+	EMISSION = magma_color * smoothstep(0.45, 0.86, heat) * 0.85 + ember_color * core * 1.55;
 	ROUGHNESS = mix(0.88, 0.35, heat);
 	METALLIC = 0.06;
 }

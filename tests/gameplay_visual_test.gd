@@ -20,7 +20,12 @@ func _ready() -> void:
 		var arena := load("res://scenes/Arena3D.tscn").instantiate() as Arena3D
 		add_child(arena)
 		var stage := arena.get_node_or_null("ArenaVisuals")
-		if i == 2:
+		if i == 1:
+			check(arena.snes_entry != null and arena.snes_entry.find_child("SnesBowl", true, false) != null, "theme 1 SNES Battle Course 1 GLB arena and SnesBowl collision loaded")
+			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0 and arena.open_spawn_points.size() >= 12, "theme 1 SNES Battle Course 1 removes gates while keeping open spawns and pickups")
+			arena.spawn_trap_circle(Vector3(37, 0, 0), 10)
+			check(arena.pits.size() == 1 and arena.pits[0]["disc"].position.y > 0, "theme 1 tactical trap remains a temporary surface effect")
+		elif i == 2:
 			check(arena.antarctica_entry != null and arena.antarctica_entry.find_child("IceBowl", true, false) != null, "theme 2 Antarctica GLB arena and IceBowl collision loaded")
 			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0, "theme 2 Antarctica removes gates while keeping open spawns and pickups")
 			arena.spawn_trap_circle(Vector3(50, 0, 50), 10)

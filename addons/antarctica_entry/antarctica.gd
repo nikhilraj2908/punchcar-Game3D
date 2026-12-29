@@ -1,5 +1,6 @@
 extends Node3D
 const Art = preload("res://scripts/arena_visuals.gd")
+const Upgrade=preload("res://scripts/arena_upgrade.gd")
 const WATER_SHADER := preload("res://assets/antarctica/antarctica_water.gdshader")
 const SCALE := 0.62
 const RAW_OFFSET := Vector3(-11.0, -154.6, -194.0)
@@ -114,13 +115,16 @@ func _style_antarctica_materials(model: Node3D) -> void:
 				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 				mat.alpha_scissor_threshold = 0.38
 				continue
-			if mname == "Snow" or mname == "SnowDarker":
+			if mname in ["Snow","SnowDarker","Snow_powder","Ice_mat","Ice_Lake","Ice_pillar","icePiece","cliff_arctic","stalactites","snowRock_big_1"]:
 				if not snow_tint.has(mname):
-					var sm := mat.duplicate() as StandardMaterial3D
-					sm.albedo_color = Color("#dceeff") if mname == "Snow" else Color("#b6d6f4")
-					sm.roughness = 0.86
-					snow_tint[mname] = sm
-				mi.set_surface_override_material(s, snow_tint[mname])
+					var frozen := "Ice" in mname or "ice" in mname
+					var tint := Color("#e2f1ff") if frozen else Color("#f1f7ff")
+					var rough := .32 if frozen else .81
+					snow_tint[mname]=Upgrade.pbr_track(mat,2,tint,rough,.72 if frozen else .46,11.0)
+				mi.set_surface_override_material(s,snow_tint[mname])
+				if mname in ["Ice_pillar","cliff_arctic","snowRock_big_1"]:
+					mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
 
 
 func _add_prop_colliders(bowl: StaticBody3D, props: Node3D) -> void:

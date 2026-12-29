@@ -5,6 +5,11 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform int style_mode = 0; // 0: trim sheet, 1: wall masonry, 2: fence lattice
 uniform float is_dome = 0.0;
 uniform float alpha_cutout = 0.0;
+uniform sampler2D detail_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+varying vec3 wp;
+void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;}
 
 void fragment() {
 	vec4 tex = texture(albedo_tex, UV);
@@ -75,6 +80,12 @@ void fragment() {
 		metal = 0.52;
 	}
 
+	vec2 detail_uv=wp.xz/9.0;
+	float micro=dot(texture(detail_color,detail_uv).rgb,vec3(.299,.587,.114));
+	col = mix(col*1.26,col*clamp(micro*3.4,.72,1.35),.68);
+	NORMAL_MAP=texture(detail_normal,detail_uv).rgb;
+	NORMAL_MAP_DEPTH=.55;
+	rough=mix(rough,texture(detail_rough,detail_uv).r,.35);
 	ALBEDO = col;
 	EMISSION = glow;
 	ROUGHNESS = rough;

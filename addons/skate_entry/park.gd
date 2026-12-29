@@ -1,5 +1,6 @@
 extends Node3D
 const Art = preload("res://scripts/arena_visuals.gd")
+const Upgrade=preload("res://scripts/arena_upgrade.gd")
 const DECAL_SHADER := preload("res://assets/skate/skate_decal.gdshader")
 const SCALE := 0.78
 var doors: Array[Node3D] = []
@@ -129,6 +130,7 @@ func enter(_kart: Node3D, _index: int, _initial: bool) -> void:
 
 func _clean_skate_materials(model: Node3D) -> void:
 	var decal_mats: Dictionary = {}
+	var track_materials: Dictionary = {}
 	var track_root := model.find_child("TrackModels", true, false)
 	for mi_n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
@@ -171,6 +173,11 @@ func _clean_skate_materials(model: Node3D) -> void:
 					decal_mats[key] = sm
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				mi.set_surface_override_material(s, sm)
+				continue
+			if mname in ["M_Airport_Concrete","SkaterampTrimSheetMaterialRamp","SkaterampTrimSheetMaterialConcrete"]:
+				if not track_materials.has(mname):
+					track_materials[mname]=Upgrade.pbr_track(mat,5,Color("#f1f5fa"),.74,.86,10.0)
+				mi.set_surface_override_material(s,track_materials[mname])
 
 
 func _process(_delta: float) -> void:

@@ -1,5 +1,6 @@
 extends Node3D
 const Art = preload("res://scripts/arena_visuals.gd")
+const Upgrade=preload("res://scripts/arena_upgrade.gd")
 const LAVA_SHADER := preload("res://assets/volcano/volcano_lava.gdshader")
 const SURFACE_SHADER := preload("res://assets/volcano/volcano_surface.gdshader")
 
@@ -125,6 +126,10 @@ func _style_volcano_materials(model: Node3D) -> void:
 				if tex != null:
 					sm.set_shader_parameter("albedo_tex", tex)
 				sm.set_shader_parameter("style_mode", mode)
+				var t:=Upgrade.maps(3)
+				sm.set_shader_parameter("detail_color",t[0])
+				sm.set_shader_parameter("detail_normal",t[1])
+				sm.set_shader_parameter("detail_rough",t[2])
 				sm.set_shader_parameter("is_dome", 1.0 if is_dome else 0.0)
 				sm.set_shader_parameter("alpha_cutout", cut)
 				mat_cache[key] = sm
