@@ -168,7 +168,19 @@ var _skid_ray_q: PhysicsRayQueryParameters3D = null
 var _ai_ray_q: PhysicsRayQueryParameters3D = null
 var _any_power_vis := false
 var _nitro_vis_cd := 0.0
+var _cached_glove_cfg: Dictionary = {}
+var _cached_is_muscle := false
 static var _shadow_proxy_mesh: BoxMesh = null
+static var _cached_dark_mat: StandardMaterial3D = null
+static var _cached_chrome_mat: StandardMaterial3D = null
+static var _cached_coil_mesh: TorusMesh = null
+static var _cached_hp_bg_mesh: QuadMesh = null
+static var _cached_hp_fill_mesh: QuadMesh = null
+static var _cached_hp_bg_mat: StandardMaterial3D = null
+static var _cached_nitro_meshes: Dictionary = {}
+static var _cached_coil_stack: ArrayMesh = null
+static var _addon_mesh_cache: Dictionary = {}
+static var _glove_decor_cache: Dictionary = {}
 
 
 func _is_skatepark_arena() -> bool:
@@ -256,14 +268,18 @@ func build_visuals() -> void:
 	var wheel_cfg: Dictionary = GameConfig.WHEELS[clampi(wheel_idx, 0, GameConfig.WHEELS.size() - 1)]
 	var glove_cfg: Dictionary = GameConfig.GLOVES[clampi(glove_idx, 0, GameConfig.GLOVES.size() - 1)]
 
-	var dark_mat := StandardMaterial3D.new()
-	dark_mat.albedo_color = Color("#0f172a")
-	dark_mat.roughness = 0.72
+	if _cached_dark_mat == null:
+		_cached_dark_mat = StandardMaterial3D.new()
+		_cached_dark_mat.albedo_color = Color("#0f172a")
+		_cached_dark_mat.roughness = 0.72
+	var dark_mat := _cached_dark_mat
 
-	var chrome_mat := StandardMaterial3D.new()
-	chrome_mat.albedo_color = Color("#cbd5e1")
-	chrome_mat.metallic = 0.85
-	chrome_mat.roughness = 0.2
+	if _cached_chrome_mat == null:
+		_cached_chrome_mat = StandardMaterial3D.new()
+		_cached_chrome_mat.albedo_color = Color("#cbd5e1")
+		_cached_chrome_mat.metallic = 0.85
+		_cached_chrome_mat.roughness = 0.2
+	var chrome_mat := _cached_chrome_mat
 
 	_body_root = Node3D.new()
 	add_child(_body_root)
@@ -353,12 +369,6 @@ func build_visuals() -> void:
 		_locator_pulse = _make_torus(3.55, 3.68, 0.18, Color("#ffffff"), 32, 8)
 		add_child(_locator_pulse)
 
-	var coil_mesh := TorusMesh.new()
-	coil_mesh.inner_radius = 0.24
-	coil_mesh.outer_radius = 0.38
-	coil_mesh.rings = 14
-	coil_mesh.ring_segments = 6
-
 	# 3D Multi-Ring Chrome Spring & Boxing Glove on front (-Z is forward)
 	_glove_pivot = Node3D.new()
 	_glove_pivot.position = Vector3(0.0, 0.84, -3.25) if is_muscle else Vector3(0.0, 1.18, -hull_l * 0.52)
@@ -366,60 +376,27 @@ func build_visuals() -> void:
 		_glove_pivot.scale = Vector3.ONE * 1.18
 	_body_root.add_child(_glove_pivot)
 
-	for s in 7:
-		var coil := MeshInstance3D.new()
-		coil.mesh = coil_mesh
-		coil.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		coil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		coil.material_override = chrome_mat
-		_glove_pivot.add_child(coil)
-		_spring_coils.append(coil)
+	var coil_mi := MeshInstance3D.new()
+	coil_mi.mesh = _get_coil_stack_mesh()
+	coil_mi.position = Vector3(0.0, 0.0, -0.12)
+	coil_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	coil_mi.material_override = chrome_mat
+	_glove_pivot.add_child(coil_mi)
+	_spring_coils.append(coil_mi)
 
 	_glove_mesh = Node3D.new()
 	_glove_pivot.add_child(_glove_mesh)
 	var glove_visual := _build_glove_visual(glove_cfg)
 	_disable_shadows_recursive(glove_visual)
 	_glove_mesh.add_child(glove_visual)
-	# Rest position is outside bumper; seven ring coils stretch and retract.
 	_glove_mesh.position = Vector3(0, 0, -0.97)
-	for i in _spring_coils.size():
-		_spring_coils[i].position.z = -0.12 - float(i) * 0.095
 
-	# 3 Additional Boxing Gloves (Back, Left, Right) shown during 360° Punch
-	var side_y := 1.00 if is_muscle else 1.18
-	var rear_y := 1.22 if is_muscle else side_y
-	var side_x := 2.35 if is_muscle else hull_w * 0.54
-	var side_mounts := [
-		{"pos": Vector3(0.0, rear_y, 3.46 if is_muscle else hull_l * 0.54), "yaw": PI},
-		{"pos": Vector3(-side_x, side_y, 0.0), "yaw": PI * 0.5},
-		{"pos": Vector3(side_x, side_y, 0.0), "yaw": -PI * 0.5},
-	]
-	for sm in side_mounts:
-		var spivot := Node3D.new()
-		spivot.position = sm["pos"]
-		spivot.rotation.y = float(sm["yaw"])
-		if is_muscle:
-			spivot.scale = Vector3.ONE * 1.14
-		spivot.visible = false
-		_body_root.add_child(spivot)
-		var scoils: Array[MeshInstance3D] = []
-		for s in 7:
-			var scoil := MeshInstance3D.new()
-			scoil.mesh = coil_mesh
-			scoil.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-			scoil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			scoil.material_override = chrome_mat
-			spivot.add_child(scoil)
-			scoils.append(scoil)
-		var sglove := Node3D.new()
-		spivot.add_child(sglove)
-		var svis := _build_glove_visual(glove_cfg)
-		_disable_shadows_recursive(svis)
-		sglove.add_child(svis)
-		sglove.position = Vector3(0, 0, -0.97)
-		for i in scoils.size():
-			scoils[i].position.z = -0.12 - float(i) * 0.095
-		_spin_gloves.append({"pivot": spivot, "glove": sglove, "coils": scoils})
+	# Make sure glove config cached before _ensure_spin_gloves
+	_cached_glove_cfg = glove_cfg
+	_cached_is_muscle = is_muscle
+	# 3 Additional Boxing Gloves (Back, Left, Right) shown during 360° Punch (lazy for match karts)
+	if kart_name.is_empty():
+		_ensure_spin_gloves()
 
 	# Power-up Visual Attachments
 	_jcb_blade = _build_bulldozer_blade(hull_w, hull_l, dark_mat)
@@ -955,115 +932,123 @@ func _create_wheel_mesh(cfg: Dictionary, sc: float, width_ratio: float = 1.0) ->
 
 
 func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: bool) -> void:
-	var addon_root := Node3D.new()
-	pivot.add_child(addon_root)
-	var glow_mat := StandardMaterial3D.new()
-	glow_mat.albedo_color = rim_col
-	glow_mat.metallic = 0.55 if not is_neon else 0.25
-	glow_mat.roughness = 0.22
-	if is_neon:
-		glow_mat.emission_enabled = true
-		glow_mat.emission = rim_col
-		glow_mat.emission_energy_multiplier = 2.2
-	var chrome := StandardMaterial3D.new()
-	chrome.albedo_color = Color("#e2e8f0")
-	chrome.metallic = 0.92
-	chrome.roughness = 0.15
+	var cache_key := "%s|%s|%d" % [addon, rim_col.to_html(false), int(is_neon)]
+	if not _addon_mesh_cache.has(cache_key):
+		var addon_root := Node3D.new()
+		var glow_mat := StandardMaterial3D.new()
+		glow_mat.albedo_color = rim_col
+		glow_mat.metallic = 0.55 if not is_neon else 0.25
+		glow_mat.roughness = 0.22
+		if is_neon:
+			glow_mat.emission_enabled = true
+			glow_mat.emission = rim_col
+			glow_mat.emission_energy_multiplier = 2.2
+		var chrome := _cached_chrome_mat
+		if chrome == null:
+			chrome = StandardMaterial3D.new()
+			chrome.albedo_color = Color("#e2e8f0")
+			chrome.metallic = 0.92
+			chrome.roughness = 0.15
 
-	for side_x: float in [-0.385, 0.385]:
-		match addon:
-			"volt":
-				var tor := MeshInstance3D.new()
-				var tm := TorusMesh.new()
-				tm.inner_radius = 0.34
-				tm.outer_radius = 0.42
-				tm.rings = 16
-				tm.ring_segments = 6
-				tor.mesh = tm
-				tor.position = Vector3(side_x, 0.0, 0.0)
-				tor.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-				tor.material_override = glow_mat
-				addon_root.add_child(tor)
-				for s in 6:
-					var a := float(s) * TAU / 6.0
-					var blade := MeshInstance3D.new()
-					var bm := BoxMesh.new()
-					bm.size = Vector3(0.04, 0.34, 0.065)
-					blade.mesh = bm
-					blade.position = Vector3(side_x, sin(a) * 0.19, cos(a) * 0.19)
-					blade.rotation.x = a
-					blade.material_override = glow_mat
-					addon_root.add_child(blade)
-			"inferno":
-				var hub := MeshInstance3D.new()
-				var htm := TorusMesh.new()
-				htm.inner_radius = 0.16
-				htm.outer_radius = 0.24
-				htm.rings = 14
-				htm.ring_segments = 6
-				hub.mesh = htm
-				hub.position = Vector3(side_x, 0.0, 0.0)
-				hub.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-				hub.material_override = glow_mat
-				addon_root.add_child(hub)
-				for s in 8:
-					var a := float(s) * TAU / 8.0
-					var fin := MeshInstance3D.new()
-					var fm := BoxMesh.new()
-					fm.size = Vector3(0.05, 0.28, 0.085)
-					fin.mesh = fm
-					fin.position = Vector3(side_x, sin(a) * 0.26, cos(a) * 0.26)
-					fin.rotation.x = a + 0.42
-					fin.material_override = glow_mat if s % 2 == 0 else chrome
-					addon_root.add_child(fin)
-			"plasma":
-				for rads in [[0.20, 0.26], [0.36, 0.42]]:
-					var ring := MeshInstance3D.new()
-					var rm := TorusMesh.new()
-					rm.inner_radius = float(rads[0])
-					rm.outer_radius = float(rads[1])
-					rm.rings = 16
-					rm.ring_segments = 6
-					ring.mesh = rm
-					ring.position = Vector3(side_x, 0.0, 0.0)
-					ring.rotation_degrees = Vector3(0.0, 0.0, 90.0)
-					ring.material_override = glow_mat
-					addon_root.add_child(ring)
-				var cap := MeshInstance3D.new()
-				var cs := SphereMesh.new()
-				cs.radius = 0.13
-				cs.height = 0.26
-				cs.radial_segments = 10
-				cs.rings = 5
-				cap.mesh = cs
-				cap.position = Vector3(side_x, 0.0, 0.0)
-				cap.material_override = chrome
-				addon_root.add_child(cap)
-			"spike":
-				var cone_m := MeshInstance3D.new()
-				var cm := CylinderMesh.new()
-				cm.top_radius = 0.015
-				cm.bottom_radius = 0.15
-				cm.height = 0.28
-				cm.radial_segments = 8
-				cone_m.mesh = cm
-				cone_m.position = Vector3(side_x + signf(side_x) * 0.11, 0.0, 0.0)
-				cone_m.rotation_degrees = Vector3(0.0, 0.0, -90.0 if side_x > 0.0 else 90.0)
-				cone_m.material_override = chrome
-				addon_root.add_child(cone_m)
-				for s in 8:
-					var a := float(s) * TAU / 8.0
-					var stud := MeshInstance3D.new()
-					var sm := SphereMesh.new()
-					sm.radius = 0.045
-					sm.height = 0.09
-					sm.radial_segments = 8
-					sm.rings = 4
-					stud.mesh = sm
-					stud.position = Vector3(side_x, sin(a) * 0.37, cos(a) * 0.37)
-					stud.material_override = chrome
-					addon_root.add_child(stud)
-	_disable_shadows_recursive(addon_root)
+		for side_x: float in [-0.385, 0.385]:
+			match addon:
+				"volt":
+					var tor := MeshInstance3D.new()
+					var tm := TorusMesh.new()
+					tm.inner_radius = 0.34
+					tm.outer_radius = 0.42
+					tm.rings = 14
+					tm.ring_segments = 6
+					tor.mesh = tm
+					tor.position = Vector3(side_x, 0.0, 0.0)
+					tor.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+					tor.material_override = glow_mat
+					addon_root.add_child(tor)
+					for s in 6:
+						var a := float(s) * TAU / 6.0
+						var blade := MeshInstance3D.new()
+						var bm := BoxMesh.new()
+						bm.size = Vector3(0.04, 0.34, 0.065)
+						blade.mesh = bm
+						blade.position = Vector3(side_x, sin(a) * 0.19, cos(a) * 0.19)
+						blade.rotation.x = a
+						blade.material_override = glow_mat
+						addon_root.add_child(blade)
+				"inferno":
+					var hub := MeshInstance3D.new()
+					var htm := TorusMesh.new()
+					htm.inner_radius = 0.16
+					htm.outer_radius = 0.24
+					htm.rings = 12
+					htm.ring_segments = 6
+					hub.mesh = htm
+					hub.position = Vector3(side_x, 0.0, 0.0)
+					hub.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+					hub.material_override = glow_mat
+					addon_root.add_child(hub)
+					for s in 8:
+						var a := float(s) * TAU / 8.0
+						var fin := MeshInstance3D.new()
+						var fm := BoxMesh.new()
+						fm.size = Vector3(0.05, 0.28, 0.085)
+						fin.mesh = fm
+						fin.position = Vector3(side_x, sin(a) * 0.26, cos(a) * 0.26)
+						fin.rotation.x = a + 0.42
+						fin.material_override = glow_mat if s % 2 == 0 else chrome
+						addon_root.add_child(fin)
+				"plasma":
+					for rads in [[0.20, 0.26], [0.36, 0.42]]:
+						var ring := MeshInstance3D.new()
+						var rm := TorusMesh.new()
+						rm.inner_radius = float(rads[0])
+						rm.outer_radius = float(rads[1])
+						rm.rings = 14
+						rm.ring_segments = 6
+						ring.mesh = rm
+						ring.position = Vector3(side_x, 0.0, 0.0)
+						ring.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+						ring.material_override = glow_mat
+						addon_root.add_child(ring)
+					var cap := MeshInstance3D.new()
+					var cs := SphereMesh.new()
+					cs.radius = 0.13
+					cs.height = 0.26
+					cs.radial_segments = 8
+					cs.rings = 4
+					cap.mesh = cs
+					cap.position = Vector3(side_x, 0.0, 0.0)
+					cap.material_override = chrome
+					addon_root.add_child(cap)
+				"spike":
+					var cone_m := MeshInstance3D.new()
+					var cm := CylinderMesh.new()
+					cm.top_radius = 0.015
+					cm.bottom_radius = 0.15
+					cm.height = 0.28
+					cm.radial_segments = 6
+					cone_m.mesh = cm
+					cone_m.position = Vector3(side_x + signf(side_x) * 0.11, 0.0, 0.0)
+					cone_m.rotation_degrees = Vector3(0.0, 0.0, -90.0 if side_x > 0.0 else 90.0)
+					cone_m.material_override = chrome
+					addon_root.add_child(cone_m)
+					for s in 8:
+						var a := float(s) * TAU / 8.0
+						var stud := MeshInstance3D.new()
+						var sm := SphereMesh.new()
+						sm.radius = 0.045
+						sm.height = 0.09
+						sm.radial_segments = 6
+						sm.rings = 3
+						stud.mesh = sm
+						stud.position = Vector3(side_x, sin(a) * 0.37, cos(a) * 0.37)
+						stud.material_override = chrome
+						addon_root.add_child(stud)
+		_addon_mesh_cache[cache_key] = _bake_node_meshes(addon_root)
+
+	var merged_mi := MeshInstance3D.new()
+	merged_mi.mesh = _addon_mesh_cache[cache_key]
+	merged_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pivot.add_child(merged_mi)
 
 
 func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true, groove_col: Color = Color("#233344"), rim_metal: float = -1.0, rim_rough: float = -1.0, warm_gold_sheen: bool = false) -> void:
@@ -1183,26 +1168,30 @@ func _build_nitro_plumes(ex_x: float, ex_y: float, ex_z: float, style: int) -> v
 	fins_mat.set_shader_parameter("speed_factor", 1.0)
 	fins_mat.render_priority = 2
 
-	var core_mesh := _build_teardrop_mesh(0.62, 0.145, 0.095, 0.22, 10, 10, 0.0, style)
-	var shell_mesh := _build_teardrop_mesh(plume_len * 0.92, peak_r * 0.88, 0.115, 0.16, 14, 14, 0.5, style)
-	var fins_mesh := _build_flame_fins_mesh(plume_len, peak_r, style)
-
-	var accent_mat := StandardMaterial3D.new()
-	accent_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	accent_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	accent_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	accent_mat.vertex_color_use_as_albedo = true
-	accent_mat.no_depth_test = false
-	accent_mat.render_priority = 3
-	if style == 0:
-		accent_mat.albedo_color = Color(0.55, 0.97, 1.0, 1.0)
-	elif style == 1:
-		accent_mat.albedo_color = Color(1.0, 0.72, 0.22, 1.0)
-	else:
-		accent_mat.albedo_color = Color(0.88, 0.52, 1.0, 1.0)
-
-	var layer_meshes: Array[Mesh] = [core_mesh, shell_mesh, fins_mesh]
+	if not _cached_nitro_meshes.has(style):
+		var cm := _build_teardrop_mesh(0.62, 0.145, 0.095, 0.22, 8, 8, 0.0, style)
+		var sm := _build_teardrop_mesh(plume_len * 0.92, peak_r * 0.88, 0.115, 0.16, 12, 12, 0.5, style)
+		var fm := _build_flame_fins_mesh(plume_len, peak_r, style)
+		var am := StandardMaterial3D.new()
+		am.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		am.cull_mode = BaseMaterial3D.CULL_DISABLED
+		am.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		am.vertex_color_use_as_albedo = true
+		am.no_depth_test = false
+		am.render_priority = 3
+		if style == 0:
+			am.albedo_color = Color(0.55, 0.97, 1.0, 1.0)
+		elif style == 1:
+			am.albedo_color = Color(1.0, 0.72, 0.22, 1.0)
+		else:
+			am.albedo_color = Color(0.88, 0.52, 1.0, 1.0)
+		var st_m := _build_streak_shard_mesh(style)
+		_cached_nitro_meshes[style] = [cm, sm, fm, am, st_m]
+	var cached: Array = _cached_nitro_meshes[style]
+	var accent_mat: StandardMaterial3D = cached[3]
+	var layer_meshes: Array[Mesh] = [cached[0], cached[1], cached[2]]
 	var layer_mats: Array[ShaderMaterial] = [core_mat, shell_mat, fins_mat]
+	var streak_mesh: Mesh = cached[4]
 
 	for side in [-1.0, 1.0]:
 		var root := Node3D.new()
@@ -1217,8 +1206,7 @@ func _build_nitro_plumes(ex_x: float, ex_y: float, ex_z: float, style: int) -> v
 			root.add_child(mi)
 
 		var accents: Array[Dictionary] = []
-		var count := 5 if style == 0 else 6
-		var streak_mesh := _build_streak_shard_mesh(style)
+		var count := (4 if style == 0 else 5) if (is_player or kart_name.is_empty()) else 2
 		for s in count:
 			var smi := MeshInstance3D.new()
 			smi.mesh = streak_mesh
@@ -1388,7 +1376,104 @@ func update_nitro_preview(delta: float) -> void:
 	_update_nitro_visuals(true)
 
 
+func _get_coil_stack_mesh() -> ArrayMesh:
+	if _cached_coil_stack != null:
+		return _cached_coil_stack
+	if _cached_coil_mesh == null:
+		_cached_coil_mesh = TorusMesh.new()
+		_cached_coil_mesh.inner_radius = 0.24
+		_cached_coil_mesh.outer_radius = 0.38
+		_cached_coil_mesh.rings = 12
+		_cached_coil_mesh.ring_segments = 6
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var b_rot := Basis(Vector3.RIGHT, PI * 0.5)
+	for i in 7:
+		var z_off := -float(i) * 0.095
+		st.append_from(_cached_coil_mesh, 0, Transform3D(b_rot, Vector3(0.0, 0.0, z_off)))
+	_cached_coil_stack = st.commit()
+	return _cached_coil_stack
+
+
+static func _bake_node_meshes(src_root: Node3D) -> ArrayMesh:
+	var groups: Dictionary = {}
+	var mats_ordered: Array[Material] = []
+	var stack: Array[Node] = [src_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		for ch in n.get_children():
+			stack.append(ch)
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			if mi.mesh == null:
+				continue
+			var xf := Transform3D.IDENTITY
+			var cur: Node = mi
+			while cur != null and cur != src_root:
+				if cur is Node3D:
+					xf = (cur as Node3D).transform * xf
+				cur = cur.get_parent()
+			for s in mi.mesh.get_surface_count():
+				var m: Material = mi.get_active_material(s)
+				var key: String = str(m.get_instance_id()) if m != null else "default"
+				if not groups.has(key):
+					var st := SurfaceTool.new()
+					st.begin(Mesh.PRIMITIVE_TRIANGLES)
+					groups[key] = st
+					mats_ordered.append(m)
+				(groups[key] as SurfaceTool).append_from(mi.mesh, s, xf)
+	var am := ArrayMesh.new()
+	var idx := 0
+	for key in groups.keys():
+		var mesh_part := (groups[key] as SurfaceTool).commit()
+		if mesh_part != null and mesh_part.get_surface_count() > 0:
+			am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, mesh_part.surface_get_arrays(0))
+			if mats_ordered[idx] != null:
+				am.surface_set_material(am.get_surface_count() - 1, mats_ordered[idx])
+		idx += 1
+	src_root.free()
+	return am
+
+
+func _ensure_spin_gloves() -> void:
+	if not _spin_gloves.is_empty() or not is_instance_valid(_body_root):
+		return
+	var coil_stack := _get_coil_stack_mesh()
+	var chrome_mat := _cached_chrome_mat
+	var glove_cfg: Dictionary = _cached_glove_cfg if not _cached_glove_cfg.is_empty() else GameConfig.GLOVES[clampi(glove_idx, 0, GameConfig.GLOVES.size() - 1)]
+	var side_y := 1.00 if _cached_is_muscle else 1.18
+	var rear_y := 1.22 if _cached_is_muscle else side_y
+	var side_x := 2.35 if _cached_is_muscle else _hull_width * 0.54
+	var side_mounts := [
+		{"pos": Vector3(0.0, rear_y, 3.46 if _cached_is_muscle else _hull_len * 0.54), "yaw": PI},
+		{"pos": Vector3(-side_x, side_y, 0.0), "yaw": PI * 0.5},
+		{"pos": Vector3(side_x, side_y, 0.0), "yaw": -PI * 0.5},
+	]
+	for sm in side_mounts:
+		var spivot := Node3D.new()
+		spivot.position = sm["pos"]
+		spivot.rotation.y = float(sm["yaw"])
+		if _cached_is_muscle:
+			spivot.scale = Vector3.ONE * 1.14
+		spivot.visible = false
+		_body_root.add_child(spivot)
+		var scoil := MeshInstance3D.new()
+		scoil.mesh = coil_stack
+		scoil.position = Vector3(0.0, 0.0, -0.12)
+		scoil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		scoil.material_override = chrome_mat
+		spivot.add_child(scoil)
+		var sglove := Node3D.new()
+		spivot.add_child(sglove)
+		var svis := _build_glove_visual(glove_cfg)
+		_disable_shadows_recursive(svis)
+		sglove.add_child(svis)
+		sglove.position = Vector3(0, 0, -0.97)
+		_spin_gloves.append({"pivot": spivot, "glove": sglove, "coil_stack": scoil})
+
+
 func prepare_for_victory_celebration() -> void:
+	_ensure_spin_gloves()
 	set_physics_process(false)
 	input_enabled = false
 	is_falling = false
@@ -1461,6 +1546,12 @@ func set_celebration_pose(body_y_off: float, body_pitch: float, body_roll: float
 		var spivot: Node3D = sg["pivot"]
 		if is_instance_valid(spivot):
 			spivot.visible = spin_gloves_on
+	if spin_gloves_on and _spin_gloves.is_empty():
+		_ensure_spin_gloves()
+		for sg in _spin_gloves:
+			var spivot: Node3D = sg["pivot"]
+			if is_instance_valid(spivot):
+				spivot.visible = true
 	if is_instance_valid(_spin_ring):
 		_spin_ring.visible = spin_gloves_on
 		if spin_gloves_on:
@@ -1644,15 +1735,22 @@ func _build_glove_visual(cfg: Dictionary) -> Node3D:
 	var rim_mat := _make_glove_mat(rim_col, 0.72 if not is_cyber else 0.2, 0.16, 0.60, glow_col, 2.5 if is_cyber else 0.0)
 	_apply_glove_materials(visual, paint_mat, cuff_mat, seam_mat, rim_mat)
 
-	match skin_id:
-		"red":
-			_decor_red_glove(visual)
-		"cyber":
-			_decor_cyber_glove(visual)
-		"spiked":
-			_decor_spiked_glove(visual)
-		"gold":
-			_decor_gold_glove(visual)
+	if not _glove_decor_cache.has(skin_id):
+		var tmp := Node3D.new()
+		match skin_id:
+			"red":
+				_decor_red_glove(tmp)
+			"cyber":
+				_decor_cyber_glove(tmp)
+			"spiked":
+				_decor_spiked_glove(tmp)
+			"gold":
+				_decor_gold_glove(tmp)
+		_glove_decor_cache[skin_id] = _bake_node_meshes(tmp)
+	var decor_mi := MeshInstance3D.new()
+	decor_mi.mesh = _glove_decor_cache[skin_id]
+	decor_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	visual.add_child(decor_mi)
 	return visual
 
 
@@ -1829,11 +1927,13 @@ func _update_ground_contact() -> void:
 		return
 	if is_on_floor():
 		var fn := get_floor_normal()
-		if fn.y > 0.99:
+		if fn.y > 0.975:
 			var bx := Basis(Vector3.UP, global_rotation.y)
 			_ground_contact.global_transform = Transform3D(bx, Vector3(global_position.x, global_position.y + 0.055, global_position.z))
 			_ground_contact.visible = true
 			return
+	if not is_player and (Engine.get_physics_frames() & 1) != (roster_idx & 1):
+		return
 	var world := get_world_3d()
 	if world == null:
 		return
@@ -1857,10 +1957,16 @@ func _update_ground_contact() -> void:
 	_ground_contact.visible = true
 
 
-func _physics_process(delta: float) -> void:
-	_time += delta
+func _process(delta: float) -> void:
 	if is_instance_valid(_ground_contact):
 		_update_ground_contact()
+	if remote_controlled or (is_alive and not is_falling and input_enabled):
+		_apply_glove_visual_pose()
+		_update_wheels_and_visuals(delta)
+
+
+func _physics_process(delta: float) -> void:
+	_time += delta
 	if remote_controlled:
 		_step_remote_kart(delta)
 		return
@@ -1883,7 +1989,6 @@ func _physics_process(delta: float) -> void:
 
 	_update_movement(delta)
 	_step_glove(delta)
-	_update_wheels_and_visuals(delta)
 
 
 func apply_remote_input(p_throttle: float, p_turn: float, p_rev: bool, p_punch: bool, p_steer: Vector2, p_iso: bool) -> void:
@@ -2155,25 +2260,29 @@ func _build_leader_crown() -> Node3D:
 
 func _build_hp_bar() -> void:
 	var show_bar := not kart_name.is_empty()
+	if _cached_hp_bg_mesh == null:
+		_cached_hp_bg_mesh = QuadMesh.new()
+		_cached_hp_bg_mesh.size = Vector2(2.8, 0.34)
+	if _cached_hp_fill_mesh == null:
+		_cached_hp_fill_mesh = QuadMesh.new()
+		_cached_hp_fill_mesh.size = Vector2(2.64, 0.20)
+	if _cached_hp_bg_mat == null:
+		_cached_hp_bg_mat = StandardMaterial3D.new()
+		_cached_hp_bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_cached_hp_bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+		_cached_hp_bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_cached_hp_bg_mat.albedo_color = Color(0.04, 0.08, 0.14, 0.88)
+
 	_hp_bar_bg = MeshInstance3D.new()
-	var bg_mesh := QuadMesh.new()
-	bg_mesh.size = Vector2(2.8, 0.34)
-	_hp_bar_bg.mesh = bg_mesh
+	_hp_bar_bg.mesh = _cached_hp_bg_mesh
 	_hp_bar_bg.position = Vector3(0.0, 3.42, 0.0)
 	_hp_bar_bg.visible = show_bar
 	_hp_bar_bg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var bg_mat := StandardMaterial3D.new()
-	bg_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	bg_mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	bg_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	bg_mat.albedo_color = Color(0.04, 0.08, 0.14, 0.88)
-	_hp_bar_bg.material_override = bg_mat
+	_hp_bar_bg.material_override = _cached_hp_bg_mat
 	add_child(_hp_bar_bg)
 
 	_hp_bar_fill = MeshInstance3D.new()
-	var fill_mesh := QuadMesh.new()
-	fill_mesh.size = Vector2(2.64, 0.20)
-	_hp_bar_fill.mesh = fill_mesh
+	_hp_bar_fill.mesh = _cached_hp_fill_mesh
 	_hp_bar_fill.position = Vector3(0.0, 3.42, 0.0)
 	_hp_bar_fill.visible = show_bar
 	_hp_bar_fill.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -2380,6 +2489,9 @@ func _sweep_bulldozer_hits(forward: Vector3) -> void:
 
 
 func _check_and_emit_skid(delta: float, forward: Vector3, prev_speed: float, prev_yaw: float, braking_input: bool) -> void:
+	if not is_player and _skid_emit_timer > delta:
+		_skid_emit_timer -= delta
+		return
 	if delta <= 0.0001 or not is_on_floor() or has_power(GameConfig.PowerType.PIT_HOVER):
 		_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 		return
@@ -2392,7 +2504,7 @@ func _check_and_emit_skid(delta: float, forward: Vector3, prev_speed: float, pre
 	var is_boost := hspd > 2.5 and (boost_timer > 0.0 or (is_player and throttle_input > 1.25) or absf(speed - prev_speed) / delta > 14.0)
 	var is_desert := _is_desert_arena()
 	var is_fast_drive := is_player and hspd > 14.5
-	var desert_drive := is_desert and (is_player or hspd > 19.5) and hspd > 2.2
+	var desert_drive := is_desert and is_player and hspd > 2.2
 	if not is_brake and not is_drift and not is_boost and not is_fast_drive and not desert_drive:
 		_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 		return
@@ -2404,14 +2516,14 @@ func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, 
 	_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < 0.08:
 		return
-	_skid_emit_timer = 0.026 if is_player else 0.095
+	_skid_emit_timer = 0.026 if is_player else 0.15
 	_last_skid_pos = global_position
 	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
 	var rl_raw := to_global(Vector3(-_hull_width * 0.44, 0.35, 1.45))
 	var rr_raw := to_global(Vector3(_hull_width * 0.44, 0.35, 1.45))
 	var rl_pos := Vector3(rl_raw.x, global_position.y + 0.03, rl_raw.z)
 	var rr_pos := Vector3(rr_raw.x, global_position.y + 0.03, rr_raw.z)
-	if norm.y <= (0.99 if is_player else 0.85):
+	if norm.y <= (0.96 if is_player else 0.80):
 		var space := get_world_3d().direct_space_state
 		if space != null:
 			if _skid_ray_q == null:
@@ -2498,8 +2610,6 @@ func _step_glove(delta: float) -> void:
 				_glove_state = 0
 				_active_punch_scale = 2.45 if is_giant else (1.55 if is_spin else 1.0)
 
-	_apply_glove_visual_pose()
-
 
 func _apply_glove_visual_pose(override_scale: float = -1.0) -> void:
 	var is_giant := has_power(GameConfig.PowerType.GIANT_GLOVE)
@@ -2509,10 +2619,10 @@ func _apply_glove_visual_pose(override_scale: float = -1.0) -> void:
 	if is_instance_valid(_glove_mesh):
 		_glove_mesh.scale = Vector3.ONE * gscale
 		_glove_mesh.position = gpos
-	for i in _spring_coils.size():
-		var coil: MeshInstance3D = _spring_coils[i]
-		var frac := float(i + 1) / float(_spring_coils.size() + 1)
-		coil.position = Vector3(0.0, 0.0, -0.12 - (0.68 + _glove_ext) * frac)
+	var coil_scale := maxf(0.15, (0.68 + _glove_ext) / 0.68)
+	for coil in _spring_coils:
+		if is_instance_valid(coil):
+			coil.scale.z = coil_scale
 	for sg in _spin_gloves:
 		var spivot: Node3D = sg["pivot"]
 		if not is_instance_valid(spivot) or not spivot.visible:
@@ -2521,11 +2631,9 @@ func _apply_glove_visual_pose(override_scale: float = -1.0) -> void:
 		if is_instance_valid(sglove):
 			sglove.scale = Vector3.ONE * gscale
 			sglove.position = gpos
-		var scoils: Array = sg["coils"]
-		for i in scoils.size():
-			var scoil: MeshInstance3D = scoils[i]
-			var frac := float(i + 1) / float(scoils.size() + 1)
-			scoil.position = Vector3(0.0, 0.0, -0.12 - (0.68 + _glove_ext) * frac)
+		var scoil_stack: MeshInstance3D = sg.get("coil_stack")
+		if is_instance_valid(scoil_stack):
+			scoil_stack.scale.z = coil_scale
 
 
 func _trigger_punch_targets(is_giant: bool, is_spin: bool, charge: float = 0.0) -> void:
@@ -2586,7 +2694,7 @@ func _update_wheels_and_visuals(delta: float) -> void:
 	_nitro_vis_cd -= delta
 	var step_acc := is_player or _nitro_vis_cd <= 0.0
 	if _nitro_vis_cd <= 0.0:
-		_nitro_vis_cd = 0.05
+		_nitro_vis_cd = 0.11
 	_update_nitro_visuals(false, step_acc)
 
 	# Body hover lift & wobble
@@ -2694,6 +2802,8 @@ func has_power(p: int) -> bool:
 
 func _update_buff_meshes() -> void:
 	var has_spin := has_power(GameConfig.PowerType.SPIN_360)
+	if has_spin:
+		_ensure_spin_gloves()
 	_jcb_blade.visible = has_power(GameConfig.PowerType.BULLDOZER)
 	_drone_node.visible = has_power(GameConfig.PowerType.DRONE_PUNCH)
 	_spin_ring.visible = has_spin

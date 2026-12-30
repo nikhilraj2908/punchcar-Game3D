@@ -30,27 +30,22 @@ void fragment() {
 	float dist_edge = max(abs(world_pos.x) / (arena_span.x * 0.5), abs(world_pos.z) / (arena_span.y * 0.5));
 	float mask_outer = smoothstep(0.88, 1.04, dist_edge);
 
-	// Distance-faded micro-grain so close-up sand looks coarse & tactile without horizon shimmer
 	float cam_dist = length(CAMERA_POSITION_WORLD - world_pos);
-	float grain_fade = 1.0 - smoothstep(18.0, 44.0, cam_dist);
+	float grain_fade = 1.0 - smoothstep(18.0, 40.0, cam_dist);
 
 	vec3 sand_mix = mix(base_sand, outer_sand, mask_outer) * 0.80;
 	vec3 n_rip = texture(detail_normal, ripple_uv).rgb;
-	vec2 n_xy = (n_rip.xy - 0.5) * 1.2;
-	if (cam_dist < 44.0) {
+	if (cam_dist < 40.0) {
 		vec2 grain_uv = world_pos.xz / grain_tile;
 		vec3 g_col = texture(grain_tex, grain_uv).rgb;
-		sand_mix *= mix(vec3(1.0), g_col, 0.72 * grain_fade + 0.18);
-		vec3 n_grn = texture(grain_normal, grain_uv).rgb;
-		n_xy += (n_grn.xy - 0.5) * (1.55 * grain_fade);
+		sand_mix *= mix(vec3(1.0), g_col, 0.72 * grain_fade + 0.16);
 	} else {
 		sand_mix *= 0.96;
 	}
-	vec3 n_blend = normalize(vec3(n_xy.x, n_xy.y, 0.75)) * 0.5 + vec3(0.5);
 
 	ALBEDO = sand_mix;
-	NORMAL_MAP = n_blend;
-	NORMAL_MAP_DEPTH = mix(1.15, 1.45, grain_fade);
+	NORMAL_MAP = n_rip;
+	NORMAL_MAP_DEPTH = mix(0.85, 1.15, grain_fade);
 	ROUGHNESS = clamp(0.84 + (n_rip.r - 0.5) * 0.22, 0.78, 0.96);
 	METALLIC = 0.01;
 	SPECULAR = 0.24;

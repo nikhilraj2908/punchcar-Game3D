@@ -1516,8 +1516,8 @@ func _make_h_carousel(id_prefix: String, r: Rect2, item_count: int, card_w: floa
 			dot_row.add_child(dot)
 			dots.append(dot)
 
-	var btn_h := minf(42.0, r.size.y - 8.0)
-	var btn_w := 28.0
+	var btn_h := minf(48.0, r.size.y - 6.0)
+	var btn_w := 34.0
 	var left_b := GARAGE.button(_ui_root, id_prefix + "Left", "‹", Rect2(r.position.x + 3.0, r.position.y + (r.size.y - btn_h) * 0.5, btn_w, btn_h), func():
 		var nxt := clampf(float(sc.scroll_horizontal) - step, 0.0, max_scroll)
 		set(scroll_prop, nxt)

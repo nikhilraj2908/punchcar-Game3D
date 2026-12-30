@@ -60,7 +60,7 @@ func build(arena) -> void:
 	bowl.collision_mask = 2
 	add_child(bowl)
 
-	var points := _load_prebaked_col()
+	var points := Art.load_vec3_bin(COL_BIN_PATH)
 	if points.is_empty():
 		points = _extract_col_from_model(model)
 
@@ -82,30 +82,11 @@ func build(arena) -> void:
 		for sz in [-1.0, 1.0]:
 			obs.append(Vector3(sx * 9.0, 0.0, sz * 9.0))
 			obs.append(Vector3(sx * 50.0, 0.0, sz * 50.0))
-	arena.open_spawn_points = Art.collect_flat_open_spawns(points, Rect2(-112.0, -112.0, 224.0, 224.0), -0.25, 2.2, obs)
-
-
-func _load_prebaked_col() -> PackedVector3Array:
-	if not FileAccess.file_exists(COL_BIN_PATH):
-		return PackedVector3Array()
-	var fa := FileAccess.open(COL_BIN_PATH, FileAccess.READ)
-	if fa == null:
-		return PackedVector3Array()
-	var vcount := fa.get_32()
-	if vcount <= 0:
-		fa.close()
-		return PackedVector3Array()
-	var raw_bytes := fa.get_buffer(vcount * 12)
-	fa.close()
-	var floats := raw_bytes.to_float32_array()
-	if floats.size() < vcount * 3:
-		return PackedVector3Array()
-	var out := PackedVector3Array()
-	out.resize(vcount)
-	for i in vcount:
-		var base := i * 3
-		out[i] = Vector3(floats[base], floats[base + 1], floats[base + 2])
-	return out
+	var pre_spawns := Art.load_spawn_bin("res://assets/snes_battle/snes_spawns.bin")
+	if not pre_spawns.is_empty():
+		arena.open_spawn_points = pre_spawns
+	else:
+		arena.open_spawn_points = Art.collect_flat_open_spawns(points, Rect2(-112.0, -112.0, 224.0, 224.0), -0.25, 2.2, obs)
 
 
 func _extract_col_from_model(model: Node3D) -> PackedVector3Array:
@@ -160,6 +141,7 @@ func _style_materials(model: Node3D) -> void:
 			var mname := String(mat.resource_name)
 			if "StaticShadow" in mname:
 				mi.visible = false
+				mi.queue_free()
 				break
 			var key := "%d_%s" % [mat.get_rid().get_id(), mname]
 			if not cache.has(key):

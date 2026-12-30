@@ -152,21 +152,13 @@ func _reposition_controls() -> void:
 	if not is_instance_valid(_controls_layer):
 		return
 	var vp := get_viewport().get_visible_rect().size
-	_joy_rest_center = Vector2(155.0, vp.y - 155.0)
+	_joy_rest_center = Vector2(160.0, vp.y - 160.0)
 	if _joy_touch_id == -1:
 		_joy_center = _joy_rest_center
 		_joy_knob = _joy_center
-	_rev_center = Vector2(325.0, vp.y - 88.0)
-	_punch_center = Vector2(vp.x - 160.0, vp.y - 155.0)
-	_power_center = Vector2(vp.x - 345.0, vp.y - 110.0)
-	if Arena3D.PILOT.presentation_enabled():
-		_joy_rest_center = Vector2(125,vp.y-125)
-		if _joy_touch_id == -1:
-			_joy_center = _joy_rest_center
-			_joy_knob = _joy_center
-		_rev_center = Vector2(260,vp.y-66)
-		_punch_center = Vector2(vp.x-130,vp.y-125)
-		_power_center = Vector2(vp.x-290,vp.y-86)
+	_rev_center = Vector2(342.0, vp.y - 92.0)
+	_punch_center = Vector2(vp.x - 165.0, vp.y - 160.0)
+	_power_center = Vector2(vp.x - 365.0, vp.y - 112.0)
 	_controls_layer.queue_redraw()
 
 
@@ -1351,21 +1343,21 @@ class TouchOverlay extends Control:
 				_update_joy(ev.position)
 
 	func _on_down(idx: int, pos: Vector2) -> void:
-		if pos.distance_to(hud._punch_center) <= (112.0 if Arena3D.PILOT.presentation_enabled() else 138.0) and _punch_id == -1:
+		if pos.distance_to(hud._punch_center) <= 144.0 and _punch_id == -1:
 			_punch_id = idx
 			hud.punch_held = true
-		elif pos.distance_to(hud._power_center) <= 65.0:
+		elif pos.distance_to(hud._power_center) <= 74.0:
 			if is_instance_valid(hud.player) and hud.player.input_enabled:
 				if hud.player.remote_controlled:
 					hud.use_power_requested.emit()
 				else:
 					hud.player.use_power_3d()
-		elif pos.distance_to(hud._rev_center) <= 50.0 and _rev_id == -1:
+		elif pos.distance_to(hud._rev_center) <= 58.0 and _rev_id == -1:
 			_rev_id = idx
 			hud.reverse_held = true
 		elif pos.x < size.x * 0.48 and hud._joy_touch_id == -1:
 			hud._joy_touch_id = idx
-			if pos.distance_to(hud._joy_rest_center) > 105.0:
+			if pos.distance_to(hud._joy_rest_center) > 112.0:
 				hud._joy_center = Vector2(
 					clampf(pos.x, 110.0, size.x * 0.45),
 					clampf(pos.y, 120.0, size.y - 110.0)
@@ -1389,7 +1381,7 @@ class TouchOverlay extends Control:
 
 	func _update_joy(pos: Vector2) -> void:
 		const DEADZONE := 8.0
-		const MAX_RAD := 100.0
+		const MAX_RAD := 106.0
 		var d: Vector2 = pos - hud._joy_center
 		var dist := d.length()
 		if dist <= DEADZONE:
@@ -1408,7 +1400,7 @@ class TouchOverlay extends Control:
 		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
 			return
 		var joy: Vector2 = hud._joy_center
-		var sc := .79 if Arena3D.PILOT.presentation_enabled() else 1.0
+		var sc := 1.06
 		draw_set_transform(joy*(1.0-sc),0,Vector2.ONE*sc)
 		ART.action_rim(self, joy, 105, ART.CYAN)
 		for i in 4:

@@ -39,17 +39,17 @@ var _dark_steel_mat: StandardMaterial3D
 var _red_barrier_mat: StandardMaterial3D
 var _white_barrier_mat: StandardMaterial3D
 var _rubber_mat: StandardMaterial3D
+var _cont_mat_cache: Dictionary = {}
 var _sand_shader_mat: ShaderMaterial
 var _boost_cooldowns: Dictionary = {}
 
 # Ambient Wind streaks across the desert arena
-var _wind_time := 0.0
 var _wind_mmi: MultiMeshInstance3D
-var _wind_streaks: Array[Dictionary] = []
 var _wind_mat: ShaderMaterial
 
 
 func build(arena) -> void:
+	set_process(false)
 	_init_shared_materials()
 	var col_body := StaticBody3D.new()
 	col_body.name = "DesertCompoundBody"
@@ -360,13 +360,10 @@ func _build_containers(col_body: StaticBody3D) -> void:
 	_add_shipping_container(col_body, Vector3(44.0, 0.0, -48.0), 0.05, Vector3(10.4, 7.6, 20.5), Color("#843da6"), false)
 
 
-func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, sz: Vector3, base_col: Color, is_tunnel: bool) -> void:
-	var root := Node3D.new()
-	root.name = "DesertContainerTunnel" if is_tunnel else "DesertContainer"
-	root.position = pos
-	root.rotation.y = yaw
-	add_child(root)
-
+func _get_container_mats(base_col: Color) -> Array[StandardMaterial3D]:
+	var key := base_col.to_html(false)
+	if _cont_mat_cache.has(key):
+		return _cont_mat_cache[key]
 	var ext_mat := StandardMaterial3D.new()
 	ext_mat.albedo_color = base_col
 	ext_mat.albedo_texture = TEX_CONT_DETAIL
@@ -385,11 +382,62 @@ func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, s
 	var int_mat := StandardMaterial3D.new()
 	int_mat.albedo_color = base_col.darkened(0.64)
 	int_mat.albedo_texture = TEX_CONT_DETAIL
-	int_mat.normal_enabled = true
-	int_mat.normal_texture = TEX_CONT_NORMAL
-	int_mat.normal_scale = 1.2
 	int_mat.roughness = 0.72
 	int_mat.metallic = 0.20
+
+	var arr: Array[StandardMaterial3D] = [ext_mat, trim_mat, int_mat]
+	_cont_mat_cache[key] = arr
+	return arr
+
+
+func _append_box_to_st(st: SurfaceTool, xf: Transform3D, sz: Vector3) -> void:
+	var hx := sz.x * 0.5
+	var hy := sz.y * 0.5
+	var hz := sz.z * 0.5
+	var corners := [
+		Vector3(-hx, -hy, -hz), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz),
+		Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz),
+	]
+	var faces := [
+		[4, 5, 6, 7, Vector3(0, 0, 1)],
+		[1, 0, 3, 2, Vector3(0, 0, -1)],
+		[5, 1, 2, 6, Vector3(1, 0, 0)],
+		[0, 4, 7, 3, Vector3(-1, 0, 0)],
+		[3, 2, 6, 7, Vector3(0, 1, 0)],
+		[0, 1, 5, 4, Vector3(0, -1, 0)],
+	]
+	var b_rot := xf.basis.orthonormalized()
+	for fc in faces:
+		var a := xf * (corners[fc[0]] as Vector3)
+		var b := xf * (corners[fc[1]] as Vector3)
+		var c := xf * (corners[fc[2]] as Vector3)
+		var d := xf * (corners[fc[3]] as Vector3)
+		var n := (b_rot * (fc[4] as Vector3)).normalized()
+		_quad_uv(st, d, c, b, a, n, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+
+
+func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, sz: Vector3, base_col: Color, is_tunnel: bool) -> void:
+	var root := Node3D.new()
+	root.name = "DesertContainerTunnel" if is_tunnel else "DesertContainer"
+	root.position = pos
+	root.rotation.y = yaw
+	add_child(root)
+
+	var mats := _get_container_mats(base_col)
+	var ext_mat := mats[0]
+	var trim_mat := mats[1]
+	var int_mat := mats[2]
+
+	var st_ext := SurfaceTool.new()
+	st_ext.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_trim := SurfaceTool.new()
+	st_trim.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_int := SurfaceTool.new()
+	st_int.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_steel := SurfaceTool.new()
+	st_steel.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var st_dark := SurfaceTool.new()
+	st_dark.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	var hw := sz.x * 0.5
 	var hh := sz.y
@@ -398,62 +446,66 @@ func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, s
 	if is_tunnel:
 		var wall_t := 0.58
 		var roof_t := 0.58
-		# Left & Right structural walls (exterior + dark interior surface)
 		for s: float in [-1.0, 1.0]:
 			var wx: float = s * (hw - wall_t * 0.5)
-			_add_part(root, Vector3(wx, hh * 0.5, 0.0), Vector3(wall_t, hh, sz.z), ext_mat, true)
-			_add_part(root, Vector3(s * (hw - wall_t - 0.03), hh * 0.5, 0.0), Vector3(0.08, hh - 0.5, sz.z - 0.4), int_mat, false)
+			_append_box_to_st(st_ext, Transform3D(Basis(), Vector3(wx, hh * 0.5, 0.0)), Vector3(wall_t, hh, sz.z))
+			_append_box_to_st(st_int, Transform3D(Basis(), Vector3(s * (hw - wall_t - 0.03), hh * 0.5, 0.0)), Vector3(0.08, hh - 0.5, sz.z - 0.4))
 			_add_box_col(col_body, pos, yaw, Vector3(wx, hh * 0.5, 0.0), Vector3(wall_t, hh, sz.z))
-			# Top & bottom steel side rails
-			_add_part(root, Vector3(wx, hh - 0.26, 0.0), Vector3(wall_t + 0.16, 0.52, sz.z + 0.2), trim_mat, false)
-			_add_part(root, Vector3(wx, 0.24, 0.0), Vector3(wall_t + 0.16, 0.48, sz.z + 0.2), trim_mat, false)
-			# Corner ISO posts at both ends
+			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(wx, hh - 0.26, 0.0)), Vector3(wall_t + 0.16, 0.52, sz.z + 0.2))
+			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(wx, 0.24, 0.0)), Vector3(wall_t + 0.16, 0.48, sz.z + 0.2))
 			for ez in [-1.0, 1.0]:
-				_add_part(root, Vector3(wx, hh * 0.5, ez * (hl - 0.35)), Vector3(wall_t + 0.22, hh, 0.72), trim_mat, false)
+				_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(wx, hh * 0.5, ez * (hl - 0.35))), Vector3(wall_t + 0.22, hh, 0.72))
 
-		# Roof slab + collider (for camera raycast + overhead protection) + shadowed interior ceiling + top structural beams
-		_add_part(root, Vector3(0.0, hh - roof_t * 0.5, 0.0), Vector3(sz.x, roof_t, sz.z), ext_mat, true)
+		_append_box_to_st(st_ext, Transform3D(Basis(), Vector3(0.0, hh - roof_t * 0.5, 0.0)), Vector3(sz.x, roof_t, sz.z))
 		_add_box_col(col_body, pos, yaw, Vector3(0.0, hh - roof_t * 0.5, 0.0), Vector3(sz.x, roof_t, sz.z))
-		_add_part(root, Vector3(0.0, hh - roof_t - 0.04, 0.0), Vector3(sz.x - wall_t * 2.0, 0.10, sz.z - 0.2), int_mat, false)
+		_append_box_to_st(st_int, Transform3D(Basis(), Vector3(0.0, hh - roof_t - 0.04, 0.0)), Vector3(sz.x - wall_t * 2.0, 0.10, sz.z - 0.2))
 		for ez in [-1.0, 1.0]:
-			_add_part(root, Vector3(0.0, hh - 0.30, ez * (hl - 0.35)), Vector3(sz.x + 0.24, 0.65, 0.75), trim_mat, false)
+			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(0.0, hh - 0.30, ez * (hl - 0.35))), Vector3(sz.x + 0.24, 0.65, 0.75))
 
-		# Flush threshold steel floor plate inside tunnel so sand tracks blend right through
-		_add_part(root, Vector3(0.0, 0.03, 0.0), Vector3(sz.x - wall_t * 2.0, 0.06, sz.z + 0.6), _dark_steel_mat, false)
+		_append_box_to_st(st_dark, Transform3D(Basis(), Vector3(0.0, 0.03, 0.0)), Vector3(sz.x - wall_t * 2.0, 0.06, sz.z + 0.6))
 
-		# Open Double Swing Doors at front & back (flared ~98 deg wide so doors frame entrance cleanly!)
 		for ez in [-1.0, 1.0]:
 			for sx in [-1.0, 1.0]:
-				var pivot := Node3D.new()
-				pivot.position = Vector3(sx * (hw - 0.18), hh * 0.5, ez * hl)
-				pivot.rotation.y = (1.68 if (sx * ez) < 0.0 else -1.68)
-				root.add_child(pivot)
+				var d_xf := Transform3D(Basis(Vector3.UP, 1.68 if (sx * ez) < 0.0 else -1.68), Vector3(sx * (hw - 0.18), hh * 0.5, ez * hl))
 				var door_w := hw * 0.90
 				var door_off := Vector3(-sx * door_w * 0.5, 0.0, 0.0)
-				_add_part(pivot, door_off, Vector3(door_w, hh - 0.6, 0.32), trim_mat, true)
-				_add_part(pivot, door_off + Vector3(0.0, 0.0, ez * 0.20), Vector3(0.24, hh - 1.0, 0.10), _trim_steel_mat, false)
-				_add_part(pivot, Vector3(-sx * door_w * 0.72, 0.0, ez * 0.20), Vector3(0.18, hh - 0.9, 0.12), _trim_steel_mat, false)
+				_append_box_to_st(st_trim, d_xf * Transform3D(Basis(), door_off), Vector3(door_w, hh - 0.6, 0.32))
+				_append_box_to_st(st_steel, d_xf * Transform3D(Basis(), door_off + Vector3(0.0, 0.0, ez * 0.20)), Vector3(0.24, hh - 1.0, 0.10))
+				_append_box_to_st(st_steel, d_xf * Transform3D(Basis(), Vector3(-sx * door_w * 0.72, 0.0, ez * 0.20)), Vector3(0.18, hh - 0.9, 0.12))
 
 		_obstacle_boxes.append({"pos": pos, "yaw": yaw, "hx": hw + 2.5, "hz": hl + 2.5})
 	else:
-		# Closed corrugated container with ISO structural frame & locked cargo doors
-		_add_part(root, Vector3(0.0, hh * 0.5, 0.0), sz, ext_mat, true)
+		_append_box_to_st(st_ext, Transform3D(Basis(), Vector3(0.0, hh * 0.5, 0.0)), sz)
 		_add_box_col(col_body, pos, yaw, Vector3(0.0, hh * 0.5, 0.0), sz)
-		# Frame beams & corner posts
 		for sx in [-1.0, 1.0]:
-			_add_part(root, Vector3(sx * (hw - 0.28), hh - 0.26, 0.0), Vector3(0.62, 0.56, sz.z + 0.18), trim_mat, false)
-			_add_part(root, Vector3(sx * (hw - 0.28), 0.24, 0.0), Vector3(0.62, 0.50, sz.z + 0.18), trim_mat, false)
+			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(sx * (hw - 0.28), hh - 0.26, 0.0)), Vector3(0.62, 0.56, sz.z + 0.18))
+			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(sx * (hw - 0.28), 0.24, 0.0)), Vector3(0.62, 0.50, sz.z + 0.18))
 			for ez in [-1.0, 1.0]:
-				_add_part(root, Vector3(sx * (hw - 0.28), hh * 0.5, ez * (hl - 0.32)), Vector3(0.66, hh + 0.08, 0.68), trim_mat, false)
+				_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(sx * (hw - 0.28), hh * 0.5, ez * (hl - 0.32))), Vector3(0.66, hh + 0.08, 0.68))
 		for ez in [-1.0, 1.0]:
-			_add_part(root, Vector3(0.0, hh - 0.26, ez * (hl - 0.32)), Vector3(sz.x + 0.18, 0.56, 0.68), trim_mat, false)
-			_add_part(root, Vector3(0.0, 0.24, ez * (hl - 0.32)), Vector3(sz.x + 0.18, 0.50, 0.68), trim_mat, false)
-			# Double door center seam + twin vertical galvanized steel locking bars
-			_add_part(root, Vector3(0.0, hh * 0.5, ez * (hl + 0.06)), Vector3(0.22, hh - 0.8, 0.12), _dark_steel_mat, false)
+			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(0.0, hh - 0.26, ez * (hl - 0.32))), Vector3(sz.x + 0.18, 0.56, 0.68))
+			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(0.0, 0.24, ez * (hl - 0.32))), Vector3(sz.x + 0.18, 0.50, 0.68))
+			_append_box_to_st(st_dark, Transform3D(Basis(), Vector3(0.0, hh * 0.5, ez * (hl + 0.06))), Vector3(0.22, hh - 0.8, 0.12))
 			for bar_x in [-1.6, -0.8, 0.8, 1.6]:
-				_add_part(root, Vector3(bar_x, hh * 0.5, ez * (hl + 0.12)), Vector3(0.20, hh - 1.0, 0.16), _trim_steel_mat, false)
+				_append_box_to_st(st_steel, Transform3D(Basis(), Vector3(bar_x, hh * 0.5, ez * (hl + 0.12))), Vector3(0.20, hh - 1.0, 0.16))
 
 		_obstacle_boxes.append({"pos": pos, "yaw": yaw, "hx": hw + 2.5, "hz": hl + 2.5})
+
+	var ext_mi := MeshInstance3D.new()
+	ext_mi.mesh = st_ext.commit()
+	ext_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	ext_mi.material_override = ext_mat
+	root.add_child(ext_mi)
+
+	var non_ext_sts: Array = [[st_trim, trim_mat], [st_int, int_mat], [st_steel, _trim_steel_mat], [st_dark, _dark_steel_mat]]
+	for pair in non_ext_sts:
+		var m := (pair[0] as SurfaceTool).commit()
+		if m != null and m.get_surface_count() > 0:
+			var mi := MeshInstance3D.new()
+			mi.mesh = m
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.material_override = pair[1]
+			root.add_child(mi)
 
 
 func _build_wooden_crates_and_ramps(col_body: StaticBody3D) -> void:
@@ -593,6 +645,9 @@ func _build_barrels(col_body: StaticBody3D) -> void:
 	band_mesh.height = 0.48
 	band_mesh.radial_segments = 12
 
+	var red_xforms: Array[Transform3D] = []
+	var blue_xforms: Array[Transform3D] = []
+	var band_xforms: Array[Transform3D] = []
 	var specs := [
 		{"pos": Vector3(46.0, 0.0, 14.0), "blue": false},
 		{"pos": Vector3(48.2, 0.0, 15.8), "blue": true},
@@ -603,19 +658,12 @@ func _build_barrels(col_body: StaticBody3D) -> void:
 	]
 	for sp in specs:
 		var bp: Vector3 = sp["pos"]
-		var mi := MeshInstance3D.new()
-		mi.mesh = drum_mesh
-		mi.position = bp + Vector3(0.0, 1.27, 0.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mi.material_override = blue_drum if bool(sp["blue"]) else red_drum
-		add_child(mi)
-
-		var bnd := MeshInstance3D.new()
-		bnd.mesh = band_mesh
-		bnd.position = Vector3(0.0, 0.0, 0.0)
-		bnd.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		bnd.material_override = _white_barrier_mat
-		mi.add_child(bnd)
+		var xf := Transform3D(Basis(), bp + Vector3(0.0, 1.27, 0.0))
+		if bool(sp["blue"]):
+			blue_xforms.append(xf)
+		else:
+			red_xforms.append(xf)
+		band_xforms.append(xf)
 
 		var col := CollisionShape3D.new()
 		var csh := CylinderShape3D.new()
@@ -625,6 +673,9 @@ func _build_barrels(col_body: StaticBody3D) -> void:
 		col.position = bp + Vector3(0.0, 1.3, 0.0)
 		col_body.add_child(col)
 		_obstacle_boxes.append({"pos": bp, "yaw": 0.0, "hx": 2.2, "hz": 2.2})
+	_batch(self, "RedBarrels", drum_mesh, red_drum, red_xforms, false)
+	_batch(self, "BlueBarrels", drum_mesh, blue_drum, blue_xforms, false)
+	_batch(self, "BarrelBands", band_mesh, _white_barrier_mat, band_xforms, false)
 
 
 func _build_hazard_pits(arena) -> void:
@@ -707,13 +758,15 @@ func _build_annulus_mesh(r_in: float, r_out: float, segs: int, lip_h: float) -> 
 	return st.commit()
 
 
-func _build_exterior_dunes(sand_mat: ShaderMaterial) -> void:
+func _build_exterior_dunes(_sand_mat: ShaderMaterial) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var radial_steps := 12
-	var segs := 44
+	var radial_steps := 10
+	var segs := 36
 	var r_inner := 136.0
 	var r_outer := 465.0
+	var c_low := Color("#a87645")
+	var c_high := Color("#cca06b")
 	for ri in radial_steps:
 		var t0 := float(ri) / float(radial_steps)
 		var t1 := float(ri + 1) / float(radial_steps)
@@ -726,18 +779,27 @@ func _build_exterior_dunes(sand_mat: ShaderMaterial) -> void:
 			var p10 := _dune_pt(rad0, a1, t0)
 			var p01 := _dune_pt(rad1, a0, t1)
 			var p11 := _dune_pt(rad1, a1, t1)
-			st.set_uv(Vector2(p00.x, p00.z) * 0.01); st.add_vertex(p00)
-			st.set_uv(Vector2(p11.x, p11.z) * 0.01); st.add_vertex(p11)
-			st.set_uv(Vector2(p10.x, p10.z) * 0.01); st.add_vertex(p10)
-			st.set_uv(Vector2(p00.x, p00.z) * 0.01); st.add_vertex(p00)
-			st.set_uv(Vector2(p01.x, p01.z) * 0.01); st.add_vertex(p01)
-			st.set_uv(Vector2(p11.x, p11.z) * 0.01); st.add_vertex(p11)
+			var k00 := c_low.lerp(c_high, clampf(p00.y / 14.0, 0.0, 1.0))
+			var k10 := c_low.lerp(c_high, clampf(p10.y / 14.0, 0.0, 1.0))
+			var k01 := c_low.lerp(c_high, clampf(p01.y / 14.0, 0.0, 1.0))
+			var k11 := c_low.lerp(c_high, clampf(p11.y / 14.0, 0.0, 1.0))
+			st.set_color(k00); st.add_vertex(p00)
+			st.set_color(k11); st.add_vertex(p11)
+			st.set_color(k10); st.add_vertex(p10)
+			st.set_color(k00); st.add_vertex(p00)
+			st.set_color(k01); st.add_vertex(p01)
+			st.set_color(k11); st.add_vertex(p11)
 	st.generate_normals()
 	var dmi := MeshInstance3D.new()
 	dmi.name = "OuterRollingDunes"
 	dmi.mesh = st.commit()
 	dmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	dmi.material_override = sand_mat
+	var dune_mat := StandardMaterial3D.new()
+	dune_mat.vertex_color_use_as_albedo = true
+	dune_mat.roughness = 0.92
+	dune_mat.metallic = 0.0
+	dune_mat.metallic_specular = 0.18
+	dmi.material_override = dune_mat
 	add_child(dmi)
 
 
@@ -758,9 +820,7 @@ func _build_distant_mesas_and_flora() -> void:
 	# Textured sedimentary canyon sandstone material
 	var mesa_mat := StandardMaterial3D.new()
 	mesa_mat.albedo_texture = TEX_MESA_ROCK
-	mesa_mat.normal_enabled = true
-	mesa_mat.normal_texture = TEX_MESA_ROCK_NORMAL
-	mesa_mat.normal_scale = 1.45
+	mesa_mat.normal_enabled = false
 	mesa_mat.uv1_scale = Vector3(1.5, 1.2, 1.0)
 	mesa_mat.vertex_color_use_as_albedo = true
 	mesa_mat.roughness = 0.94
@@ -797,8 +857,7 @@ func _build_distant_mesas_and_flora() -> void:
 	# Roadside Desert Boulders + Dry Scrub Bushes + Wooden Utility Poles outside highway
 	var boulder_mat := StandardMaterial3D.new()
 	boulder_mat.albedo_texture = TEX_MESA_ROCK
-	boulder_mat.normal_enabled = true
-	boulder_mat.normal_texture = TEX_MESA_ROCK_NORMAL
+	boulder_mat.normal_enabled = false
 	boulder_mat.albedo_color = Color("#d8a07a")
 	boulder_mat.roughness = 0.92
 	var b_mesh := SphereMesh.new()
@@ -884,33 +943,16 @@ func _build_distant_mesas_and_flora() -> void:
 		Vector3(-126.0, 0.0, 26.0), Vector3(-62.0, 0.0, 102.0), Vector3(44.0, 0.0, 102.0),
 		Vector3(-156.0, 0.0, -88.0), Vector3(154.0, 0.0, -74.0), Vector3(158.0, 0.0, 68.0),
 	]
+	var cactus_st := SurfaceTool.new()
+	cactus_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	cactus_st.append_from(trunk_m, 0, Transform3D(Basis(), Vector3(0.0, 3.6, 0.0)))
+	for arm_side in [-1.0, 1.0]:
+		cactus_st.append_from(arm_m, 0, Transform3D(Basis(), Vector3(arm_side * 1.4, 4.4 if arm_side > 0.0 else 3.8, 0.0)))
+		cactus_st.append_from(arm_m, 0, Transform3D(Basis(Vector3.FORWARD, PI * 0.5).scaled(Vector3(0.85, 0.55, 0.85)), Vector3(arm_side * 0.72, (4.4 if arm_side > 0.0 else 3.8) - 0.85, 0.0)))
+	var cactus_xforms: Array[Transform3D] = []
 	for idx in cactus_spots.size():
-		var cp: Vector3 = cactus_spots[idx]
-		var cnode := Node3D.new()
-		cnode.position = cp
-		cnode.rotation.y = float(idx) * 0.9
-		add_child(cnode)
-		var tr := MeshInstance3D.new()
-		tr.mesh = trunk_m
-		tr.position = Vector3(0.0, 3.6, 0.0)
-		tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		tr.material_override = cactus_mat
-		cnode.add_child(tr)
-		for arm_side in [-1.0, 1.0]:
-			var arm_v := MeshInstance3D.new()
-			arm_v.mesh = arm_m
-			arm_v.position = Vector3(arm_side * 1.4, 4.4 if arm_side > 0.0 else 3.8, 0.0)
-			arm_v.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			arm_v.material_override = cactus_mat
-			cnode.add_child(arm_v)
-			var bridge := MeshInstance3D.new()
-			bridge.mesh = arm_m
-			bridge.scale = Vector3(0.85, 0.55, 0.85)
-			bridge.position = Vector3(arm_side * 0.72, (4.4 if arm_side > 0.0 else 3.8) - 0.85, 0.0)
-			bridge.rotation.z = PI * 0.5
-			bridge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			bridge.material_override = cactus_mat
-			cnode.add_child(bridge)
+		cactus_xforms.append(Transform3D(Basis(Vector3.UP, float(idx) * 0.9), cactus_spots[idx]))
+	_batch(self, "DesertCacti", cactus_st.commit(), cactus_mat, cactus_xforms, false)
 
 
 func _build_canyon_horizon_rim() -> ArrayMesh:
@@ -1003,47 +1045,35 @@ func _build_watchtowers() -> void:
 		Vector3(114.0, 0.0, 68.0),
 		Vector3(-124.0, 0.0, -64.0),
 	]
+	var tower_st := SurfaceTool.new()
+	tower_st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			var leg_b := Basis.from_euler(Vector3(sz * 0.08, 0.0, -sx * 0.08))
+			_append_box_to_st(tower_st, Transform3D(leg_b, Vector3(sx * 2.1, 8.0, sz * 2.1)), Vector3(0.55, 16.5, 0.55))
+	for tier_y: float in [5.5, 10.8]:
+		for b_side: float in [-1.0, 1.0]:
+			var spread := 4.4 if tier_y < 8.0 else 4.0
+			_append_box_to_st(tower_st, Transform3D(Basis(), Vector3(0.0, tier_y, b_side * (spread * 0.5))), Vector3(spread, 0.34, 0.34))
+			_append_box_to_st(tower_st, Transform3D(Basis(), Vector3(b_side * (spread * 0.5), tier_y, 0.0)), Vector3(0.34, 0.34, spread))
+	_append_box_to_st(tower_st, Transform3D(Basis(), Vector3(0.0, 15.8, 0.0)), Vector3(6.4, 0.55, 6.4))
+	for rs in [-1.0, 1.0]:
+		_append_box_to_st(tower_st, Transform3D(Basis(), Vector3(0.0, 17.6, rs * 2.95)), Vector3(6.2, 0.35, 0.35))
+		_append_box_to_st(tower_st, Transform3D(Basis(), Vector3(rs * 2.95, 17.6, 0.0)), Vector3(0.35, 0.35, 6.2))
+		for corner_s: float in [-1.0, 1.0]:
+			_append_box_to_st(tower_st, Transform3D(Basis(), Vector3(rs * 2.95, 18.6, corner_s * 2.95)), Vector3(0.38, 4.4, 0.38))
+	var rcm := CylinderMesh.new()
+	rcm.top_radius = 0.4
+	rcm.bottom_radius = 5.4
+	rcm.height = 2.6
+	rcm.radial_segments = 4
+	var tower_wood_xforms: Array[Transform3D] = []
+	var tower_roof_xforms: Array[Transform3D] = []
 	for tp in tower_positions:
-		var tw := Node3D.new()
-		tw.name = "DesertWatchtower"
-		tw.position = tp
-		add_child(tw)
-		# 4 splayed support legs
-		for sx in [-1.0, 1.0]:
-			for sz in [-1.0, 1.0]:
-				var leg := MeshInstance3D.new()
-				var lbm := BoxMesh.new()
-				lbm.size = Vector3(0.55, 16.5, 0.55)
-				leg.mesh = lbm
-				leg.position = Vector3(sx * 2.1, 8.0, sz * 2.1)
-				leg.rotation = Vector3(sz * 0.08, 0.0, -sx * 0.08)
-				leg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				leg.material_override = wood_tower
-				tw.add_child(leg)
-		# Horizontal beams + X cross-braces + guard deck + canopy roof
-		for tier_y: float in [5.5, 10.8]:
-			for b_side: float in [-1.0, 1.0]:
-				var spread := 4.4 if tier_y < 8.0 else 4.0
-				_add_part(tw, Vector3(0.0, tier_y, b_side * (spread * 0.5)), Vector3(spread, 0.34, 0.34), wood_tower, false)
-				_add_part(tw, Vector3(b_side * (spread * 0.5), tier_y, 0.0), Vector3(0.34, 0.34, spread), wood_tower, false)
-		_add_part(tw, Vector3(0.0, 15.8, 0.0), Vector3(6.4, 0.55, 6.4), wood_tower, false)
-		for rs in [-1.0, 1.0]:
-			_add_part(tw, Vector3(0.0, 17.6, rs * 2.95), Vector3(6.2, 0.35, 0.35), wood_tower, false)
-			_add_part(tw, Vector3(rs * 2.95, 17.6, 0.0), Vector3(0.35, 0.35, 6.2), wood_tower, false)
-			for corner_s: float in [-1.0, 1.0]:
-				_add_part(tw, Vector3(rs * 2.95, 18.6, corner_s * 2.95), Vector3(0.38, 4.4, 0.38), wood_tower, false)
-		var roof := MeshInstance3D.new()
-		var rcm := CylinderMesh.new()
-		rcm.top_radius = 0.4
-		rcm.bottom_radius = 5.4
-		rcm.height = 2.6
-		rcm.radial_segments = 4
-		roof.mesh = rcm
-		roof.position = Vector3(0.0, 21.2, 0.0)
-		roof.rotation.y = PI * 0.25
-		roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		roof.material_override = roof_tower
-		tw.add_child(roof)
+		tower_wood_xforms.append(Transform3D(Basis(), tp))
+		tower_roof_xforms.append(Transform3D(Basis(Vector3.UP, PI * 0.25), tp + Vector3(0.0, 21.2, 0.0)))
+	_batch(self, "DesertWatchtowers", tower_st.commit(), wood_tower, tower_wood_xforms, false)
+	_batch(self, "DesertWatchtowerRoofs", rcm, roof_tower, tower_roof_xforms, false)
 
 
 func _compute_open_spawns() -> Array[Vector3]:
@@ -1144,7 +1174,7 @@ func pickups() -> Array[Vector3]:
 
 
 func _build_wind() -> void:
-	# Ambient wind dust wisps skimming across the sand arena
+	# Ambient wind dust wisps animated purely in wind_streak.gdshader (zero CPU per-frame loop)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2049
 	_wind_mat = ShaderMaterial.new()
@@ -1153,42 +1183,24 @@ func _build_wind() -> void:
 	_wind_mat.set_shader_parameter("alpha_gain", 0.22)
 
 	var wmesh := QuadMesh.new()
-	wmesh.size = Vector2(14.0, 0.52)
+	wmesh.size = Vector2(18.0, 0.56)
 	_wind_mmi = MultiMeshInstance3D.new()
 	_wind_mmi.name = "DesertWindStreaks"
 	_wind_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_wind_mmi.material_override = _wind_mat
 	var wmm := MultiMesh.new()
 	wmm.transform_format = MultiMesh.TRANSFORM_3D
+	wmm.use_custom_data = true
 	wmm.mesh = wmesh
-	wmm.instance_count = 48
-	_wind_streaks.clear()
+	wmm.instance_count = 22
 	var wind_yaw := -0.52
-	for i in 48:
-		var pos := Vector3(rng.randf_range(-108.0, 108.0), rng.randf_range(0.45, 3.2), rng.randf_range(-78.0, 78.0))
-		var sc := Vector3(rng.randf_range(0.75, 1.55), rng.randf_range(0.7, 1.35), 1.0)
-		var spd := rng.randf_range(16.0, 32.0)
-		var wbasis := Basis(Vector3.UP, wind_yaw).scaled(sc)
-		_wind_streaks.append({"pos": pos, "basis": wbasis, "spd": spd, "phase": rng.randf() * TAU})
-		wmm.set_instance_transform(i, Transform3D(wbasis, pos))
+	for i in 22:
+		var pos := Vector3(rng.randf_range(-104.0, 104.0), rng.randf_range(0.55, 3.1), rng.randf_range(-74.0, 74.0))
+		var sc := Vector3(rng.randf_range(0.8, 1.55), rng.randf_range(0.75, 1.3), 1.0)
+		wmm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, wind_yaw).scaled(sc), pos))
+		wmm.set_instance_custom_data(i, Color(rng.randf(), 0.0, 0.0, 0.0))
 	_wind_mmi.multimesh = wmm
 	add_child(_wind_mmi)
-
-
-func _process(delta: float) -> void:
-	_wind_time += delta
-	# Animate ambient desert wind streaks across the arena floor
-	if is_instance_valid(_wind_mmi) and _wind_mmi.multimesh != null:
-		var wind_dir := Vector3(0.86, 0.0, -0.51).normalized()
-		for i in _wind_streaks.size():
-			var w: Dictionary = _wind_streaks[i]
-			var p: Vector3 = w["pos"]
-			p += wind_dir * float(w["spd"]) * delta
-			p.y += sin(_wind_time * 2.5 + float(w["phase"])) * 0.25 * delta
-			if p.x > 112.0: p.x = -112.0
-			if p.z < -82.0: p.z = 82.0
-			w["pos"] = p
-			_wind_mmi.multimesh.set_instance_transform(i, Transform3D(w["basis"] as Basis, p))
 
 
 func check_boost_pads(_k: Node3D, _time_now: float) -> bool:
@@ -1197,7 +1209,6 @@ func check_boost_pads(_k: Node3D, _time_now: float) -> bool:
 
 func reset() -> void:
 	_boost_cooldowns.clear()
-	_wind_time = 0.0
 
 
 func enter(_kart: Node3D, _index: int, _initial: bool) -> void:

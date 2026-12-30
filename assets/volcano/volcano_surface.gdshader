@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_back;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
-uniform int style_mode = 0; // 0: trim sheet, 1: wall masonry, 2: fence lattice
+uniform int style_mode = 0; // 0: trim sheet, 1: wall masonry
 uniform float is_dome = 0.0;
 uniform float alpha_cutout = 0.0;
 uniform sampler2D detail_color : source_color, filter_linear_mipmap, repeat_enable;
@@ -13,9 +13,6 @@ void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;}
 
 void fragment() {
 	vec4 tex = texture(albedo_tex, UV);
-	if (alpha_cutout > 0.5 && tex.a < 0.38) {
-		discard;
-	}
 	float lum = dot(tex.rgb, vec3(0.299, 0.587, 0.114));
 	float sat = max(tex.r, max(tex.g, tex.b)) - min(tex.r, min(tex.g, tex.b));
 	float seam_delta = clamp((lum - 0.34) * 1.4, -0.25, 0.25);
@@ -56,36 +53,32 @@ void fragment() {
 			}
 		} else {
 			vec3 block_rock = left_half ? vec3(0.11, 0.102, 0.114) : vec3(0.15, 0.115, 0.105);
-			float bevel = smoothstep(0.035, 0.14, fwidth(lum));
+			float bevel = smoothstep(0.18, 0.42, abs(lum - 0.34));
 			vec3 trim_c = left_half ? vec3(0.88, 0.22, 0.04) : vec3(0.96, 0.40, 0.05);
-			col = mix(block_rock * shade, trim_c, bevel * 0.82);
-			glow = trim_c * bevel * 0.50;
+			col = mix(block_rock * shade, trim_c, bevel * 0.75);
+			glow = trim_c * bevel * 0.45;
 			rough = mix(0.82, 0.42, bevel);
 			metal = 0.20;
 		}
-	} else if (style_mode == 1) {
-		float grout = smoothstep(0.04, 0.15, fwidth(lum));
+	} else {
+		float grout = smoothstep(0.16, 0.40, abs(lum - 0.28));
 		vec3 stone = vec3(0.095, 0.082, 0.088) * clamp(shade, 0.78, 1.22);
 		vec3 ember_seam = vec3(0.95, 0.34, 0.05);
-		col = mix(stone, ember_seam, grout * 0.72);
-		glow = ember_seam * grout * 0.40;
+		col = mix(stone, ember_seam, grout * 0.65);
+		glow = ember_seam * grout * 0.35;
 		rough = 0.76;
 		metal = 0.22;
-	} else {
-		bool left_half = UV.x < 0.5;
-		vec3 grate = left_half ? vec3(0.20, 0.18, 0.19) : vec3(0.76, 0.30, 0.07);
-		col = grate * clamp(shade, 0.75, 1.25);
-		glow = left_half ? vec3(0.04, 0.015, 0.01) : grate * 0.22;
-		rough = 0.44;
-		metal = 0.52;
 	}
 
-	vec2 detail_uv=wp.xz/9.0;
-	float micro=dot(texture(detail_color,detail_uv).rgb,vec3(.299,.587,.114));
-	col = mix(col*1.26,col*clamp(micro*3.4,.72,1.35),.68);
-	NORMAL_MAP=texture(detail_normal,detail_uv).rgb;
-	NORMAL_MAP_DEPTH=.55;
-	rough=mix(rough,texture(detail_rough,detail_uv).r,.35);
+	vec2 detail_uv = wp.xz / 9.0;
+	float micro = dot(texture(detail_color, detail_uv).rgb, vec3(0.299, 0.587, 0.114));
+	col = mix(col * 1.26, col * clamp(micro * 3.4, 0.72, 1.35), 0.64);
+	float cam_dist = length(CAMERA_POSITION_WORLD - wp);
+	if (cam_dist < 48.0) {
+		NORMAL_MAP = texture(detail_normal, detail_uv).rgb;
+		NORMAL_MAP_DEPTH = 0.50 * (1.0 - smoothstep(26.0, 48.0, cam_dist));
+	}
+	rough = clamp(rough + (0.45 - micro) * 0.22, 0.25, 0.94);
 	ALBEDO = col;
 	EMISSION = glow;
 	ROUGHNESS = rough;

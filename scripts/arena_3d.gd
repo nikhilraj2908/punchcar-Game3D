@@ -383,19 +383,15 @@ func _build_environment() -> void:
 		e.adjustment_saturation = 1.14
 		e.adjustment_brightness = 0.94
 	elif is_volcano:
-		e.ambient_light_color = Color("#b89c94")
-		e.ambient_light_energy = 0.56
+		e.ambient_light_color = Color("#dfa68c")
+		e.ambient_light_energy = 0.74
 		e.fog_enabled = true
 		e.fog_light_color = theme["sky_hor"]
-		e.fog_density = 0.00050
-		e.glow_enabled = true
-		e.glow_intensity = 0.50
+		e.fog_density = 0.00045
+		e.glow_enabled = false
 		e.tonemap_mode = Environment.TONE_MAPPER_ACES
-		e.tonemap_exposure = 1.02
-		e.adjustment_enabled = true
-		e.adjustment_contrast = 1.14
-		e.adjustment_saturation = 1.12
-		e.adjustment_brightness = 1.00
+		e.tonemap_exposure = 1.06
+		e.adjustment_enabled = false
 	else:
 		e.ambient_light_color = Color("#b8dcff") if is_light else Color("#c9d9ef")
 		e.ambient_light_energy = 0.48 if is_light else 0.72
@@ -419,17 +415,14 @@ func _build_environment() -> void:
 		e.glow_enabled = false
 	if not PILOT.enabled() and not is_desert:
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_energy = 0.60 if is_arctic else (0.66 if is_volcano else (0.54 if is_snes else (0.56 if is_light else 0.72)))
-		e.ambient_light_color = Color("#c3ddf4") if is_arctic else (Color("#d6b4a2") if is_volcano else (Color("#e4f2ff") if is_snes else Color("#d2ddf2")))
-		e.tonemap_exposure = 0.94 if is_snes else (1.00 if is_light else (1.02 if is_arctic else 1.04))
-		e.adjustment_enabled = true
-		e.adjustment_saturation = 1.12 if is_snes else 1.06
-		e.adjustment_contrast = 1.08
-		e.adjustment_brightness = 0.96 if is_snes else 1.0
+		e.ambient_light_energy = 0.62 if is_arctic else (0.76 if is_volcano else (0.58 if is_snes else (0.58 if is_light else 0.72)))
+		e.ambient_light_color = Color("#c3ddf4") if is_arctic else (Color("#e0ad92") if is_volcano else (Color("#e4f2ff") if is_snes else Color("#d2ddf2")))
+		e.tonemap_exposure = 0.98 if is_snes else (1.02 if is_light else (1.04 if is_arctic else 1.08))
+		e.adjustment_enabled = false
 		e.glow_intensity = .43
 		e.glow_hdr_threshold = 1.20
 		e.fog_enabled = not is_light
-		e.fog_density = .00048 if is_arctic else (.00065 if is_volcano else .00110)
+		e.fog_density = .00048 if is_arctic else (.00055 if is_volcano else .00110)
 		if is_arctic: e.fog_light_color=Color("#a8d9f1")
 	if PILOT.enabled() and not is_desert:
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
@@ -450,20 +443,22 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
-	RenderingServer.directional_shadow_atlas_set_size(1024, false)
+	RenderingServer.directional_shadow_atlas_set_size(512, false)
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	sun.directional_shadow_max_distance = 90.0 if is_desert else 74.0
-	sun.shadow_blur = 0.85
+	sun.directional_shadow_max_distance = 72.0 if is_desert else 68.0
+	sun.shadow_blur = 0.60
 	sun.directional_shadow_blend_splits = false
 	add_child(sun)
 	if is_desert:
 		sun.rotation_degrees = Vector3(-44.0, 38.0, 0.0)
 		sun.light_color = Color("#fff2d6")
-		sun.light_energy = 1.38
+		sun.light_energy = 1.42
 		sun.shadow_bias = 0.04
 		sun.shadow_normal_bias = 1.2
-		sun.shadow_blur = 0.70
-		sun.shadow_opacity = 0.78
+		sun.shadow_blur = 0.55
+		sun.shadow_opacity = 0.76
+		e.adjustment_enabled = false
+		e.tonemap_exposure = 1.02
 		return
 	if is_desert:
 		e.ambient_light_color = Color("#f6d2a4")
@@ -484,19 +479,7 @@ func _build_environment() -> void:
 		return
 	if is_volcano:
 		sun.light_color = Color("#ffebd6")
-		sun.light_energy = 1.32
-		var lava_fill_a := OmniLight3D.new()
-		lava_fill_a.position = Vector3(-95.0, 26.0, -70.0)
-		lava_fill_a.light_color = Color("#ff5a1f")
-		lava_fill_a.light_energy = 1.05
-		lava_fill_a.omni_range = 170.0
-		add_child(lava_fill_a)
-		var lava_fill_b := OmniLight3D.new()
-		lava_fill_b.position = Vector3(95.0, 26.0, 70.0)
-		lava_fill_b.light_color = Color("#fb923c")
-		lava_fill_b.light_energy = 0.95
-		lava_fill_b.omni_range = 170.0
-		add_child(lava_fill_b)
+		sun.light_energy = 1.44
 		return
 	if PILOT.enabled():
 		sun.light_energy = 1.42

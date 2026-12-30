@@ -1428,8 +1428,8 @@ func _ensure_skid_pools() -> void:
 		var sph := SphereMesh.new()
 		sph.radius = 0.44
 		sph.height = 0.76
-		sph.radial_segments = 8
-		sph.rings = 4
+		sph.radial_segments = 6
+		sph.rings = 3
 		_skid_smoke_mesh = sph
 	if not is_instance_valid(_smoke_mmi):
 		_smoke_mmi = MultiMeshInstance3D.new()

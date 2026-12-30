@@ -812,3 +812,37 @@ static func _add_uv_quad(st: SurfaceTool, tl: Vector3, tr: Vector3, br: Vector3,
 	st.set_uv(uvs[2]); st.add_vertex(br)
 	st.set_normal(nrm)
 	st.set_uv(uvs[3]); st.add_vertex(bl)
+
+
+## Loads packed little-endian float32 XYZ triples (`[u32 count, f32...]`).
+static func load_vec3_bin(path: String) -> PackedVector3Array:
+	if not FileAccess.file_exists(path):
+		return PackedVector3Array()
+	var fa := FileAccess.open(path, FileAccess.READ)
+	if fa == null:
+		return PackedVector3Array()
+	var vcount := fa.get_32()
+	if vcount <= 0:
+		fa.close()
+		return PackedVector3Array()
+	var raw_bytes := fa.get_buffer(vcount * 12)
+	fa.close()
+	var floats := raw_bytes.to_float32_array()
+	if floats.size() < vcount * 3:
+		return PackedVector3Array()
+	var out := PackedVector3Array()
+	out.resize(vcount)
+	for i in vcount:
+		var base := i * 3
+		out[i] = Vector3(floats[base], floats[base + 1], floats[base + 2])
+	return out
+
+
+## Loads pre-baked spawn positions from a `load_vec3_bin` file.
+static func load_spawn_bin(path: String) -> Array[Vector3]:
+	var pts := load_vec3_bin(path)
+	var out: Array[Vector3] = []
+	out.resize(pts.size())
+	for i in pts.size():
+		out[i] = pts[i]
+	return out
