@@ -20,8 +20,6 @@ const MAX_KMH_SPEED := 32.26 # int(32.26 * 3.1) == 100 KM/H cap
 const BODY_MODELS := [
 	preload("res://assets/models/sports_body.glb"), preload("res://assets/models/bulky_body.glb"),
 	preload("res://assets/models/buggy_body.glb"), preload("res://assets/models/tank_body.glb")]
-const LYNX_MODEL := preload("res://assets/models/lynx_raider.glb")
-const PRACTICE_MODEL := preload("res://assets/models/practice_kart.glb")
 const MUSCLE_MODEL := preload("res://assets/models/punch_car_muscle.glb")
 const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
 const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
@@ -170,7 +168,6 @@ var _skid_ray_q: PhysicsRayQueryParameters3D = null
 var _ai_ray_q: PhysicsRayQueryParameters3D = null
 var _any_power_vis := false
 var _nitro_vis_cd := 0.0
-static var _practice_recolor_shader: Shader = null
 static var _shadow_proxy_mesh: BoxMesh = null
 
 
@@ -277,25 +274,10 @@ func build_visuals() -> void:
 	_hull_width = hull_w
 	_hull_len = hull_l
 	var model_idx: int = int(chassis.get("model_idx", body_idx))
-	var is_lynx := model_idx == 7
-	var is_practice := model_idx == 8
 	var is_muscle := model_idx == 9
-	_steer_base_y = 0.661 if is_lynx else (0.474 if is_practice else (0.608 if is_muscle else 0.72))
+	_steer_base_y = 0.608 if is_muscle else 0.72
 	var trail_style: int = clampi(trail_idx, 0, GameConfig.TRAILS.size() - 1)
-	if is_lynx:
-		var lynx_body: Node3D = LYNX_MODEL.instantiate()
-		lynx_body.rotation.y = PI
-		lynx_body.scale = Vector3.ONE * 1.12
-		_body_root.add_child(lynx_body)
-		_setup_lynx_raider(lynx_body, paint, wheel_cfg, dark_mat, chrome_mat, trail_style)
-	elif is_practice:
-		var practice_body: Node3D = PRACTICE_MODEL.instantiate()
-		practice_body.rotation.y = PI
-		practice_body.scale = Vector3.ONE * 3.05
-		practice_body.position.y = 0.316
-		_body_root.add_child(practice_body)
-		_setup_practice_kart(practice_body, paint, wheel_cfg, dark_mat, chrome_mat, trail_style)
-	elif is_muscle:
+	if is_muscle:
 		var muscle_body: Node3D = MUSCLE_MODEL.instantiate()
 		muscle_body.rotation.y = PI
 		muscle_body.scale = Vector3.ONE * 1.08
@@ -379,10 +361,8 @@ func build_visuals() -> void:
 
 	# 3D Multi-Ring Chrome Spring & Boxing Glove on front (-Z is forward)
 	_glove_pivot = Node3D.new()
-	_glove_pivot.position = Vector3(0.0, 0.90, -2.44) if is_lynx else (Vector3(0.0, 0.742, -2.76) if is_practice else (Vector3(0.0, 0.84, -3.25) if is_muscle else Vector3(0.0, 1.18, -hull_l * 0.52)))
-	if is_practice:
-		_glove_pivot.scale = Vector3.ONE * 0.96
-	elif is_muscle:
+	_glove_pivot.position = Vector3(0.0, 0.84, -3.25) if is_muscle else Vector3(0.0, 1.18, -hull_l * 0.52)
+	if is_muscle:
 		_glove_pivot.scale = Vector3.ONE * 1.18
 	_body_root.add_child(_glove_pivot)
 
@@ -406,11 +386,11 @@ func build_visuals() -> void:
 		_spring_coils[i].position.z = -0.12 - float(i) * 0.095
 
 	# 3 Additional Boxing Gloves (Back, Left, Right) shown during 360° Punch
-	var side_y := 0.96 if is_lynx else (0.90 if is_practice else (1.00 if is_muscle else 1.18))
-	var rear_y := 1.16 if is_practice else (1.22 if is_muscle else side_y)
-	var side_x := 2.45 if is_practice else (2.35 if is_muscle else hull_w * 0.54)
+	var side_y := 1.00 if is_muscle else 1.18
+	var rear_y := 1.22 if is_muscle else side_y
+	var side_x := 2.35 if is_muscle else hull_w * 0.54
 	var side_mounts := [
-		{"pos": Vector3(0.0, rear_y, 2.98 if is_practice else (3.46 if is_muscle else hull_l * 0.54)), "yaw": PI},
+		{"pos": Vector3(0.0, rear_y, 3.46 if is_muscle else hull_l * 0.54), "yaw": PI},
 		{"pos": Vector3(-side_x, side_y, 0.0), "yaw": PI * 0.5},
 		{"pos": Vector3(side_x, side_y, 0.0), "yaw": -PI * 0.5},
 	]
@@ -418,9 +398,7 @@ func build_visuals() -> void:
 		var spivot := Node3D.new()
 		spivot.position = sm["pos"]
 		spivot.rotation.y = float(sm["yaw"])
-		if is_practice:
-			spivot.scale = Vector3.ONE * 0.96
-		elif is_muscle:
+		if is_muscle:
 			spivot.scale = Vector3.ONE * 1.14
 		spivot.visible = false
 		_body_root.add_child(spivot)
@@ -818,219 +796,6 @@ func _local_xform_relative(root_ancestor: Node3D, node: Node3D) -> Transform3D:
 			xf = (cur as Node3D).transform * xf
 		cur = cur.get_parent()
 	return xf
-
-
-func _setup_lynx_raider(lynx_body: Node3D, paint: Dictionary, wheel_cfg: Dictionary, dark_mat: Material, chrome_mat: Material, trail_style: int) -> void:
-	_disable_shadows_recursive(lynx_body)
-
-	# Hide protruding forward light-beam cones cleanly and make rear glow quads additive.
-	var front_cones := lynx_body.find_child("lights_position_front_and_back", true, false) as Node3D
-	if front_cones != null:
-		front_cones.visible = false
-	for rear_l in ["lights_brakes", "lights_position_back", "lights_reverse"]:
-		var rn := lynx_body.find_child(rear_l, true, false)
-		if rn == null:
-			continue
-		for mi_n in rn.find_children("*", "MeshInstance3D", true, false):
-			var mi := mi_n as MeshInstance3D
-			if mi.mesh == null:
-				continue
-			for s in mi.mesh.get_surface_count():
-				var bm := mi.get_active_material(s) as StandardMaterial3D
-				if bm != null:
-					var gm := bm.duplicate() as StandardMaterial3D
-					gm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-					gm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-					gm.cull_mode = BaseMaterial3D.CULL_DISABLED
-					gm.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-					mi.set_surface_override_material(s, gm)
-
-	# Seat subtle flash lenses directly behind the quad-pod lamp glass (lights flash on celebration).
-	var glow_col: Color = paint["glow"]
-	for hx in [-0.74, 0.74]:
-		var lens := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.085
-		cm.bottom_radius = 0.085
-		cm.height = 0.04
-		cm.radial_segments = 12
-		lens.mesh = cm
-		lens.position = Vector3(hx, 0.77, -2.02)
-		lens.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var hmat := StandardMaterial3D.new()
-		hmat.resource_name = "Headlight"
-		hmat.albedo_color = Color(1.0, 1.0, 0.9, 0.08)
-		hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		hmat.emission_enabled = false
-		hmat.emission = glow_col
-		hmat.emission_energy_multiplier = 0.0
-		hmat.set_meta("base_albedo", hmat.albedo_color)
-		hmat.set_meta("base_emission_enabled", false)
-		hmat.set_meta("base_emission", glow_col)
-		hmat.set_meta("base_energy", 0.0)
-		_headlight_mats.append(hmat)
-		lens.material_override = hmat
-		_body_root.add_child(lens)
-
-	# Apply PaintPrimary support onto carpaint panels.
-	var prim_col: Color = paint["primary"]
-	for mi_n in lynx_body.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		var nm := String(mi.name)
-		if "carpaint" in nm and not ("wheel_" in nm):
-			mi.mesh = mi.mesh.duplicate() as Mesh
-			for s in mi.mesh.get_surface_count():
-				var bm := mi.mesh.surface_get_material(s) as StandardMaterial3D
-				if bm != null:
-					var base_tagged := bm.duplicate() as StandardMaterial3D
-					base_tagged.resource_name = "PaintPrimary"
-					mi.mesh.surface_set_material(s, base_tagged)
-					var ov := base_tagged.duplicate() as StandardMaterial3D
-					ov.albedo_color = prim_col
-					ov.metallic = 0.36
-					ov.roughness = 0.28
-					mi.set_surface_override_material(s, ov)
-
-	# Front bumper boxing-glove mounting bracket bolted cleanly onto radiator grille.
-	_add_box(_body_root, Vector3(0.0, 0.89, -2.30), Vector3(0.64, 0.32, 0.32), dark_mat)
-	_add_box(_body_root, Vector3(0.0, 0.89, -2.42), Vector3(0.46, 0.42, 0.14), chrome_mat)
-
-	# Twin rear chrome exhaust tips + sculpted nitro plumes.
-	for ex in [-0.62, 0.62]:
-		var pipe := MeshInstance3D.new()
-		var pm := CylinderMesh.new()
-		pm.top_radius = 0.13
-		pm.bottom_radius = 0.15
-		pm.height = 0.44
-		pm.radial_segments = 12
-		pipe.mesh = pm
-		pipe.position = Vector3(ex, 0.50, 2.92)
-		pipe.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		pipe.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		pipe.material_override = chrome_mat
-		_body_root.add_child(pipe)
-	_build_nitro_plumes(0.62, 0.50, 3.05, trail_style)
-
-	# Mount equipped standard wheel geometry & addons (Off-Road / Slick / Volt / Inferno / Plasma / Spike) at Lynx Raider's 4 axles.
-	_mount_custom_wheels(lynx_body, wheel_cfg, [
-		{"node": "wheel_FL", "front": true, "side": "fl", "radius": 0.679, "width_ratio": 0.78},
-		{"node": "wheel_FR", "front": true, "side": "fr", "radius": 0.679, "width_ratio": 0.78},
-		{"node": "wheel_BL", "front": false, "side": "rl", "radius": 0.747, "width_ratio": 0.90},
-		{"node": "wheel_BR", "front": false, "side": "rr", "radius": 0.747, "width_ratio": 0.90},
-	])
-
-
-func _setup_practice_kart(practice_body: Node3D, paint: Dictionary, wheel_cfg: Dictionary, dark_mat: Material, chrome_mat: Material, trail_style: int) -> void:
-	_disable_shadows_recursive(practice_body)
-	var prim_col: Color = paint["primary"]
-	var custom_paint := not prim_col.is_equal_approx(Color("#0bc9e6"))
-
-	# Keep crisp baked atlas PBR by default; selectively recolor royal blue shell panels when customized.
-	if _practice_recolor_shader == null:
-		_practice_recolor_shader = Shader.new()
-		_practice_recolor_shader.code = """
-shader_type spatial;
-uniform sampler2D albedo_tex : source_color;
-uniform vec4 paint_col : source_color;
-uniform float rough_val = 0.42;
-uniform float metal_val = 0.28;
-uniform float emit_val = 0.0;
-void fragment() {
-	vec3 c = texture(albedo_tex, UV).rgb;
-	float blue_mask = smoothstep(0.03, 0.14, c.b - max(c.r, c.g));
-	float lum = clamp(max(c.r, max(c.g, c.b)) * 1.35, 0.32, 1.15);
-	vec3 tinted = paint_col.rgb * lum;
-	ALBEDO = mix(c, tinted, blue_mask);
-	ROUGHNESS = mix(rough_val, 0.28, blue_mask * metal_val);
-	METALLIC = blue_mask * metal_val;
-	EMISSION = paint_col.rgb * (blue_mask * emit_val);
-}
-"""
-	var paint_shader := ShaderMaterial.new()
-	paint_shader.shader = _practice_recolor_shader
-	paint_shader.set_shader_parameter("paint_col", prim_col)
-	paint_shader.set_shader_parameter("rough_val", 0.42)
-	paint_shader.set_shader_parameter("metal_val", 0.28)
-	paint_shader.set_shader_parameter("emit_val", 0.0)
-
-	for mi_n in practice_body.find_children("*", "MeshInstance3D", true, false):
-		var mi := mi_n as MeshInstance3D
-		if mi.mesh == null:
-			continue
-		var is_wheel_mesh := ("_fl" in String(mi.name)) or ("_fr" in String(mi.name)) or (mi.get_parent() != null and (("_fl" in String(mi.get_parent().name)) or ("_fr" in String(mi.get_parent().name))))
-		if is_wheel_mesh:
-			continue
-		for s in mi.mesh.get_surface_count():
-			var bm := mi.get_active_material(s) as StandardMaterial3D
-			if bm == null:
-				continue
-			if custom_paint and bm.albedo_texture != null:
-				var sm := paint_shader.duplicate() as ShaderMaterial
-				sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
-				mi.set_surface_override_material(s, sm)
-			else:
-				var mat_ovr := bm.duplicate() as StandardMaterial3D
-				mat_ovr.roughness = 0.48
-				mi.set_surface_override_material(s, mat_ovr)
-
-	# Tucked hydraulic punch mount bolted into the lower front nose + sleek PaintPrimary splitter.
-	_add_box(_body_root, Vector3(0.0, 0.716, -2.493), Vector3(0.50, 0.20, 0.44), dark_mat)
-	_add_box(_body_root, Vector3(0.0, 0.742, -2.718), Vector3(0.42, 0.28, 0.12), chrome_mat)
-
-	var lip_mesh := MeshInstance3D.new()
-	var lip_box := BoxMesh.new()
-	lip_box.size = Vector3(1.01, 0.06, 0.16)
-	var base_paint := StandardMaterial3D.new()
-	base_paint.resource_name = "PaintPrimary"
-	lip_box.surface_set_material(0, base_paint)
-	lip_mesh.mesh = lip_box
-	lip_mesh.position = Vector3(0.0, 0.332, -2.665)
-	lip_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var paint_ov := StandardMaterial3D.new()
-	paint_ov.resource_name = "PaintPrimary"
-	paint_ov.albedo_color = prim_col
-	paint_ov.metallic = 0.36
-	paint_ov.roughness = 0.28
-	lip_mesh.set_surface_override_material(0, paint_ov)
-	_body_root.add_child(lip_mesh)
-
-	# Nose accent headlight lenses wired for celebration flash pulses.
-	var glow_col: Color = paint["glow"]
-	for hx in [-0.61, 0.61]:
-		var lens := MeshInstance3D.new()
-		var cm := BoxMesh.new()
-		cm.size = Vector3(0.21, 0.105, 0.08)
-		lens.mesh = cm
-		lens.position = Vector3(hx, 0.451, -2.387)
-		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var hmat := StandardMaterial3D.new()
-		hmat.resource_name = "Headlight"
-		hmat.albedo_color = Color(1.0, 1.0, 0.9, 0.12)
-		hmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		hmat.emission_enabled = false
-		hmat.emission = glow_col
-		hmat.emission_energy_multiplier = 0.0
-		hmat.set_meta("base_albedo", hmat.albedo_color)
-		hmat.set_meta("base_emission_enabled", false)
-		hmat.set_meta("base_emission", glow_col)
-		hmat.set_meta("base_energy", 0.0)
-		_headlight_mats.append(hmat)
-		lens.material_override = hmat
-		_body_root.add_child(lens)
-
-	# Twin nitro flames centered inside the two rear jet turbine nozzles.
-	_build_nitro_plumes(1.127, 1.910, 2.705, trail_style)
-
-	# Mount equipped standard wheel geometry & addons cleanly at Practice Kart's 4 axle hubs.
-	_mount_custom_wheels(practice_body, wheel_cfg, [
-		{"node": "WIRE_r_0128_fl", "front": true, "side": "fl", "radius": 0.474, "width_ratio": 1.16},
-		{"node": "WIRE_r_0128_fr", "front": true, "side": "fr", "radius": 0.474, "width_ratio": 1.16},
-		{"node": "WIRE_r_0128_fl_001", "front": false, "side": "rl", "radius": 0.474, "width_ratio": 1.16},
-		{"node": "WIRE_r_0128_fr_001", "front": false, "side": "rr", "radius": 0.474, "width_ratio": 1.16},
-	])
 
 
 func _setup_muscle_kart(muscle_body: Node3D, paint: Dictionary, wheel_cfg: Dictionary, glove_cfg: Dictionary, dark_mat: Material, chrome_mat: Material, trail_style: int) -> void:

@@ -31,8 +31,6 @@ const GARAGE_CARD_IMAGES := [
 	preload("res://assets/ui/garage/card_Phantom_GT.png"),
 	preload("res://assets/ui/garage/card_Solar_Striker.png"),
 	preload("res://assets/ui/garage/card_Apex_Horizon.png"),
-	preload("res://assets/ui/garage/card_Lynx_Raider.png"),
-	preload("res://assets/ui/garage/card_Practice_Kart.png"),
 	preload("res://assets/ui/garage/card_Punch_Muscle.png"),
 ]
 const WHEEL_EXTRA_IMAGES := [
