@@ -65,11 +65,13 @@ var boost_speed_bonus := 0.0
 var boost_dur_mult := 1.0
 var is_alive := true
 var is_falling := false
+var crash_eliminated := false
 
 var speed := 0.0
 var boost_timer := 0.0
 var hit_flash := 0.0
 var wobble_timer := 0.0
+var tornado_trapped := false
 
 var held_power: int = GameConfig.PowerType.NONE
 var active_power: int = GameConfig.PowerType.NONE
@@ -167,6 +169,12 @@ func _is_skatepark_arena() -> bool:
 	if GameConfig.arena_index < 0 or GameConfig.arena_index >= GameConfig.ARENAS.size():
 		return false
 	return String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "skatepark"
+
+
+func _is_desert_arena() -> bool:
+	if GameConfig.arena_index < 0 or GameConfig.arena_index >= GameConfig.ARENAS.size():
+		return false
+	return String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "desert"
 
 
 func _configure_floor_physics() -> void:
@@ -1597,6 +1605,7 @@ func prepare_for_victory_celebration() -> void:
 	collision_mask = 0
 	velocity = Vector3.ZERO
 	knockback_vel = Vector3.ZERO
+	tornado_trapped = false
 	_drive_vel = Vector3.ZERO
 	_drive_vel_ready = false
 	speed = 0.0
@@ -2384,6 +2393,12 @@ func _update_hp_bar() -> void:
 
 
 func _update_movement(delta: float) -> void:
+	if tornado_trapped:
+		speed = 0.0
+		_drive_vel = Vector3.ZERO
+		knockback_vel = Vector3.ZERO
+		move_and_slide()
+		return
 	var spd_upg := float(upg_speed)
 	var turn_upg := float(upg_turn)
 	var jam_mult := 0.35 if tyre_jam_timer > 0.0 else 1.0
@@ -2566,41 +2581,47 @@ func _check_and_emit_skid(delta: float, forward: Vector3, prev_speed: float, pre
 	var hvel := Vector3(velocity.x, 0.0, velocity.z)
 	var hspd := hvel.length()
 	var yaw_rate := absf(wrapf(rotation.y - prev_yaw, -PI, PI)) / delta
-	var lateral_slip: float = absf(hvel.normalized().cross(forward).y) if hspd > 2.5 else 0.0
-	var is_brake := braking_input and prev_speed > 4.2
-	var is_drift := hspd > 8.5 and (yaw_rate > 2.05 or lateral_slip > 0.16 or (absf(_steer_visual) > 0.62 and hspd > 10.5) or (tyre_jam_timer > 0.0 and hspd > 4.0))
-	if not is_brake and not is_drift:
+	var lateral_slip: float = absf(hvel.normalized().cross(forward).y) if hspd > 2.0 else 0.0
+	var is_brake := braking_input and prev_speed > 3.5
+	var is_drift := hspd > 4.5 and (yaw_rate > 0.85 or lateral_slip > 0.065 or absf(_steer_visual) > 0.20 or tyre_jam_timer > 0.0)
+	var is_boost := hspd > 2.5 and (boost_timer > 0.0 or (is_player and throttle_input > 1.25) or absf(speed - prev_speed) / delta > 14.0)
+	var is_fast_drive := is_player and hspd > 14.5
+	var desert_drive := _is_desert_arena() and hspd > 2.2
+	if not is_brake and not is_drift and not is_boost and not is_fast_drive and not desert_drive:
 		_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 		return
-	var inten: float = clampf((prev_speed - 3.0) / 14.0, 0.52, 1.0) if is_brake else clampf(maxf((yaw_rate - 1.5) / 2.2, lateral_slip * 3.0), 0.40, 1.0)
+	var inten: float = clampf((prev_speed - 2.5) / 14.0, 0.56, 1.0) if is_brake else (clampf(maxf((yaw_rate - 0.8) / 2.2, lateral_slip * 3.2), 0.45, 1.0) if is_drift else clampf((hspd - 2.0) / 24.0, 0.42, 0.90))
 	_try_emit_skid_wheels(delta, forward, get_floor_normal(), is_brake, inten)
 
 
 func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, is_brake: bool, intensity: float) -> void:
 	_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
-	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < 0.145:
+	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < 0.08:
 		return
-	_skid_emit_timer = 0.032
+	_skid_emit_timer = 0.024
 	_last_skid_pos = global_position
 	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
-	var rl_raw := to_global(Vector3(-_hull_width * 0.54, 0.35, 1.52))
-	var rr_raw := to_global(Vector3(_hull_width * 0.54, 0.35, 1.52))
-	var rl_pos := Vector3(rl_raw.x, global_position.y + 0.12, rl_raw.z)
-	var rr_pos := Vector3(rr_raw.x, global_position.y + 0.12, rr_raw.z)
+	var rl_raw := to_global(Vector3(-_hull_width * 0.44, 0.35, 1.45))
+	var rr_raw := to_global(Vector3(_hull_width * 0.44, 0.35, 1.45))
+	var rl_pos := Vector3(rl_raw.x, global_position.y + 0.05, rl_raw.z)
+	var rr_pos := Vector3(rr_raw.x, global_position.y + 0.05, rr_raw.z)
 	var space := get_world_3d().direct_space_state
 	if space != null:
-		var q_l := PhysicsRayQueryParameters3D.create(rl_raw + Vector3(0.0, 0.85, 0.0), rl_raw - Vector3(0.0, 1.35, 0.0), 1)
+		var self_rid: RID = get_rid()
+		var q_l := PhysicsRayQueryParameters3D.create(rl_raw + Vector3(0.0, 1.2, 0.0), rl_raw - Vector3(0.0, 1.8, 0.0), 1)
+		q_l.exclude = [self_rid]
 		var hit_l := space.intersect_ray(q_l)
 		if not hit_l.is_empty():
 			var hp_l: Vector3 = hit_l["position"] as Vector3
-			if absf(hp_l.y - global_position.y) < 1.35:
+			if absf(hp_l.y - global_position.y) < 1.5:
 				rl_pos = hp_l
 				norm = (hit_l["normal"] as Vector3).normalized()
-		var q_r := PhysicsRayQueryParameters3D.create(rr_raw + Vector3(0.0, 0.85, 0.0), rr_raw - Vector3(0.0, 1.35, 0.0), 1)
+		var q_r := PhysicsRayQueryParameters3D.create(rr_raw + Vector3(0.0, 1.2, 0.0), rr_raw - Vector3(0.0, 1.8, 0.0), 1)
+		q_r.exclude = [self_rid]
 		var hit_r := space.intersect_ray(q_r)
 		if not hit_r.is_empty():
 			var hp_r: Vector3 = hit_r["position"] as Vector3
-			if absf(hp_r.y - global_position.y) < 1.35:
+			if absf(hp_r.y - global_position.y) < 1.5:
 				rr_pos = hp_r
 	skid_mark_3d.emit(rl_pos, rr_pos, forward, norm, intensity, is_brake)
 
@@ -2772,6 +2793,9 @@ func _update_wheels_and_visuals(delta: float) -> void:
 			pitch += clampf(-accel_visual*.004,-.075,.075)
 			roll += clampf(-_steer_visual*absf(speed)/30.0*.14,-.14,.14)
 		var body_roll := roll + sin(_time * 28.0) * 0.18 * wobble_timer
+		if tornado_trapped:
+			pitch = -0.28 + sin(_time * 13.0) * 0.24
+			body_roll = 0.48 + cos(_time * 11.0) * 0.26
 		_body_root.rotation.x = lerpf(_body_root.rotation.x, pitch, minf(delta * 10.0, 1.0))
 		_body_root.rotation.z = lerpf(_body_root.rotation.z, body_roll, minf(delta * 12.0, 1.0))
 
@@ -3001,25 +3025,34 @@ func fall_into_pit_3d(pit_pos: Vector3, trap_owner_id: int = -1) -> void:
 	)
 
 
+func detach_wreck_visual() -> Node3D:
+	if not is_instance_valid(_body_root):
+		return null
+	for entry in _nitro_flames:
+		var nroot: Node3D = entry.get("root")
+		if is_instance_valid(nroot):
+			nroot.visible = false
+	var w := _body_root
+	_body_root = null
+	w.position = Vector3.ZERO
+	return w
+
+
 func _trigger_elimination(killer: Kart3D) -> void:
 	if is_falling:
 		return
 	is_falling = true
+	crash_eliminated = true
+	tornado_trapped = false
 	input_enabled = false
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)
 	var involves_player := is_player or (is_instance_valid(killer) and killer.is_player)
 	var ko_gain := Sound3D.GAIN_PLAYER if involves_player else Sound3D.gain_for_car(self, false)
 	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
-	var tw := create_tween()
-	tw.tween_property(self, "scale", Vector3.ONE * 0.05, 0.25)
-	var k_id := killer.get_instance_id() if is_instance_valid(killer) else 0
-	tw.tween_callback(func():
-		is_alive = false
-		var k: Kart3D = instance_from_id(k_id) as Kart3D if (k_id != 0 and is_instance_id_valid(k_id)) else null
-		eliminated_3d.emit(self, k)
-		queue_free()
-	)
+	is_alive = false
+	eliminated_3d.emit(self, killer)
+	queue_free()
 
 
 func _update_ai(delta: float) -> void:

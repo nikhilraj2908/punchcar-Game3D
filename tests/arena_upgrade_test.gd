@@ -13,9 +13,9 @@ func check(ok:bool,message:String)->void:
 
 func _ready()->void:
 	GameConfig.muted=true
-	var expected_pits:=[5,0,0,0,5,0,0]
-	var expected_collisions:=[65,21,33,17,75,18,17]
-	var expected_spawns:=[0,116,75,93,0,119,78]
+	var expected_pits:=[5,0,0,0,5,0,4]
+	var expected_collisions:=[65,21,33,17,75,18,55]
+	var expected_spawns:=[0,116,75,93,0,119,60]
 	for i in 7:
 		GameConfig.arena_index=i
 		var a:=load("res://scenes/Arena3D.tscn").instantiate() as Arena3D
@@ -47,7 +47,7 @@ func _ready()->void:
 					tint_ok=true
 			check(tint_ok,tag+": arena-specific crate color")
 		elif i==6:
-			check(a.beach_entry!=null and a.beach_entry.find_child("BeachBowl",true,false)!=null,tag+": Beach Smash GLB arena loaded")
+			check(a.desert_entry!=null and a.desert_entry.find_child("DesertCompoundBody",true,false)!=null,tag+": Desert scrapyard arena loaded")
 			var tint_ok:=false
 			for k in crate.mesh.get_surface_count():
 				var cm:=crate.mesh.surface_get_material(k) as StandardMaterial3D

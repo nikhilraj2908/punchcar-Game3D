@@ -105,7 +105,9 @@ func _ready() -> void:
 	await get_tree().create_timer(0.6).timeout
 	check(match_node.roster_kills[1] == 1, "ringout KO credited")
 	check(match_node.roster_kills[0] == 2 and not ("-1" in match_node.hud._ko_banner_sub.text), "victim kills retained without decrement on death")
-	await get_tree().create_timer(2.7).timeout
+	await get_tree().create_timer(1.5).timeout
+	check(not is_instance_valid(match_node.player_kart), "respawn pause holds before 3s")
+	await get_tree().create_timer(1.75).timeout
 	check(is_instance_valid(match_node.player_kart) and match_node.player_kart.kills == 2, "respawn after ringout preserves kills")
 	match_node._finish_match()
 	check(not match_node.arena.match_active and match_node.hud._results_panel.visible, "results freezes game")

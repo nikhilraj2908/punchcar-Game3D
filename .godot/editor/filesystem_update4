@@ -35,3 +35,6 @@ res://scripts/victory_skin.gd
 res://scripts/victory_ui.gd
 res://addons/beach_entry/beach.gd
 res://assets/models/nitro_flame.gdshader
+res://addons/desert_entry/desert.gd
+res://assets/desert/desert_floor.gdshader
+res://assets/desert/desert_pit_vortex.gdshader

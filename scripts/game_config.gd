@@ -193,7 +193,7 @@ const ARENAS := [
 	{"id": "volcano", "name": "Volcano", "sky_top": Color("#110608"), "sky_hor": Color("#631f0e"), "floor": Color("#221b1d"), "accent": Color("#fb923c"), "pit": Color("#ef4444")},
 	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#c2cdd6"), "accent": Color("#0087ec"), "pit": Color("#ff750e")},
 	{"id":"skatepark","name":"Skate Park","sky_top":Color("#2889ed"),"sky_hor":Color("#cdefff"),"floor":Color("#bbbfc4"),"accent":Color("#13d4ff"),"pit":Color("#ff7628")},
-	{"id":"beach_smash","name":"Beach Smash","sky_top":Color("#0284c7"),"sky_hor":Color("#bae6fd"),"floor":Color("#d6aa67"),"accent":Color("#facc15"),"pit":Color("#06b6d4")},
+	{"id":"desert","name":"Desert","sky_top":Color("#3e92e4"),"sky_hor":Color("#f0d3aa"),"floor":Color("#dfaa70"),"accent":Color("#f59e0b"),"pit":Color("#9333ea")},
 ]
 
 var loading_target: String = "res://scenes/Lobby3D.tscn"

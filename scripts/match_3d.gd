@@ -45,6 +45,8 @@ var _cam_shake := 0.0
 var _pilot_look := Vector3.ZERO
 var _last_cam_target := Vector3.ZERO
 var _last_cam_yaw := 0.0
+var _local_crash_wreck: Node3D = null
+var _fog_sphere_mesh: SphereMesh = null
 var _rng := RandomNumberGenerator.new()
 var _round_generation := 0
 var _power_block_hint_at := -10.0
@@ -60,6 +62,7 @@ var _victory_celebration: VictoryCelebration = null
 var _spectate_idx: int = 0
 var _spectate_kart: Kart3D = null
 var _spectate_mode_prev: bool = false
+const RESPAWN_DELAY := 3.0
 var _respawn_countdown := 0.0
 var _skid_marks: Array[Dictionary] = []
 var _skid_mesh: BoxMesh = null
@@ -68,11 +71,11 @@ var _skid_ring_idx: int = 0
 var _smoke_items: Array[Dictionary] = []
 var _was_local_leader := false
 var _crown_sticker_timer := 0.0
-var _skid_smoke_mesh: BoxMesh = null
+var _skid_smoke_mesh: Mesh = null
 var _smoke_mmi: MultiMeshInstance3D = null
 var _smoke_ring_idx: int = 0
-const MAX_SKID_MARKS := 240
-const MAX_SMOKE_PUFFS := 48
+const MAX_SKID_MARKS := 960
+const MAX_SMOKE_PUFFS := 360
 
 @onready var arena: Arena3D = $Arena3D
 @onready var karts_root: Node3D = $Karts
@@ -90,6 +93,8 @@ func _ready() -> void:
 	arena.tire_bounced.connect(_on_tire_bounced)
 	arena.crate_smashed.connect(_on_crate_smashed)
 	arena.tire_jam_triggered.connect(_on_tire_jam_triggered)
+	arena.tornado_caught.connect(_on_tornado_caught)
+	arena.tornado_tossed.connect(_on_tornado_tossed)
 	arena.mystery_state_changed.connect(_on_mystery_state_changed)
 	arena.crate_state_changed.connect(_on_crate_state_changed)
 	hud.exit_requested.connect(_on_exit_to_lobby)
@@ -197,6 +202,7 @@ func start_match() -> void:
 	_skid_mmi = null
 	_smoke_mmi = null
 	_clear_skid_marks()
+	_local_crash_wreck = null
 	player_kart = null
 
 	var mode_cfg: Dictionary = GameConfig.MODES[GameConfig.mode_index]
@@ -574,8 +580,13 @@ func _update_camera(delta: float) -> void:
 	if is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
 		focus_kart = player_kart
 		_spectate_kart = null
-		_last_cam_target = player_kart.global_position
-		_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 12.5, 1.0))
+		if player_kart.tornado_trapped and is_instance_valid(arena) and arena.desert_entry != null:
+			var t_focus: Vector3 = arena.desert_entry.tornado_pos + Vector3(0.0, maxf(player_kart.global_position.y * 0.68, 2.5), 0.0)
+			_last_cam_target = _last_cam_target.lerp(player_kart.global_position.lerp(t_focus, 0.55), minf(delta * 10.0, 1.0))
+			_last_cam_yaw += delta * 0.65
+		else:
+			_last_cam_target = player_kart.global_position
+			_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 12.5, 1.0))
 	elif is_instance_valid(player_kart):
 		focus_kart = player_kart
 		var fall_focus := player_kart.global_position
@@ -590,8 +601,13 @@ func _update_camera(delta: float) -> void:
 			_last_cam_yaw = lerp_angle(_last_cam_yaw, spectator.rotation.y, minf(delta * 7.5, 1.0))
 	elif playing:
 		awaiting_respawn = true
-		_last_cam_target.y = lerpf(_last_cam_target.y, 2.8, minf(delta * 4.0, 1.0))
-		_last_cam_yaw += delta * 0.55
+		if is_instance_valid(_local_crash_wreck):
+			var wpos := _local_crash_wreck.global_position
+			wpos.y = maxf(wpos.y, 0.75)
+			_last_cam_target = _last_cam_target.lerp(wpos, minf(delta * 9.0, 1.0))
+		else:
+			_last_cam_target.y = lerpf(_last_cam_target.y, 1.0, minf(delta * 4.0, 1.0))
+		_last_cam_yaw += delta * 0.38
 	var target := _last_cam_target
 	target.y = maxf(target.y, 0.5)
 	var yaw := _last_cam_yaw
@@ -609,9 +625,10 @@ func _update_camera(delta: float) -> void:
 	elif GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
 		offset = Vector3(0.0, 48.0, 35.0)
 		look_ahead = Vector3(0.0, 1.5, 0.0)
-	if awaiting_respawn and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
-		offset += Vector3(0.0, 4.5, 0.0)
-		look_ahead = Vector3(0.0, 1.4, 0.0)
+	if awaiting_respawn:
+		var drone_back := Vector3(sin(yaw), 0.0, cos(yaw))
+		offset = drone_back * 14.5 + Vector3(0.0, 23.0, 0.0)
+		look_ahead = Vector3(0.0, 0.35, 0.0)
 
 	var pilot := Arena3D.PILOT.presentation_enabled()
 	if pilot and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D and not awaiting_respawn:
@@ -621,11 +638,15 @@ func _update_camera(delta: float) -> void:
 		offset = back*(16.0 if action else 18.2) + Vector3(0,8.3 if action else 10.0,0)
 		offset += back*clampf(move_speed*.06,0,1.8)
 		look_ahead = -back*(5.3+clampf(move_speed*.045,0,1.5)) + Vector3(0,1.75,0)
+	if is_instance_valid(player_kart) and player_kart.tornado_trapped and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+		var t_back := Vector3(sin(yaw), 0.0, cos(yaw))
+		offset = t_back * 25.5 + Vector3(0.0, 5.5, 0.0)
+		look_ahead = Vector3(0.0, 0.8, 0.0)
 	elif pilot and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
 		offset = Vector3(0,37.0,30.0)
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null or arena.desert_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
@@ -635,9 +656,14 @@ func _update_camera(delta: float) -> void:
 			var rh := world_3d.direct_space_state.intersect_ray(rq)
 			if not rh.is_empty():
 				var hp: Vector3 = rh["position"]
+				var hit_n: Vector3 = rh["normal"]
 				var pull_dir := (ray_from - desired_cam).normalized()
-				var safe_dist := maxf(2.5, ray_from.distance_to(hp) - 1.2)
+				var margin := 0.55 if hit_n.y < -0.55 else 1.2
+				var safe_dist := maxf(2.2, ray_from.distance_to(hp) - margin)
 				desired_cam = ray_from - pull_dir * safe_dist
+				if hit_n.y < -0.55:
+					desired_cam.y = minf(desired_cam.y, hp.y - 0.65)
+					desired_look = target - Vector3(sin(yaw), 0.0, cos(yaw)) * 7.5 + Vector3(0.0, 1.4, 0.0)
 
 	var shake_vec := Vector3.ZERO
 	if _cam_shake > 0.0:
@@ -749,6 +775,31 @@ func _on_tire_bounced(kart: Node3D, away_dir: Vector3) -> void:
 		_spawn_sparks(k.global_position + Vector3(0.0, 1.0, 0.0), Color("#ef4444"), 8)
 		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
 			_rpc_arena_fx.rpc(1, k.roster_idx, k.global_position)
+
+
+func _on_tornado_caught(kart: Node3D, tornado_pos: Vector3, intensity: float) -> void:
+	if not playing or not (kart is Kart3D):
+		return
+	var k := kart as Kart3D
+	Sound3D.play_boost_pad(Sound3D.gain_for_car(k, k.is_player))
+	_spawn_shockwave(tornado_pos + Vector3(0.0, 0.5, 0.0), Color("#f59e0b"), 6.5 + intensity * 4.5)
+	_spawn_sparks(k.global_position + Vector3(0.0, 0.8, 0.0), Color("#fbbf24"), 10)
+	if k == player_kart:
+		_cam_shake = maxf(_cam_shake, 0.45 + intensity * 0.45)
+		hud.show_callout("🌪️ CAUGHT IN TORNADO!", Color("#fbbf24"), 1.6, 24)
+
+
+func _on_tornado_tossed(kart: Node3D, tornado_pos: Vector3, intensity: float) -> void:
+	if not playing or not (kart is Kart3D):
+		return
+	var k := kart as Kart3D
+	Sound3D.play_bounce(Sound3D.gain_for_car(k, k.is_player))
+	_spawn_shockwave(tornado_pos + Vector3(0.0, 0.6, 0.0), Color("#f59e0b"), 7.0 + intensity * 7.0)
+	_spawn_sparks(k.global_position + Vector3(0.0, 1.2, 0.0), Color("#eab308"), 12)
+	if k == player_kart:
+		_cam_shake = maxf(_cam_shake, 0.55 + intensity * 0.85)
+		var label := "🌪️ FIERCE TORNADO LAUNCH!" if intensity >= 0.72 else "🌪️ SAND TWISTER FLING!"
+		hud.show_callout(label, Color("#f59e0b"), 1.35, 24)
 
 
 func _on_crate_smashed(kart: Node3D, crate_pos: Vector3) -> void:
@@ -957,12 +1008,12 @@ func _on_kart_eliminated(kart: Kart3D, killer: Kart3D) -> void:
 		return
 
 	if was_local:
-		_respawn_countdown = 2.0
+		_respawn_countdown = RESPAWN_DELAY
 	var round_id := _round_generation
 	var respawn_timer := Timer.new()
 	var rt_id := respawn_timer.get_instance_id()
 	respawn_timer.one_shot = true
-	respawn_timer.wait_time = 2.0
+	respawn_timer.wait_time = RESPAWN_DELAY
 	add_child(respawn_timer)
 	respawn_timer.timeout.connect(func():
 		if playing and round_id == _round_generation:
@@ -995,6 +1046,11 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 	var is_local_victim := is_instance_valid(kart) and (kart == player_kart or r_idx == local_roster_idx)
 	var is_local_killer := valid_killer and (killer == player_kart or killer.roster_idx == local_roster_idx)
 
+	if is_instance_valid(kart) and kart.crash_eliminated:
+		var wreck := kart.detach_wreck_visual()
+		if is_instance_valid(wreck):
+			_spawn_crash_wreck(wreck, kart.global_transform, killer, is_local_victim)
+
 	if valid_killer:
 		roster_kills[killer.roster_idx] += 1
 		roster_streaks[killer.roster_idx] += 1
@@ -1026,6 +1082,101 @@ func _on_crash_impact(impact_pos: Vector3) -> void:
 	if not playing:
 		return
 	_spawn_sparks(impact_pos + Vector3(0.0, 1.0, 0.0), Color("#fbbf24"), 8)
+
+
+func _spawn_black_fog_burst(pos: Vector3, cloud_count: int, scale_mult: float, warm_mix: float) -> void:
+	if not is_instance_valid(fx_root):
+		return
+	if _fog_sphere_mesh == null:
+		_fog_sphere_mesh = SphereMesh.new()
+		_fog_sphere_mesh.radius = 0.85
+		_fog_sphere_mesh.height = 1.55
+		_fog_sphere_mesh.radial_segments = 10
+		_fog_sphere_mesh.rings = 5
+	for idx in cloud_count:
+		var is_warm := _rng.randf() < warm_mix
+		var col := Color(0.95, 0.60, 0.14, 0.76) if is_warm else (Color(0.14, 0.14, 0.16, 0.74) if (idx % 2 == 0) else Color(0.21, 0.21, 0.23, 0.68))
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = col
+		mat.roughness = 0.92
+		mat.metallic = 0.0
+		mat.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		if is_warm:
+			mat.emission_enabled = true
+			mat.emission = Color(0.92, 0.50, 0.10)
+			mat.emission_energy_multiplier = 0.22
+		var m := MeshInstance3D.new()
+		m.mesh = _fog_sphere_mesh
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.material_override = mat
+		var jitter := Vector3(_rng.randf_range(-1.1, 1.1), _rng.randf_range(-0.15, 0.85), _rng.randf_range(-1.1, 1.1))
+		m.position = pos + jitter
+		var s0 := _rng.randf_range(0.65, 0.98) * scale_mult * (0.90 if is_warm else 1.0)
+		var s1 := s0 * _rng.randf_range(2.05, 2.75)
+		m.scale = Vector3.ONE * s0
+		fx_root.add_child(m)
+		var vel := Vector3(_rng.randf_range(-5.4, 5.4), _rng.randf_range(3.6, 8.8), _rng.randf_range(-5.4, 5.4)) * clampf(scale_mult, 0.55, 1.25)
+		var ttl := _rng.randf_range(0.85, 1.25) if not is_warm else _rng.randf_range(0.55, 0.85)
+		_fx_items.append({
+			"type": "fog",
+			"node": m,
+			"mat": mat,
+			"vel": vel,
+			"s0": s0,
+			"s1": s1,
+			"base_a": col.a,
+			"ttl": ttl,
+			"max_ttl": ttl,
+		})
+
+
+func _spawn_crash_wreck(wreck: Node3D, xform: Transform3D, killer: Kart3D, is_local_victim: bool) -> void:
+	if not is_instance_valid(fx_root) or not is_instance_valid(wreck):
+		return
+	if wreck.get_parent() != null:
+		wreck.get_parent().remove_child(wreck)
+	fx_root.add_child(wreck)
+	wreck.global_transform = xform
+	wreck.position.y += 0.65
+	if is_local_victim:
+		_local_crash_wreck = wreck
+	# Subtle scorch darken on crashed body & GLB surface materials
+	for ch in wreck.find_children("*", "MeshInstance3D", true, false):
+		var mi := ch as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var ov := mi.material_override as StandardMaterial3D
+		if ov != null and not ov.emission_enabled:
+			var sc_ov := ov.duplicate() as StandardMaterial3D
+			sc_ov.albedo_color = sc_ov.albedo_color * Color(0.78, 0.74, 0.72)
+			mi.material_override = sc_ov
+		for s_i in mi.mesh.get_surface_count():
+			var smat := mi.get_surface_override_material(s_i) as StandardMaterial3D
+			if smat != null and not smat.emission_enabled:
+				var sc_s := smat.duplicate() as StandardMaterial3D
+				sc_s.albedo_color = sc_s.albedo_color * Color(0.78, 0.74, 0.72)
+				mi.set_surface_override_material(s_i, sc_s)
+	var away := Vector3(_rng.randf_range(-1.0, 1.0), 0.0, _rng.randf_range(-1.0, 1.0))
+	if is_instance_valid(killer):
+		var diff := Vector3(xform.origin.x - killer.global_position.x, 0.0, xform.origin.z - killer.global_position.z)
+		if diff.length_squared() > 0.05:
+			away = diff
+	away = away.normalized() if away.length_squared() > 0.01 else Vector3.FORWARD
+	var vel := away * _rng.randf_range(10.5, 16.5) + Vector3(0.0, _rng.randf_range(13.0, 17.0), 0.0)
+	var ang_vel := Vector3(_rng.randf_range(6.4, 9.6), _rng.randf_range(-4.8, 4.8), _rng.randf_range(6.8, 10.2))
+	var settle_rot := Vector3(deg_to_rad(_rng.randf_range(-16.0, 16.0)), xform.basis.get_euler().y + _rng.randf_range(-1.4, 1.4), deg_to_rad(180.0 + _rng.randf_range(-18.0, 18.0)))
+	_fx_items.append({
+		"type": "wreck",
+		"node": wreck,
+		"vel": vel,
+		"ang_vel": ang_vel,
+		"settle_rot": settle_rot,
+		"hit_floor": false,
+		"smoke_acc": 0.0,
+		"ttl": 3.0,
+		"max_ttl": 3.0,
+	})
 
 
 func _spawn_comic_sticker(pos: Vector3, keys: Array, sc: float = 1.0) -> void:
@@ -1141,6 +1292,55 @@ func _step_fx(delta: float) -> void:
 			node.scale = Vector3(s, 1.0, s)
 			var mat: StandardMaterial3D = fx["mat"]
 			mat.albedo_color.a = 1.0 - frac
+		elif fx["type"] == "fog":
+			var vel_f: Vector3 = fx["vel"]
+			vel_f = vel_f.lerp(Vector3(0.0, 2.8, 0.0), minf(delta * 2.4, 1.0))
+			fx["vel"] = vel_f
+			node.position += vel_f * delta
+			var s_fog := lerpf(float(fx["s0"]), float(fx["s1"]), sqrt(frac))
+			node.scale = Vector3.ONE * s_fog
+			var fmat: StandardMaterial3D = fx["mat"]
+			var fade := 1.0 if frac < 0.22 else clampf((1.0 - frac) / 0.78, 0.0, 1.0)
+			fmat.albedo_color.a = float(fx["base_a"]) * fade
+		elif fx["type"] == "wreck":
+			var vel_w: Vector3 = fx["vel"]
+			var ang_w: Vector3 = fx["ang_vel"]
+			var has_hit_floor := bool(fx["hit_floor"])
+			vel_w.y -= 36.0 * delta
+			node.position += vel_w * delta
+			node.rotation += ang_w * delta
+			if node.position.y <= 0.78:
+				node.position.y = 0.78
+				if not has_hit_floor:
+					fx["hit_floor"] = true
+					has_hit_floor = true
+					_spawn_black_fog_burst(Vector3(node.position.x, 1.05, node.position.z), 10, 0.96, 0.36)
+					_spawn_sparks(Vector3(node.position.x, 0.95, node.position.z), Color("#f97316"), 14)
+				if vel_w.y < -2.4:
+					vel_w.y = absf(vel_w.y) * 0.30
+					vel_w.x *= 0.44
+					vel_w.z *= 0.44
+					ang_w *= 0.38
+					_spawn_black_fog_burst(Vector3(node.position.x, 0.95, node.position.z), 3, 0.65, 0.25)
+				else:
+					vel_w.y = 0.0
+					vel_w.x *= maxf(0.0, 1.0 - delta * 5.5)
+					vel_w.z *= maxf(0.0, 1.0 - delta * 5.5)
+					ang_w *= maxf(0.0, 1.0 - delta * 8.0)
+					var srot: Vector3 = fx["settle_rot"]
+					node.rotation.x = lerp_angle(node.rotation.x, srot.x, minf(delta * 7.5, 1.0))
+					node.rotation.y = lerp_angle(node.rotation.y, srot.y, minf(delta * 4.0, 1.0))
+					node.rotation.z = lerp_angle(node.rotation.z, srot.z, minf(delta * 7.5, 1.0))
+			fx["vel"] = vel_w
+			fx["ang_vel"] = ang_w
+			if has_hit_floor and frac < 0.92:
+				var sacc := float(fx["smoke_acc"]) + delta
+				if sacc >= 0.13:
+					sacc = 0.0
+					_spawn_black_fog_burst(Vector3(node.position.x, 0.95, node.position.z), 2, 0.66, 0.22 if frac < 0.68 else 0.08)
+				fx["smoke_acc"] = sacc
+			if frac > 0.94:
+				node.scale = Vector3.ONE * clampf((1.0 - frac) / 0.06, 0.05, 1.0)
 		elif fx["type"] == "smoke":
 			var vel_s: Vector3 = fx["vel"]
 			node.position += vel_s * delta
@@ -1179,11 +1379,12 @@ func _step_fx(delta: float) -> void:
 		var frac_s := 1.0 - float(smk["ttl"]) / float(smk["max_ttl"])
 		var pos_s: Vector3 = smk["pos"] + (smk["vel"] as Vector3) * delta
 		smk["pos"] = pos_s
-		var s_sc := lerpf(0.65, 1.75, frac_s)
+		var s_sc := lerpf(float(smk.get("s0", 0.65)), float(smk.get("s1", 1.75)), frac_s)
 		var rot_b: Basis = (smk["basis"] as Basis).scaled(Vector3(s_sc, s_sc, s_sc))
+		var scol: Color = smk.get("col", Color(0.86, 0.90, 0.96))
 		if is_instance_valid(_smoke_mmi) and _smoke_mmi.multimesh != null:
 			_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(rot_b, pos_s))
-			_smoke_mmi.multimesh.set_instance_color(slot_s, Color(0.86, 0.90, 0.96, float(smk["base_a"]) * (1.0 - frac_s)))
+			_smoke_mmi.multimesh.set_instance_color(slot_s, Color(scol.r, scol.g, scol.b, float(smk["base_a"]) * (1.0 - frac_s)))
 
 
 func _ensure_skid_pools() -> void:
@@ -1191,11 +1392,13 @@ func _ensure_skid_pools() -> void:
 		return
 	if _skid_mesh == null:
 		_skid_mesh = BoxMesh.new()
-		_skid_mesh.size = Vector3(0.40, 0.025, 0.78)
+		_skid_mesh.size = Vector3(0.50, 0.035, 1.15)
 	if not is_instance_valid(_skid_mmi):
 		_skid_mmi = MultiMeshInstance3D.new()
 		_skid_mmi.name = "SkidMarksMultiMesh"
 		_skid_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_skid_mmi.custom_aabb = AABB(Vector3(-420.0, -80.0, -420.0), Vector3(840.0, 220.0, 840.0))
+		_skid_mmi.extra_cull_margin = 16.0
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
@@ -1205,6 +1408,7 @@ func _ensure_skid_pools() -> void:
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		mat.vertex_color_use_as_albedo = true
+		mat.render_priority = 2
 		_skid_mmi.material_override = mat
 		_skid_mmi.multimesh = mm
 		for i in MAX_SKID_MARKS:
@@ -1212,12 +1416,18 @@ func _ensure_skid_pools() -> void:
 			mm.set_instance_color(i, Color(0.0, 0.0, 0.0, 0.0))
 		fx_root.add_child(_skid_mmi)
 	if _skid_smoke_mesh == null:
-		_skid_smoke_mesh = BoxMesh.new()
-		_skid_smoke_mesh.size = Vector3(0.55, 0.42, 0.55)
+		var sph := SphereMesh.new()
+		sph.radius = 0.44
+		sph.height = 0.76
+		sph.radial_segments = 8
+		sph.rings = 4
+		_skid_smoke_mesh = sph
 	if not is_instance_valid(_smoke_mmi):
 		_smoke_mmi = MultiMeshInstance3D.new()
 		_smoke_mmi.name = "SkidSmokeMultiMesh"
 		_smoke_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_smoke_mmi.custom_aabb = AABB(Vector3(-420.0, -80.0, -420.0), Vector3(840.0, 220.0, 840.0))
+		_smoke_mmi.extra_cull_margin = 16.0
 		var smm := MultiMesh.new()
 		smm.transform_format = MultiMesh.TRANSFORM_3D
 		smm.use_colors = true
@@ -1262,8 +1472,9 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 	var z_axis := -fwd
 	var x_axis := norm.cross(z_axis).normalized()
 	var basis_align := Basis(x_axis, norm, z_axis).orthonormalized()
-	var base_a := clampf(0.58 + intensity * 0.34, 0.48, 0.90)
-	var col := Color(0.03, 0.035, 0.05, clampf(base_a + 0.08, 0.55, 0.94)) if is_brake else Color(0.06, 0.07, 0.10, base_a * 0.90)
+	var is_desert := is_instance_valid(arena) and arena.desert_entry != null
+	var base_a := clampf(0.62 + intensity * 0.30, 0.54, 0.92) if not is_desert else clampf(0.52 + intensity * 0.32, 0.48, 0.86)
+	var col := Color(0.28, 0.16, 0.07, base_a) if is_desert else (Color(0.03, 0.035, 0.045, clampf(base_a + 0.06, 0.60, 0.94)) if is_brake else Color(0.07, 0.08, 0.11, base_a * 0.92))
 	var width_scale: float = 1.24 if is_brake else 1.0
 	var wheels: Array[Vector3] = [left_pos, right_pos]
 	for wpos in wheels:
@@ -1273,11 +1484,29 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 			if int(_skid_marks[j]["slot"]) == slot:
 				_skid_marks.remove_at(j)
 				break
-		var final_pos := wpos + norm * 0.065
+		var final_pos := wpos + norm * 0.085
 		_skid_mmi.multimesh.set_instance_transform(slot, Transform3D(basis_align.scaled(Vector3(width_scale, 1.0, 1.0)), final_pos))
 		_skid_mmi.multimesh.set_instance_color(slot, col)
 		_skid_marks.append({"slot": slot, "pos": final_pos, "col": col, "base_a": col.a, "ttl": 5.5, "max_ttl": 5.5})
-	if _rng.randf() < (0.78 if is_brake else 0.50):
+	if is_desert:
+		var dust_col := Color(0.95, 0.84, 0.65)
+		var puff_count := 2 if (intensity >= 0.45 or is_brake) else 1
+		for w_i in puff_count:
+			var spawn_w: Vector3 = wheels[w_i] if puff_count == 2 else (left_pos if _rng.randf() < 0.5 else right_pos)
+			var slot_s := _smoke_ring_idx
+			_smoke_ring_idx = (_smoke_ring_idx + 1) % MAX_SMOKE_PUFFS
+			for j in range(_smoke_items.size() - 1, -1, -1):
+				if int(_smoke_items[j]["slot"]) == slot_s:
+					_smoke_items.remove_at(j)
+					break
+			var dm_alpha := clampf(0.42 + intensity * 0.30, 0.38, 0.72)
+			var p_s := spawn_w + norm * 0.32
+			var b_s := Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU))
+			var svel := norm * _rng.randf_range(1.8, 3.6) - fwd * _rng.randf_range(2.0, 4.6) + x_axis * _rng.randf_range(-1.7, 1.7)
+			_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(b_s.scaled(Vector3.ONE * 0.78), p_s))
+			_smoke_mmi.multimesh.set_instance_color(slot_s, Color(dust_col.r, dust_col.g, dust_col.b, dm_alpha))
+			_smoke_items.append({"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": dm_alpha, "col": dust_col, "s0": 0.78, "s1": 2.85, "vel": svel, "ttl": 0.62, "max_ttl": 0.62})
+	elif _rng.randf() < (0.78 if is_brake else 0.50):
 		var slot_s := _smoke_ring_idx
 		_smoke_ring_idx = (_smoke_ring_idx + 1) % MAX_SMOKE_PUFFS
 		for j in range(_smoke_items.size() - 1, -1, -1):
@@ -1289,9 +1518,10 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 		var p_s := spawn_w + norm * 0.25
 		var b_s := Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, 0.0))
 		var svel := norm * _rng.randf_range(2.2, 4.0) - fwd * _rng.randf_range(1.0, 3.0)
+		var smk_col := Color(0.86, 0.90, 0.96)
 		_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(b_s.scaled(Vector3.ONE * 0.65), p_s))
-		_smoke_mmi.multimesh.set_instance_color(slot_s, Color(0.86, 0.90, 0.96, sm_alpha))
-		_smoke_items.append({"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": sm_alpha, "vel": svel, "ttl": 0.45, "max_ttl": 0.45})
+		_smoke_mmi.multimesh.set_instance_color(slot_s, Color(smk_col.r, smk_col.g, smk_col.b, sm_alpha))
+		_smoke_items.append({"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": sm_alpha, "col": smk_col, "s0": 0.65, "s1": 1.75, "vel": svel, "ttl": 0.45, "max_ttl": 0.45})
 
 
 func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
@@ -1760,6 +1990,8 @@ func _rpc_kart_eliminated(r_idx: int, killer_r: int, k_pos: Vector3) -> void:
 	var was_local := (is_instance_valid(k) and k == player_kart) or (r_idx == local_roster_idx)
 	var ko_gain := Sound3D.GAIN_PLAYER if involves else Sound3D.gain_for_car(k, false) if is_instance_valid(k) else 0.3
 	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
+	if is_instance_valid(k):
+		k.crash_eliminated = true
 	_handle_elimination_common(k, killer, k_pos)
 	if is_instance_valid(k):
 		if k == player_kart:
@@ -1769,7 +2001,7 @@ func _rpc_kart_eliminated(r_idx: int, killer_r: int, k_pos: Vector3) -> void:
 	elif was_local:
 		player_kart = null
 	if was_local and GameConfig.mode_index != GameConfig.GameMode.LAST_CAR_STANDING:
-		_respawn_countdown = 2.0
+		_respawn_countdown = RESPAWN_DELAY
 
 
 @rpc("authority", "call_remote", "reliable")

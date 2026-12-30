@@ -11,6 +11,8 @@ signal boost_pad_hit(kart: Node3D)
 signal tire_bounced(kart: Node3D, away_dir: Vector3)
 signal crate_smashed(kart: Node3D, crate_pos: Vector3)
 signal tire_jam_triggered(kart: Node3D, trap_pos: Vector3)
+signal tornado_caught(kart: Node3D, tornado_pos: Vector3, intensity: float)
+signal tornado_tossed(kart: Node3D, tornado_pos: Vector3, intensity: float)
 signal mystery_state_changed(idx: int, active: bool, power_type: int)
 signal crate_state_changed(idx: int, active: bool)
 
@@ -54,7 +56,7 @@ var skate_entry = null
 var antarctica_entry = null
 var volcano_entry = null
 var snes_entry = null
-var beach_entry = null
+var desert_entry = null
 
 func _ready() -> void:
 	_rng.randomize()
@@ -91,10 +93,10 @@ func _ready() -> void:
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
-	if active_id == "beach_smash":
-		beach_entry = preload("res://addons/beach_entry/beach.gd").new()
-		add_child(beach_entry)
-		beach_entry.build(self)
+	if active_id == "desert":
+		desert_entry = preload("res://addons/desert_entry/desert.gd").new()
+		add_child(desert_entry)
+		desert_entry.build(self)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -344,16 +346,34 @@ func _build_environment() -> void:
 	var is_arctic := (tid == "glacier")
 	var is_volcano := (tid == "volcano")
 	var is_snes := (tid == "snes_battle")
-	var is_beach := (tid == "beach_smash")
-	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes or is_beach)
+	var is_desert := (tid == "desert")
+	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes or is_desert)
 	if is_volcano:
 		smat.ground_bottom_color = Color("#240804")
 	elif is_snes:
 		smat.ground_bottom_color = Color("#2f7024")
-	elif is_beach:
-		smat.ground_bottom_color = Color("#0c74b8")
+	elif is_desert:
+		var desert_sky := ShaderMaterial.new()
+		desert_sky.shader = preload("res://assets/desert/desert_sky.gdshader")
+		var sun_basis := Basis.from_euler(Vector3(deg_to_rad(-44.0), deg_to_rad(38.0), 0.0))
+		desert_sky.set_shader_parameter("sun_dir", sun_basis.z)
+		sky.sky_material = desert_sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	if is_arctic:
+	if is_desert:
+		e.ambient_light_color = Color("#efd0a5")
+		e.ambient_light_energy = 0.46
+		e.fog_enabled = true
+		e.fog_light_color = Color("#e3c59e")
+		e.fog_density = 0.00014
+		e.fog_sky_affect = 0.04
+		e.glow_enabled = false
+		e.tonemap_mode = Environment.TONE_MAPPER_ACES
+		e.tonemap_exposure = 0.96
+		e.adjustment_enabled = true
+		e.adjustment_contrast = 1.15
+		e.adjustment_saturation = 1.16
+		e.adjustment_brightness = 0.96
+	elif is_arctic:
 		e.ambient_light_color = Color("#9cccf5")
 		e.ambient_light_energy = 0.45
 		e.fog_enabled = false
@@ -399,7 +419,7 @@ func _build_environment() -> void:
 		coastline.set_shader_parameter("bay",preload("res://assets/gameplay/arena/sky_bay.png"))
 		sky.sky_material = coastline
 		e.glow_enabled = false
-	if not PILOT.enabled():
+	if not PILOT.enabled() and not is_desert:
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 		e.ambient_light_energy = 0.60 if is_arctic else (0.66 if is_volcano else (0.54 if is_snes else (0.56 if is_light else 0.72)))
 		e.ambient_light_color = Color("#c3ddf4") if is_arctic else (Color("#d6b4a2") if is_volcano else (Color("#e4f2ff") if is_snes else Color("#d2ddf2")))
@@ -413,7 +433,7 @@ func _build_environment() -> void:
 		e.fog_enabled = not is_light
 		e.fog_density = .00048 if is_arctic else (.00065 if is_volcano else .00110)
 		if is_arctic: e.fog_light_color=Color("#a8d9f1")
-	if PILOT.enabled():
+	if PILOT.enabled() and not is_desert:
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 		e.ambient_light_sky_contribution = 0.72
 		e.ambient_light_energy = 0.70
@@ -432,12 +452,38 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or is_snes or is_beach or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or is_snes or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 110.0
 	sun.shadow_blur=1.6
 	sun.directional_shadow_blend_splits = false
 	add_child(sun)
-	if is_arctic:
+	if is_desert:
+		RenderingServer.directional_shadow_atlas_set_size(2048, false)
+		sun.rotation_degrees = Vector3(-44.0, 38.0, 0.0)
+		sun.light_color = Color("#fff2d6")
+		sun.light_energy = 1.38
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		sun.directional_shadow_max_distance = 125.0
+		sun.shadow_bias = 0.04
+		sun.shadow_normal_bias = 1.2
+		sun.shadow_blur = 0.70
+		sun.shadow_opacity = 0.78
+		sun.directional_shadow_blend_splits = false
+		return
+	if is_desert:
+		e.ambient_light_color = Color("#f6d2a4")
+		e.ambient_light_energy = 0.56
+		e.fog_enabled = true
+		e.fog_light_color = Color("#eed0a6")
+		e.fog_density = 0.00050
+		e.glow_enabled = false
+		e.tonemap_mode = Environment.TONE_MAPPER_ACES
+		e.tonemap_exposure = 1.00
+		e.adjustment_enabled = true
+		e.adjustment_contrast = 1.13
+		e.adjustment_saturation = 1.16
+		e.adjustment_brightness = 0.99
+	elif is_arctic:
 		sun.light_color = Color("#f0f6ff")
 		sun.light_energy = 1.26
 		return
@@ -1206,8 +1252,8 @@ func _build_mystery_boxes() -> void:
 		spawns = volcano_entry.pickups()
 	elif snes_entry != null:
 		spawns = snes_entry.pickups()
-	elif beach_entry != null:
-		spawns = beach_entry.pickups()
+	elif desert_entry != null:
+		spawns = desert_entry.pickups()
 
 	var theme_bundle := VISUALS.cube_theme_spec(GameConfig.arena_index)
 	var ring_col: Color = theme_bundle["ring"]
@@ -1385,6 +1431,7 @@ func reset_round() -> void:
 	if skate_entry != null: skate_entry.reset()
 	if volcano_entry != null: volcano_entry.reset()
 	if snes_entry != null: snes_entry.reset()
+	if desert_entry != null: desert_entry.reset()
 	if is_instance_valid(crates_root):
 		crates_root.visible = true
 	_jump_lock.clear()
@@ -1410,17 +1457,19 @@ func reset_round() -> void:
 		_style_mystery(m)
 
 
-func _physics_process(_delta: float) -> void:
+func _physics_process(delta: float) -> void:
 	if not match_active or not network_authoritative:
 		return
 	var karts := get_parent().get_node_or_null("Karts")
 	if karts == null:
 		return
+	if desert_entry != null:
+		desert_entry.step_tornado(delta, karts, self, match_active)
 	for node in karts.get_children():
 		if not (node is Kart3D):
 			continue
 		var k := node as Kart3D
-		if not k.is_alive or k.is_falling:
+		if not k.is_alive or k.is_falling or k.tornado_trapped:
 			continue
 		if not _jump_pads.is_empty():
 			_check_sky_jump(k)
