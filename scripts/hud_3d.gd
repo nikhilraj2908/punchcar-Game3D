@@ -243,7 +243,7 @@ func _process(delta: float) -> void:
 		player.touch_reverse = reverse_held
 		player.touch_punch = punch_held
 
-		var raw_spd := maxf(absf(player.speed), player.velocity.length() if (player.tornado_trapped or player.knockback_vel.length() > 10.0) else 0.0)
+		var raw_spd := maxf(absf(player.speed), player.velocity.length() if player.knockback_vel.length() > 10.0 else 0.0)
 		var spd := int(raw_spd * 3.1)
 		if spd != _prev_spd:
 			_prev_spd = spd
@@ -258,18 +258,14 @@ func _process(delta: float) -> void:
 			_health_lbl.text = "HP  %d%%" % hp_int
 			var hp_fill := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
 			hp_fill.bg_color = Color("#e3494c") if hp_low else Color("#16a5b2")
-		var zone := 3 if player.tornado_trapped else (2 if player.has_power(GameConfig.PowerType.PIT_HOVER) else (1 if player.global_position.y > 2.2 else 0))
+		var zone := 2 if player.has_power(GameConfig.PowerType.PIT_HOVER) else (1 if player.global_position.y > 2.2 else 0)
 		if zone != _prev_zone:
 			_prev_zone = zone
-			if zone == 3:
-				_bridge_lbl.text = "CAUGHT IN TORNADO!"
-				_bridge_lbl.add_theme_color_override("font_color", Color("#fb923c"))
-			elif zone == 2:
+			if zone == 2:
 				_bridge_lbl.text = "HOVERING (PIT SAFE)"
 				_bridge_lbl.add_theme_color_override("font_color", Color("#34d399"))
 			elif zone == 1:
-				var aid := String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) if (GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size()) else ""
-				var is_desert := aid == "desert" or aid == "desert_new"
+				var is_desert := GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size() and String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "desert"
 				_bridge_lbl.text = "AIRBORNE" if is_desert else "ON OVERPASS BRIDGE"
 				_bridge_lbl.add_theme_color_override("font_color", Color("#facc15"))
 			else:
@@ -1505,14 +1501,6 @@ class RadarView extends Control:
 			var pp: Vector3 = p["pos"]
 			var pcol := Color("#c084fc") if p.get("is_trap", false) else Color("#f43f5e")
 			draw_circle(c + Vector2(pp.x * sx, pp.z * sz), 5.0, pcol)
-		# Roaming Sand Tornado (Desert)
-		if arena.desert_entry != null:
-			var tp: Vector3 = arena.desert_entry.tornado_pos
-			var tinten: float = float(arena.desert_entry.tornado_intensity)
-			var tpr: float = float(arena.desert_entry.tornado_pull_radius) * sx
-			var tpos2 := c + Vector2(tp.x * sx, tp.z * sz)
-			draw_arc(tpos2, maxf(6.0, tpr), 0, TAU, 20, Color(0.98, 0.65, 0.14, 0.65), 1.6, true)
-			draw_circle(tpos2, 4.2 + tinten * 2.2, Color("#f59e0b"))
 		# Active Mystery Boxes
 		for m in arena.mystery_boxes:
 			if m["active"]:

@@ -8,7 +8,6 @@ const Art = preload("res://scripts/arena_visuals.gd")
 
 const FLOOR_SHADER := preload("res://assets/desert/desert_floor.gdshader")
 const VORTEX_SHADER := preload("res://assets/desert/desert_pit_vortex.gdshader")
-const TORNADO_SHADER := preload("res://assets/desert/tornado_funnel.gdshader")
 const WIND_SHADER := preload("res://assets/desert/wind_streak.gdshader")
 
 const TEX_SAND_ARENA := preload("res://assets/desert/desert_sand_arena.png")
@@ -43,34 +42,14 @@ var _rubber_mat: StandardMaterial3D
 var _sand_shader_mat: ShaderMaterial
 var _boost_cooldowns: Dictionary = {}
 
-# Ambient Wind & Roaming Variable-Intensity Sand Tornado state
-const TORNADO_WAYPOINTS: Array[Vector3] = [
-	Vector3(14.0, 0.0, 16.0),
-	Vector3(16.0, 0.0, -8.0),
-	Vector3(-16.0, 0.0, -28.0),
-	Vector3(-34.0, 0.0, 4.0),
-	Vector3(-12.0, 0.0, 32.0),
-]
-var tornado_pos := Vector3(14.0, 0.0, 16.0)
-var tornado_intensity := 0.65
-var tornado_pull_radius := 14.5
+# Ambient Wind streaks across the desert arena
 var _wind_time := 0.0
-var _tornado_root: Node3D
-var _tornado_cones: Array[Dictionary] = []
-var _tornado_ring: MeshInstance3D
-var _tornado_skirt: MeshInstance3D
-var _tornado_debris_mmi: MultiMeshInstance3D
-var _tornado_debris_data: Array[Dictionary] = []
-var _tornado_cooldowns: Dictionary = {}
-var _tornado_trapped: Dictionary = {}
-var _tornado_rng := RandomNumberGenerator.new()
 var _wind_mmi: MultiMeshInstance3D
 var _wind_streaks: Array[Dictionary] = []
 var _wind_mat: ShaderMaterial
 
 
 func build(arena) -> void:
-	_tornado_rng.randomize()
 	_init_shared_materials()
 	var col_body := StaticBody3D.new()
 	col_body.name = "DesertCompoundBody"
@@ -87,7 +66,7 @@ func build(arena) -> void:
 	_build_wooden_crates_and_ramps(col_body)
 	_build_barrels(col_body)
 	_build_hazard_pits(arena)
-	_build_wind_and_tornado()
+	_build_wind()
 
 	arena.gate_positions.clear()
 	arena.gate_yaws.clear()
@@ -1167,7 +1146,7 @@ func pickups() -> Array[Vector3]:
 	]
 
 
-func _build_wind_and_tornado() -> void:
+func _build_wind() -> void:
 	# Ambient wind dust wisps skimming across the sand arena
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2049
@@ -1197,263 +1176,21 @@ func _build_wind_and_tornado() -> void:
 	_wind_mmi.multimesh = wmm
 	add_child(_wind_mmi)
 
-	# Roaming Variable-Intensity Sand Tornado
-	_tornado_root = Node3D.new()
-	_tornado_root.name = "SandTornado"
-	_tornado_root.position = tornado_pos
-	add_child(_tornado_root)
-
-	_tornado_cones.clear()
-	var layers := [
-		{"top_r": 12.2, "bot_r": 2.6, "h": 30.0, "y": 15.0, "op": 0.45, "twist": 0.9},
-		{"top_r": 8.4, "bot_r": 1.85, "h": 27.0, "y": 13.5, "op": 0.70, "twist": -1.35},
-		{"top_r": 4.4, "bot_r": 1.05, "h": 24.0, "y": 12.0, "op": 0.90, "twist": 1.8},
-	]
-	for lyr in layers:
-		var cyl := CylinderMesh.new()
-		cyl.top_radius = float(lyr["top_r"])
-		cyl.bottom_radius = float(lyr["bot_r"])
-		cyl.height = float(lyr["h"])
-		cyl.radial_segments = 24
-		cyl.rings = 10
-		cyl.cap_top = false
-		cyl.cap_bottom = false
-		var mi := MeshInstance3D.new()
-		mi.mesh = cyl
-		mi.position = Vector3(0.0, float(lyr["y"]), 0.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var tmat := ShaderMaterial.new()
-		tmat.shader = TORNADO_SHADER
-		tmat.set_shader_parameter("intensity", tornado_intensity)
-		tmat.set_shader_parameter("layer_opacity", float(lyr["op"]))
-		tmat.set_shader_parameter("twist_dir", float(lyr["twist"]))
-		mi.material_override = tmat
-		_tornado_root.add_child(mi)
-		_tornado_cones.append({"node": mi, "mat": tmat, "twist": float(lyr["twist"])})
-
-	# Ground vortex dust skirt & dynamic pull-radius warning collar
-	_tornado_skirt = MeshInstance3D.new()
-	var sk := TorusMesh.new()
-	sk.inner_radius = 2.0
-	sk.outer_radius = 5.4
-	sk.rings = 24
-	sk.ring_segments = 8
-	_tornado_skirt.mesh = sk
-	_tornado_skirt.scale = Vector3(1.0, 0.42, 1.0)
-	_tornado_skirt.position = Vector3(0.0, 0.45, 0.0)
-	_tornado_skirt.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var sk_mat := StandardMaterial3D.new()
-	sk_mat.albedo_color = Color(0.86, 0.65, 0.40, 0.72)
-	sk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sk_mat.roughness = 0.92
-	_tornado_skirt.material_override = sk_mat
-	_tornado_root.add_child(_tornado_skirt)
-
-	_tornado_ring = MeshInstance3D.new()
-	var tr := TorusMesh.new()
-	tr.inner_radius = 0.94
-	tr.outer_radius = 1.0
-	tr.rings = 32
-	tr.ring_segments = 6
-	_tornado_ring.mesh = tr
-	_tornado_ring.position = Vector3(0.0, 0.14, 0.0)
-	_tornado_ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var tr_mat := StandardMaterial3D.new()
-	tr_mat.albedo_color = Color(0.95, 0.56, 0.16, 0.48)
-	tr_mat.emission_enabled = true
-	tr_mat.emission = Color("#f59e0b")
-	tr_mat.emission_energy_multiplier = 1.15
-	tr_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_tornado_ring.material_override = tr_mat
-	_tornado_root.add_child(_tornado_ring)
-
-	# Orbiting irregular jagged sand rocks & splinters carried inside the funnel
-	var deb_mesh := SphereMesh.new()
-	deb_mesh.radius = 0.42
-	deb_mesh.height = 0.62
-	deb_mesh.radial_segments = 5
-	deb_mesh.rings = 2
-	var deb_mat := StandardMaterial3D.new()
-	deb_mat.albedo_color = Color("#9b6a3f")
-	deb_mat.roughness = 0.92
-	_tornado_debris_mmi = MultiMeshInstance3D.new()
-	_tornado_debris_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_tornado_debris_mmi.material_override = deb_mat
-	var dmm := MultiMesh.new()
-	dmm.transform_format = MultiMesh.TRANSFORM_3D
-	dmm.mesh = deb_mesh
-	dmm.instance_count = 24
-	_tornado_debris_data.clear()
-	for di in 24:
-		_tornado_debris_data.append({
-			"ang": rng.randf() * TAU,
-			"h_frac": float(di) / 24.0,
-			"spd": rng.randf_range(3.5, 6.2),
-			"sc": rng.randf_range(0.65, 1.45),
-		})
-	_tornado_debris_mmi.multimesh = dmm
-	_tornado_root.add_child(_tornado_debris_mmi)
-
 
 func _process(delta: float) -> void:
 	_wind_time += delta
-	tornado_intensity = clampf(0.58 + 0.42 * sin(_wind_time * 0.44 + cos(_wind_time * 0.21) * 1.15), 0.30, 1.0)
-	tornado_pull_radius = 11.5 + tornado_intensity * 5.0
-	tornado_pos = _eval_tornado_path(_wind_time * 0.085)
-
 	# Animate ambient desert wind streaks across the arena floor
 	if is_instance_valid(_wind_mmi) and _wind_mmi.multimesh != null:
 		var wind_dir := Vector3(0.86, 0.0, -0.51).normalized()
-		var gust_mult := 1.0 + tornado_intensity * 0.55
-		_wind_mat.set_shader_parameter("speed", 2.2 + tornado_intensity * 1.8)
-		_wind_mat.set_shader_parameter("alpha_gain", 0.18 + tornado_intensity * 0.14)
 		for i in _wind_streaks.size():
 			var w: Dictionary = _wind_streaks[i]
 			var p: Vector3 = w["pos"]
-			p += wind_dir * float(w["spd"]) * gust_mult * delta
+			p += wind_dir * float(w["spd"]) * delta
 			p.y += sin(_wind_time * 2.5 + float(w["phase"])) * 0.25 * delta
 			if p.x > 112.0: p.x = -112.0
 			if p.z < -82.0: p.z = 82.0
 			w["pos"] = p
 			_wind_mmi.multimesh.set_instance_transform(i, Transform3D(Basis(Vector3.UP, float(w["yaw"])).scaled(w["sc"]), p))
-
-	# Animate Sand Tornado position, funnel scale, twist, warning ring & orbiting debris
-	if is_instance_valid(_tornado_root):
-		_tornado_root.position = tornado_pos
-		var funnel_sc := lerpf(0.72, 1.28, tornado_intensity)
-		for c in _tornado_cones:
-			var mi: MeshInstance3D = c["node"]
-			var mat: ShaderMaterial = c["mat"]
-			mi.scale = Vector3(funnel_sc, lerpf(0.82, 1.15, tornado_intensity), funnel_sc)
-			mi.rotation.y += float(c["twist"]) * (2.6 + tornado_intensity * 3.8) * delta
-			mat.set_shader_parameter("intensity", tornado_intensity)
-		if is_instance_valid(_tornado_skirt):
-			_tornado_skirt.rotation.y += (3.8 + tornado_intensity * 4.5) * delta
-			_tornado_skirt.scale = Vector3(funnel_sc * 1.05, 0.42 + tornado_intensity * 0.28, funnel_sc * 1.05)
-		if is_instance_valid(_tornado_ring):
-			_tornado_ring.scale = Vector3(tornado_pull_radius, 1.0, tornado_pull_radius)
-			var tr_mat := _tornado_ring.material_override as StandardMaterial3D
-			if tr_mat != null:
-				tr_mat.emission = Color("#fbbf24").lerp(Color("#ef4444"), clampf((tornado_intensity - 0.35) / 0.65, 0.0, 1.0))
-				tr_mat.albedo_color.a = lerpf(0.32, 0.64, tornado_intensity)
-		if is_instance_valid(_tornado_debris_mmi) and _tornado_debris_mmi.multimesh != null:
-			for di in _tornado_debris_data.size():
-				var dd: Dictionary = _tornado_debris_data[di]
-				dd["ang"] = float(dd["ang"]) + float(dd["spd"]) * (1.0 + tornado_intensity) * delta
-				dd["h_frac"] = fmod(float(dd["h_frac"]) + delta * (0.28 + tornado_intensity * 0.25), 1.0)
-				var hf: float = float(dd["h_frac"])
-				var rad: float = lerpf(2.8, 10.5, hf) * funnel_sc
-				var ang: float = float(dd["ang"])
-				var dp := Vector3(cos(ang) * rad, 0.8 + hf * 22.0, sin(ang) * rad)
-				var db := Basis.from_euler(Vector3(ang * 1.3, ang * 2.1, hf * 5.0)).scaled(Vector3.ONE * float(dd["sc"]))
-				_tornado_debris_mmi.multimesh.set_instance_transform(di, Transform3D(db, dp))
-
-
-func _eval_tornado_path(s: float) -> Vector3:
-	var n := TORNADO_WAYPOINTS.size()
-	var t := fposmod(s, float(n))
-	var i1 := int(floorf(t)) % n
-	var f: float = t - floorf(t)
-	var i0 := (i1 - 1 + n) % n
-	var i2 := (i1 + 1) % n
-	var i3 := (i1 + 2) % n
-	var p0 := TORNADO_WAYPOINTS[i0]
-	var p1 := TORNADO_WAYPOINTS[i1]
-	var p2 := TORNADO_WAYPOINTS[i2]
-	var p3 := TORNADO_WAYPOINTS[i3]
-	var f2 := f * f
-	var f3 := f2 * f
-	return 0.5 * ((2.0 * p1) + (-p0 + p2) * f + (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * f2 + (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * f3)
-
-
-func step_tornado(delta: float, karts_parent: Node, arena, match_active: bool) -> void:
-	for key in _tornado_cooldowns.keys():
-		_tornado_cooldowns[key] = float(_tornado_cooldowns[key]) - delta
-		if float(_tornado_cooldowns[key]) <= 0.0:
-			_tornado_cooldowns.erase(key)
-	if not match_active or karts_parent == null:
-		return
-
-	const TORNADO_HOLD_SECS := 2.0
-	var grab_r := 7.6 + tornado_intensity * 3.0
-	for node in karts_parent.get_children():
-		if not (node is Kart3D):
-			continue
-		var k := node as Kart3D
-		if not k.is_alive or k.is_falling or k.spawn_shield_timer > 0.0:
-			continue
-		var kid := k.get_instance_id()
-		if _tornado_trapped.has(kid):
-			var st: Dictionary = _tornado_trapped[kid]
-			var t_hold := float(st["t"]) + delta
-			st["t"] = t_hold
-			var frac := clampf(t_hold / TORNADO_HOLD_SECS, 0.0, 1.0)
-			var inten := clampf(maxf(tornado_intensity, float(st["inten"])), 0.30, 1.0)
-			var omega := lerpf(9.6, 14.4, inten)
-			var ang := float(st["angle"]) + omega * delta
-			st["angle"] = ang
-			var start_r := float(st["start_r"])
-			var top_r := lerpf(6.2, 11.2, inten)
-			var orbit_r := lerpf(start_r, top_r, smoothstep(0.0, 0.9, frac))
-			var peak_h := float(st["peak_h"])
-			var target_y := lerpf(0.8, peak_h, smoothstep(0.0, 0.88, frac))
-			var desired_pos := Vector3(tornado_pos.x + cos(ang) * orbit_r, target_y, tornado_pos.z + sin(ang) * orbit_r)
-
-			k.tornado_trapped = true
-			k._drive_vel = Vector3.ZERO
-			k.knockback_vel = Vector3.ZERO
-			k.velocity = (desired_pos - k.global_position) / maxf(delta, 0.004)
-			k.rotation.y += (omega * 1.15) * delta
-			k.wobble_timer = 0.85
-
-			if t_hold >= TORNADO_HOLD_SECS:
-				_tornado_trapped.erase(kid)
-				k.tornado_trapped = false
-				_tornado_cooldowns[kid] = 2.2
-				var throw_ang := _tornado_rng.randf_range(0.0, TAU)
-				var throw_dir := Vector3(cos(throw_ang), 0.0, sin(throw_ang))
-				var throw_speed := lerpf(40.0, 155.0, pow(inten, 1.15))
-				var lift_y := lerpf(9.5, 24.0, inten)
-				k._drive_vel = throw_dir * (throw_speed * 0.25)
-				k.knockback_vel = throw_dir * throw_speed + Vector3(0.0, lift_y, 0.0)
-				k.velocity = k.knockback_vel
-				k.wobble_timer = 1.35
-				arena.tornado_tossed.emit(k, tornado_pos, inten)
-			continue
-
-		if float(_tornado_cooldowns.get(kid, 0.0)) > 0.0:
-			continue
-		var diff := Vector3(k.global_position.x - tornado_pos.x, 0.0, k.global_position.z - tornado_pos.z)
-		var dist := diff.length()
-		if dist > tornado_pull_radius:
-			continue
-
-		var out_dir := diff / maxf(dist, 0.05)
-		var to_center := -out_dir
-		var tangent := Vector3(-to_center.z, 0.0, to_center.x)
-
-		# Pull approaching cars inward toward the swirling vortex core
-		var pull_force := lerpf(32.0, 58.0, tornado_intensity)
-		var swirl_force := lerpf(28.0, 62.0, tornado_intensity)
-		k.knockback_vel += (to_center * pull_force + tangent * swirl_force) * delta
-		k.rotation.y += (1.2 + tornado_intensity * 2.0) * delta
-		k.wobble_timer = maxf(k.wobble_timer, 0.50)
-
-		if dist <= grab_r:
-			var entry_ang := atan2(diff.z, diff.x)
-			var init_r := clampf(dist, 3.2, 7.2)
-			var peak_y := lerpf(11.5, 21.5, tornado_intensity)
-			_tornado_trapped[kid] = {
-				"t": 0.0,
-				"angle": entry_ang,
-				"start_r": init_r,
-				"peak_h": peak_y,
-				"inten": tornado_intensity,
-			}
-			k.tornado_trapped = true
-			k._drive_vel = Vector3.ZERO
-			k.knockback_vel = Vector3.ZERO
-			arena.tornado_caught.emit(k, tornado_pos, tornado_intensity)
 
 
 func check_boost_pads(_k: Node3D, _time_now: float) -> bool:
@@ -1462,8 +1199,6 @@ func check_boost_pads(_k: Node3D, _time_now: float) -> bool:
 
 func reset() -> void:
 	_boost_cooldowns.clear()
-	_tornado_cooldowns.clear()
-	_tornado_trapped.clear()
 	_wind_time = 0.0
 
 

@@ -13,10 +13,10 @@ func check(ok:bool,message:String)->void:
 
 func _ready()->void:
 	GameConfig.muted=true
-	var expected_pits:=[5,0,0,0,5,0,4,4]
-	var expected_collisions:=[65,21,33,17,75,18,55,116]
-	var expected_spawns:=[0,116,75,93,0,119,60,56]
-	for i in 8:
+	var expected_pits:=[5,0,0,0,5,0,4]
+	var expected_collisions:=[65,21,33,17,75,18,55]
+	var expected_spawns:=[0,116,75,93,0,119,60]
+	for i in 7:
 		GameConfig.arena_index=i
 		var a:=load("res://scenes/Arena3D.tscn").instantiate() as Arena3D
 		add_child(a)
@@ -54,14 +54,6 @@ func _ready()->void:
 				if cm!=null and cm.albedo_color.is_equal_approx(U.COLOR[i]):
 					tint_ok=true
 			check(tint_ok,tag+": arena-specific crate color")
-		elif i==7:
-			check(a.desert_new_entry!=null and a.desert_new_entry.find_child("DesertNewBowl",true,false)!=null,tag+": Desert New GLB arena loaded")
-			var tint_ok:=false
-			for k in crate.mesh.get_surface_count():
-				var cm:=crate.mesh.surface_get_material(k) as StandardMaterial3D
-				if cm!=null and cm.albedo_color.is_equal_approx(U.COLOR[i]):
-					tint_ok=true
-			check(tint_ok,tag+": arena-specific crate color")
 		else:
 			var root:=a.find_child("PremiumArenaScenery",true,false)
 			var stage:=root.get_child(0) as MultiMeshInstance3D if root!=null and root.get_child_count()>0 else null
@@ -89,7 +81,7 @@ func _ready()->void:
 		a.queue_free()
 		await get_tree().process_frame
 	# Each remaining theme reaches a real match with the local kart, camera, HUD, and ground contact.
-	for i in range(1,8):
+	for i in range(1,7):
 		GameConfig.arena_index=i
 		GameConfig.bot_count=0
 		GameConfig.select_fleet(0)

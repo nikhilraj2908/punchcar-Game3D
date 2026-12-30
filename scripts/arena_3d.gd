@@ -11,8 +11,6 @@ signal boost_pad_hit(kart: Node3D)
 signal tire_bounced(kart: Node3D, away_dir: Vector3)
 signal crate_smashed(kart: Node3D, crate_pos: Vector3)
 signal tire_jam_triggered(kart: Node3D, trap_pos: Vector3)
-signal tornado_caught(kart: Node3D, tornado_pos: Vector3, intensity: float)
-signal tornado_tossed(kart: Node3D, tornado_pos: Vector3, intensity: float)
 signal mystery_state_changed(idx: int, active: bool, power_type: int)
 signal crate_state_changed(idx: int, active: bool)
 
@@ -57,7 +55,6 @@ var antarctica_entry = null
 var volcano_entry = null
 var snes_entry = null
 var desert_entry = null
-var desert_new_entry = null
 
 func _ready() -> void:
 	_rng.randomize()
@@ -98,13 +95,6 @@ func _ready() -> void:
 		desert_entry = preload("res://addons/desert_entry/desert.gd").new()
 		add_child(desert_entry)
 		desert_entry.build(self)
-		_build_mystery_boxes()
-		_build_survival_ring()
-		return
-	if active_id == "desert_new":
-		desert_new_entry = preload("res://addons/desert_new_entry/desert_new.gd").new()
-		add_child(desert_new_entry)
-		desert_new_entry.build(self)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -354,7 +344,7 @@ func _build_environment() -> void:
 	var is_arctic := (tid == "glacier")
 	var is_volcano := (tid == "volcano")
 	var is_snes := (tid == "snes_battle")
-	var is_desert := (tid == "desert" or tid == "desert_new")
+	var is_desert := (tid == "desert")
 	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes or is_desert)
 	if is_volcano:
 		smat.ground_bottom_color = Color("#240804")
@@ -1262,8 +1252,6 @@ func _build_mystery_boxes() -> void:
 		spawns = snes_entry.pickups()
 	elif desert_entry != null:
 		spawns = desert_entry.pickups()
-	elif desert_new_entry != null:
-		spawns = desert_new_entry.pickups()
 
 	var theme_bundle := VISUALS.cube_theme_spec(GameConfig.arena_index)
 	var ring_col: Color = theme_bundle["ring"]
@@ -1442,7 +1430,6 @@ func reset_round() -> void:
 	if volcano_entry != null: volcano_entry.reset()
 	if snes_entry != null: snes_entry.reset()
 	if desert_entry != null: desert_entry.reset()
-	if desert_new_entry != null: desert_new_entry.reset()
 	if is_instance_valid(crates_root):
 		crates_root.visible = true
 	_jump_lock.clear()
@@ -1474,13 +1461,11 @@ func _physics_process(delta: float) -> void:
 	var karts := get_parent().get_node_or_null("Karts")
 	if karts == null:
 		return
-	if desert_entry != null:
-		desert_entry.step_tornado(delta, karts, self, match_active)
 	for node in karts.get_children():
 		if not (node is Kart3D):
 			continue
 		var k := node as Kart3D
-		if not k.is_alive or k.is_falling or k.tornado_trapped:
+		if not k.is_alive or k.is_falling:
 			continue
 		if not _jump_pads.is_empty():
 			_check_sky_jump(k)

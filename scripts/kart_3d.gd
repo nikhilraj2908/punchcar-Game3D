@@ -71,7 +71,6 @@ var speed := 0.0
 var boost_timer := 0.0
 var hit_flash := 0.0
 var wobble_timer := 0.0
-var tornado_trapped := false
 
 var held_power: int = GameConfig.PowerType.NONE
 var active_power: int = GameConfig.PowerType.NONE
@@ -174,8 +173,7 @@ func _is_skatepark_arena() -> bool:
 func _is_desert_arena() -> bool:
 	if GameConfig.arena_index < 0 or GameConfig.arena_index >= GameConfig.ARENAS.size():
 		return false
-	var aid := String(GameConfig.ARENAS[GameConfig.arena_index].get("id", ""))
-	return aid == "desert" or aid == "desert_new"
+	return String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "desert"
 
 
 func _configure_floor_physics() -> void:
@@ -1606,7 +1604,6 @@ func prepare_for_victory_celebration() -> void:
 	collision_mask = 0
 	velocity = Vector3.ZERO
 	knockback_vel = Vector3.ZERO
-	tornado_trapped = false
 	_drive_vel = Vector3.ZERO
 	_drive_vel_ready = false
 	speed = 0.0
@@ -2394,12 +2391,6 @@ func _update_hp_bar() -> void:
 
 
 func _update_movement(delta: float) -> void:
-	if tornado_trapped:
-		speed = 0.0
-		_drive_vel = Vector3.ZERO
-		knockback_vel = Vector3.ZERO
-		move_and_slide()
-		return
 	var spd_upg := float(upg_speed)
 	var turn_upg := float(upg_turn)
 	var jam_mult := 0.35 if tyre_jam_timer > 0.0 else 1.0
@@ -2794,9 +2785,6 @@ func _update_wheels_and_visuals(delta: float) -> void:
 			pitch += clampf(-accel_visual*.004,-.075,.075)
 			roll += clampf(-_steer_visual*absf(speed)/30.0*.14,-.14,.14)
 		var body_roll := roll + sin(_time * 28.0) * 0.18 * wobble_timer
-		if tornado_trapped:
-			pitch = -0.28 + sin(_time * 13.0) * 0.24
-			body_roll = 0.48 + cos(_time * 11.0) * 0.26
 		_body_root.rotation.x = lerpf(_body_root.rotation.x, pitch, minf(delta * 10.0, 1.0))
 		_body_root.rotation.z = lerpf(_body_root.rotation.z, body_roll, minf(delta * 12.0, 1.0))
 
@@ -3044,7 +3032,6 @@ func _trigger_elimination(killer: Kart3D) -> void:
 		return
 	is_falling = true
 	crash_eliminated = true
-	tornado_trapped = false
 	input_enabled = false
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)

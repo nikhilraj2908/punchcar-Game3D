@@ -95,8 +95,6 @@ func _ready() -> void:
 	arena.tire_bounced.connect(_on_tire_bounced)
 	arena.crate_smashed.connect(_on_crate_smashed)
 	arena.tire_jam_triggered.connect(_on_tire_jam_triggered)
-	arena.tornado_caught.connect(_on_tornado_caught)
-	arena.tornado_tossed.connect(_on_tornado_tossed)
 	arena.mystery_state_changed.connect(_on_mystery_state_changed)
 	arena.crate_state_changed.connect(_on_crate_state_changed)
 	hud.exit_requested.connect(_on_exit_to_lobby)
@@ -582,13 +580,8 @@ func _update_camera(delta: float) -> void:
 	if is_instance_valid(player_kart) and player_kart.is_alive and not player_kart.is_falling:
 		focus_kart = player_kart
 		_spectate_kart = null
-		if player_kart.tornado_trapped and is_instance_valid(arena) and arena.desert_entry != null:
-			var t_focus: Vector3 = arena.desert_entry.tornado_pos + Vector3(0.0, maxf(player_kart.global_position.y * 0.68, 2.5), 0.0)
-			_last_cam_target = _last_cam_target.lerp(player_kart.global_position.lerp(t_focus, 0.55), minf(delta * 10.0, 1.0))
-			_last_cam_yaw += delta * 0.65
-		else:
-			_last_cam_target = player_kart.global_position
-			_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 12.5, 1.0))
+		_last_cam_target = player_kart.global_position
+		_last_cam_yaw = lerp_angle(_last_cam_yaw, player_kart.rotation.y, minf(delta * 12.5, 1.0))
 	elif is_instance_valid(player_kart):
 		focus_kart = player_kart
 		var fall_focus := player_kart.global_position
@@ -640,15 +633,11 @@ func _update_camera(delta: float) -> void:
 		offset = back*(16.0 if action else 18.2) + Vector3(0,8.3 if action else 10.0,0)
 		offset += back*clampf(move_speed*.06,0,1.8)
 		look_ahead = -back*(5.3+clampf(move_speed*.045,0,1.5)) + Vector3(0,1.75,0)
-	if is_instance_valid(player_kart) and player_kart.tornado_trapped and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
-		var t_back := Vector3(sin(yaw), 0.0, cos(yaw))
-		offset = t_back * 25.5 + Vector3(0.0, 5.5, 0.0)
-		look_ahead = Vector3(0.0, 0.8, 0.0)
-	elif pilot and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
+	if pilot and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D:
 		offset = Vector3(0,37.0,30.0)
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null or arena.desert_entry != null or arena.desert_new_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null or arena.desert_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
@@ -777,31 +766,6 @@ func _on_tire_bounced(kart: Node3D, away_dir: Vector3) -> void:
 		_spawn_sparks(k.global_position + Vector3(0.0, 1.0, 0.0), Color("#ef4444"), 8)
 		if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
 			_rpc_arena_fx.rpc(1, k.roster_idx, k.global_position)
-
-
-func _on_tornado_caught(kart: Node3D, tornado_pos: Vector3, intensity: float) -> void:
-	if not playing or not (kart is Kart3D):
-		return
-	var k := kart as Kart3D
-	Sound3D.play_boost_pad(Sound3D.gain_for_car(k, k.is_player))
-	_spawn_shockwave(tornado_pos + Vector3(0.0, 0.5, 0.0), Color("#f59e0b"), 6.5 + intensity * 4.5)
-	_spawn_sparks(k.global_position + Vector3(0.0, 0.8, 0.0), Color("#fbbf24"), 10)
-	if k == player_kart:
-		_cam_shake = maxf(_cam_shake, 0.45 + intensity * 0.45)
-		hud.show_callout("🌪️ CAUGHT IN TORNADO!", Color("#fbbf24"), 1.6, 24)
-
-
-func _on_tornado_tossed(kart: Node3D, tornado_pos: Vector3, intensity: float) -> void:
-	if not playing or not (kart is Kart3D):
-		return
-	var k := kart as Kart3D
-	Sound3D.play_bounce(Sound3D.gain_for_car(k, k.is_player))
-	_spawn_shockwave(tornado_pos + Vector3(0.0, 0.6, 0.0), Color("#f59e0b"), 7.0 + intensity * 7.0)
-	_spawn_sparks(k.global_position + Vector3(0.0, 1.2, 0.0), Color("#eab308"), 12)
-	if k == player_kart:
-		_cam_shake = maxf(_cam_shake, 0.55 + intensity * 0.85)
-		var label := "🌪️ FIERCE TORNADO LAUNCH!" if intensity >= 0.72 else "🌪️ SAND TWISTER FLING!"
-		hud.show_callout(label, Color("#f59e0b"), 1.35, 24)
 
 
 func _on_crate_smashed(kart: Node3D, crate_pos: Vector3) -> void:
@@ -1496,7 +1460,7 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 	var z_axis := -fwd
 	var x_axis := norm.cross(z_axis).normalized()
 	var basis_align := Basis(x_axis, norm, z_axis).orthonormalized()
-	var is_desert := is_instance_valid(arena) and (arena.desert_entry != null or arena.desert_new_entry != null)
+	var is_desert := is_instance_valid(arena) and arena.desert_entry != null
 	var base_a := clampf(0.62 + intensity * 0.30, 0.54, 0.92) if not is_desert else clampf(0.52 + intensity * 0.32, 0.48, 0.86)
 	var col := Color(0.28, 0.16, 0.07, base_a) if is_desert else (Color(0.03, 0.035, 0.045, clampf(base_a + 0.06, 0.60, 0.94)) if is_brake else Color(0.07, 0.08, 0.11, base_a * 0.92))
 	var width_scale: float = 1.24 if is_brake else 1.0
