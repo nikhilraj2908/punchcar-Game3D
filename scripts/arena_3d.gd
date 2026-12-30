@@ -54,6 +54,7 @@ var skate_entry = null
 var antarctica_entry = null
 var volcano_entry = null
 var snes_entry = null
+var beach_entry = null
 
 func _ready() -> void:
 	_rng.randomize()
@@ -87,6 +88,13 @@ func _ready() -> void:
 		add_child(skate_entry)
 		skate_entry.build(self)
 		UPGRADE.scenery(self,5)
+		_build_mystery_boxes()
+		_build_survival_ring()
+		return
+	if active_id == "beach_smash":
+		beach_entry = preload("res://addons/beach_entry/beach.gd").new()
+		add_child(beach_entry)
+		beach_entry.build(self)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -336,11 +344,14 @@ func _build_environment() -> void:
 	var is_arctic := (tid == "glacier")
 	var is_volcano := (tid == "volcano")
 	var is_snes := (tid == "snes_battle")
-	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes)
+	var is_beach := (tid == "beach_smash")
+	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes or is_beach)
 	if is_volcano:
 		smat.ground_bottom_color = Color("#240804")
 	elif is_snes:
 		smat.ground_bottom_color = Color("#2f7024")
+	elif is_beach:
+		smat.ground_bottom_color = Color("#0c74b8")
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	if is_arctic:
 		e.ambient_light_color = Color("#9cccf5")
@@ -421,7 +432,7 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or is_snes or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or is_snes or is_beach or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	sun.directional_shadow_max_distance = 110.0
 	sun.shadow_blur=1.6
 	sun.directional_shadow_blend_splits = false
@@ -1195,6 +1206,8 @@ func _build_mystery_boxes() -> void:
 		spawns = volcano_entry.pickups()
 	elif snes_entry != null:
 		spawns = snes_entry.pickups()
+	elif beach_entry != null:
+		spawns = beach_entry.pickups()
 
 	var theme_bundle := VISUALS.cube_theme_spec(GameConfig.arena_index)
 	var ring_col: Color = theme_bundle["ring"]

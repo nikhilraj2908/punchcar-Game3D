@@ -2,15 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dmh76w22pqb6v"
+uid="uid://b8q3bddvwccyq"
 path.s3tc="res://.godot/imported/CyberRaptor_BoxingGlove_ChromeTint.png-dd267dc62f0e736cebd68673bc777fea.s3tc.ctex"
 path.etc2="res://.godot/imported/CyberRaptor_BoxingGlove_ChromeTint.png-dd267dc62f0e736cebd68673bc777fea.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "2ca242fc6f5b94d682ebc27f8d7d87f0"
 }
 
 [deps]

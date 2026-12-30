@@ -41,8 +41,9 @@ const SOLID_MATS := {
 	"ef_glideboard": true,
 }
 
-const ALPHA_KEYS := ["Tree", "plant", "ClothFlag", "FlagRope", "RogoNuki", "TeamKanban", "kanban"]
+const ALPHA_KEYS := ["TreeB_leaf", "TreeB_FakeLeaf", "TreeB_plane"]
 const BOOST_MATS := ["ef_dashboard", "ef_glideboard"]
+const COL_BIN_PATH := "res://assets/snes_battle/snes_bowl_col.bin"
 
 var _boost_cooldowns: Dictionary = {}
 
@@ -59,6 +60,55 @@ func build(arena) -> void:
 	bowl.collision_mask = 2
 	add_child(bowl)
 
+	var points := _load_prebaked_col()
+	if points.is_empty():
+		points = _extract_col_from_model(model)
+
+	var col := CollisionShape3D.new()
+	var mesh_col := ConcavePolygonShape3D.new()
+	mesh_col.backface_collision = false
+	mesh_col.set_faces(points)
+	col.shape = mesh_col
+	bowl.add_child(col)
+
+	_build_gazebo_pillars(bowl)
+	_build_outer_guards(bowl)
+
+	arena.gate_positions.clear()
+	arena.gate_yaws.clear()
+	arena.gate_shutters.clear()
+	var obs := pickups()
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			obs.append(Vector3(sx * 9.0, 0.0, sz * 9.0))
+			obs.append(Vector3(sx * 50.0, 0.0, sz * 50.0))
+	arena.open_spawn_points = Art.collect_flat_open_spawns(points, Rect2(-112.0, -112.0, 224.0, 224.0), -0.25, 2.2, obs)
+
+
+func _load_prebaked_col() -> PackedVector3Array:
+	if not FileAccess.file_exists(COL_BIN_PATH):
+		return PackedVector3Array()
+	var fa := FileAccess.open(COL_BIN_PATH, FileAccess.READ)
+	if fa == null:
+		return PackedVector3Array()
+	var vcount := fa.get_32()
+	if vcount <= 0:
+		fa.close()
+		return PackedVector3Array()
+	var raw_bytes := fa.get_buffer(vcount * 12)
+	fa.close()
+	var floats := raw_bytes.to_float32_array()
+	if floats.size() < vcount * 3:
+		return PackedVector3Array()
+	var out := PackedVector3Array()
+	out.resize(vcount)
+	for i in vcount:
+		var base := i * 3
+		out[i] = Vector3(floats[base], floats[base + 1], floats[base + 2])
+	return out
+
+
+func _extract_col_from_model(model: Node3D) -> PackedVector3Array:
 	var points := PackedVector3Array()
 	for mi_n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
@@ -81,26 +131,7 @@ func build(arena) -> void:
 			else:
 				for i in range(0, indices.size() - 2, 3):
 					_append_tri_filtered(points, xf * verts[indices[i]], xf * verts[indices[i + 1]], xf * verts[indices[i + 2]])
-
-	var col := CollisionShape3D.new()
-	var mesh_col := ConcavePolygonShape3D.new()
-	mesh_col.backface_collision = true
-	mesh_col.set_faces(points)
-	col.shape = mesh_col
-	bowl.add_child(col)
-
-	_build_gazebo_pillars(bowl)
-	_build_outer_guards(bowl)
-
-	arena.gate_positions.clear()
-	arena.gate_yaws.clear()
-	arena.gate_shutters.clear()
-	var obs := pickups()
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			obs.append(Vector3(sx * 9.0, 0.0, sz * 9.0))
-			obs.append(Vector3(sx * 50.0, 0.0, sz * 50.0))
-	arena.open_spawn_points = Art.collect_flat_open_spawns(points, Rect2(-112.0, -112.0, 224.0, 224.0), -0.25, 2.2, obs)
+	return points
 
 
 func _append_tri_filtered(out: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3) -> void:
@@ -144,6 +175,8 @@ func _style_materials(model: Node3D) -> void:
 					dup.cull_mode = BaseMaterial3D.CULL_DISABLED
 					dup.roughness = 0.88
 				elif mname in BOOST_MATS:
+					dup.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+					dup.cull_mode = BaseMaterial3D.CULL_BACK
 					dup.emission_enabled = true
 					dup.emission = Color("#fbbf24") if mname == "ef_dashboard" else Color("#38bdf8")
 					dup.emission_energy_multiplier = 1.45
@@ -151,6 +184,8 @@ func _style_materials(model: Node3D) -> void:
 					if dup.albedo_texture != null:
 						dup.emission_texture = dup.albedo_texture
 				else:
+					dup.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+					dup.cull_mode = BaseMaterial3D.CULL_BACK
 					dup.roughness = clampf(dup.roughness, 0.72, 0.94)
 				cache[key] = dup
 			mi.set_surface_override_material(s, cache[key])

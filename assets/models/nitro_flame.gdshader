@@ -66,9 +66,9 @@ void fragment() {
 		inner_col = vec3(1.0, 0.72, 0.07);
 		outer_col = vec3(0.98, 0.24, 0.02);
 	} else if (trail_style >= 1.5) {
-		hot_col = vec3(1.0, 0.93, 1.0);
-		inner_col = vec3(0.92, 0.24, 1.0);
-		outer_col = vec3(0.47, 0.09, 0.97);
+		hot_col = vec3(1.0, 0.95, 1.0);
+		inner_col = vec3(0.84, 0.18, 1.0);
+		outer_col = vec3(0.32, 0.03, 0.92);
 	}
 
 	float hdr = mix(1.22, 1.72, boost_amount);
@@ -128,20 +128,20 @@ void fragment() {
 			col = fire * hdr;
 			alpha = clamp(max(body, ember * 1.38), 0.0, 0.98);
 		} else {
-			// Plasma Burst: glowing magenta core + forked electric purple/white lightning filaments.
-			float field = radial * tail_taper * 1.24 - 0.36 * (1.0 - n1) * smoothstep(0.08, 0.95, u);
-			float body = smoothstep(0.04, 0.48, field);
-			float vein_noise = fbm(vec2(u * 4.5 - t * 1.85 + seed, v * 5.4 + sin(u * 12.0 + seed) * 0.25));
-			float ridge = clamp(1.0 - abs(vein_noise * 2.0 - 1.0), 0.0001, 1.0);
-			float electric = pow(ridge, 6.2)
-				* (1.0 - smoothstep(0.74, 1.0, u)) * (1.0 - smoothstep(0.84, 1.0, v));
-			float pulse = 0.72 + 0.28 * sin(TIME * 34.0 + u * 9.0 + seed);
-			float hot = max(0.0001, clamp(radial * (1.0 - u * 1.35) + electric * 0.92, 0.0, 1.0));
-			vec3 plasma = mix(outer_col, inner_col, clamp(body + n2 * 0.3, 0.0, 1.0));
-			plasma = mix(plasma, hot_col, pow(hot, 1.48));
-			plasma += vec3(1.15, 0.84, 1.32) * electric * 1.95 * pulse;
+			// Plasma Burst: saturated ultraviolet-magenta ionized jet + sleek swirling plasma streaks.
+			float swirl = vnoise(vec2(u * 2.2 - t * 2.3 + seed, v * 6.8 + sin(u * 6.0 - t * 2.6) * 0.45 + n1 * 0.9));
+			float ribbon = smoothstep(0.50, 0.92, swirl) * (1.0 - smoothstep(0.45, 1.0, v)) * (1.0 - u * 0.84);
+			float edge = clamp(1.0 - v * (0.84 + 0.42 * (1.0 - swirl)), 0.0, 1.0);
+			float body = smoothstep(0.05, 0.48, edge * tail_taper * (0.78 + 0.48 * n1));
+			float arc = smoothstep(0.76, 0.98, 1.0 - abs(sin((v * 4.0 + u * 2.8 - t * 2.2 + seed) * 3.14159)))
+				* (1.0 - smoothstep(0.62, 0.98, u)) * (1.0 - smoothstep(0.58, 1.0, v));
+			float mask = max(body, ribbon * 0.88);
+			float hot = max(0.0001, clamp((1.0 - u * 1.48) * pow(radial, 1.15) + arc * 0.34, 0.0, 1.0));
+			vec3 plasma = mix(outer_col, inner_col, clamp(mask * 1.08 + n2 * 0.16, 0.0, 1.0));
+			plasma = mix(plasma, hot_col, pow(hot, 1.40));
+			plasma += vec3(0.86, 0.42, 1.0) * arc * 0.88;
 			col = plasma * hdr;
-			alpha = clamp(max(body, electric * 1.35), 0.0, 0.98);
+			alpha = clamp(max(mask, arc * 0.72), 0.0, 0.96);
 		}
 	}
 

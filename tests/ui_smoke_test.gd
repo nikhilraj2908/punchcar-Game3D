@@ -114,14 +114,17 @@ func _ready() -> void:
 	check(dds_ok and lobby._match_dropdown == "", "match setup dropdowns and powers link built")
 	var all_cards := true
 	for i in GameConfig.ARENAS.size():
-		var card := lobby._ui_root.get_node_or_null("Arena%d"%i) as Button
+		var card := lobby._ui_root.find_child("Arena%d" % i, true, false) as Button
 		var found := false
-		if card!=null:
+		if card != null:
 			for child in card.get_children():
 				if child is TextureRect and child.texture == lobby.ARENA_CARDS[i]:
 					found = true
 		all_cards = all_cards and found
-	check(all_cards,"all six original arena card artworks")
+	check(all_cards and GameConfig.ARENAS.size() == 7, "all seven arena card artworks")
+	await press(lobby, "ArenaRight")
+	check(lobby._arena_scroll_x > 0.0, "arena carousel scrolls left-to-right")
+	await press(lobby, "ArenaLeft")
 	var sized := true
 	for tex in lobby.ARENA_IMAGES:
 		sized = sized and tex.get_width()>=900 and tex.get_height()>=500
@@ -187,9 +190,11 @@ func _ready() -> void:
 	check(lobby._page == 0, "back to lobby returns home")
 	await press(lobby, "ProfileButton")
 	check(lobby._page == 3 and lobby._ui_root.name == "ProfilePage" and not lobby._garage_svc.visible, "profile button opens profile page")
-	check(lobby._ui_root.find_child("ProfFleet10", true, false) != null and lobby._ui_root.find_child("ProfWheel7", true, false) != null and lobby._ui_root.get_node_or_null("ProfGlove0") != null and lobby._ui_root.get_node_or_null("ProfTrail0") != null, "profile collection item cards built (11 cars, 8 wheels)")
+	check(lobby._ui_root.find_child("ProfFleet11", true, false) != null and lobby._ui_root.find_child("ProfWheel7", true, false) != null and lobby._ui_root.get_node_or_null("ProfGlove0") != null and lobby._ui_root.get_node_or_null("ProfTrail0") != null, "profile collection item cards built (12 cars, 8 wheels)")
+	await press(lobby, "ProfFleet11")
+	check(GameConfig.fleet_index == 11, "profile equips new Punch Muscle fleet")
 	await press(lobby, "ProfFleet10")
-	check(GameConfig.fleet_index == 10, "profile equips new Practice Kart fleet")
+	check(GameConfig.fleet_index == 10, "profile equips Practice Kart fleet")
 	await press(lobby, "ProfFleet9")
 	check(GameConfig.fleet_index == 9, "profile equips Lynx Raider fleet")
 	await press(lobby, "ProfFleet8")

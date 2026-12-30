@@ -2,15 +2,12 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cw8301lhkxc6y"
+uid="uid://cdd5jlr30ra6h"
 path.s3tc="res://.godot/imported/CyberWallPanel_DarkTint.png-9d28c1571882b5718c60065cb238cb90.s3tc.ctex"
 path.etc2="res://.godot/imported/CyberWallPanel_DarkTint.png-9d28c1571882b5718c60065cb238cb90.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
-}
-generator_parameters={
-"md5": "718c4ec9134512d9eb9247acb6c21620"
 }
 
 [deps]

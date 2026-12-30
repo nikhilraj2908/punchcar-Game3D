@@ -13,10 +13,10 @@ func check(ok:bool,message:String)->void:
 
 func _ready()->void:
 	GameConfig.muted=true
-	var expected_pits:=[5,0,0,0,5,0]
-	var expected_collisions:=[65,21,33,17,75,18]
-	var expected_spawns:=[0,116,75,93,0,119]
-	for i in 6:
+	var expected_pits:=[5,0,0,0,5,0,0]
+	var expected_collisions:=[65,21,33,17,75,18,17]
+	var expected_spawns:=[0,116,75,93,0,119,78]
+	for i in 7:
 		GameConfig.arena_index=i
 		var a:=load("res://scenes/Arena3D.tscn").instantiate() as Arena3D
 		add_child(a)
@@ -40,6 +40,14 @@ func _ready()->void:
 		elif i==1:
 			check(a.snes_entry!=null and a.snes_entry.find_child("SnesBowl",true,false)!=null,tag+": SNES Battle Course 1 GLB arena loaded")
 			check(a.find_child("PremiumArenaScenery",true,false)==null,tag+": no stray rooftop skyscraper scenery")
+			var tint_ok:=false
+			for k in crate.mesh.get_surface_count():
+				var cm:=crate.mesh.surface_get_material(k) as StandardMaterial3D
+				if cm!=null and cm.albedo_color.is_equal_approx(U.COLOR[i]):
+					tint_ok=true
+			check(tint_ok,tag+": arena-specific crate color")
+		elif i==6:
+			check(a.beach_entry!=null and a.beach_entry.find_child("BeachBowl",true,false)!=null,tag+": Beach Smash GLB arena loaded")
 			var tint_ok:=false
 			for k in crate.mesh.get_surface_count():
 				var cm:=crate.mesh.surface_get_material(k) as StandardMaterial3D
@@ -73,7 +81,7 @@ func _ready()->void:
 		a.queue_free()
 		await get_tree().process_frame
 	# Each remaining theme reaches a real match with the local kart, camera, HUD, and ground contact.
-	for i in range(1,6):
+	for i in range(1,7):
 		GameConfig.arena_index=i
 		GameConfig.bot_count=0
 		GameConfig.select_fleet(0)

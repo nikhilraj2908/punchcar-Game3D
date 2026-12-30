@@ -685,7 +685,6 @@ func trigger_hit_feedback(is_outgoing: bool, is_mega: bool = false, is_blocked: 
 		show_callout("🛡️ BLOCKED!", Color("#38bdf8"), 0.85, 28)
 	elif is_outgoing:
 		_hit_flash_color = Color("#facc15") if is_mega else Color("#38bdf8")
-		show_callout("⚡ SUPER HIT!" if is_mega else "💥 HIT!", _hit_flash_color, 0.72, 38 if is_mega else 31)
 	else:
 		_hit_flash_color = Color("#ef4444")
 		if is_mega:

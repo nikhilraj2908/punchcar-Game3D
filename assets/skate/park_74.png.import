@@ -3,9 +3,11 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dspdhobg38nug"
-path="res://.godot/imported/park_74.png-7212eea54f40b413443dd8a171a1aaae.ctex"
+path.s3tc="res://.godot/imported/park_74.png-7212eea54f40b413443dd8a171a1aaae.s3tc.ctex"
+path.etc2="res://.godot/imported/park_74.png-7212eea54f40b413443dd8a171a1aaae.etc2.ctex"
 metadata={
-"vram_texture": false
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
 }
 generator_parameters={
 "md5": "fd27f906d3e9d53b228f97b454b50afb"
@@ -14,11 +16,11 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/skate/park_74.png"
-dest_files=["res://.godot/imported/park_74.png-7212eea54f40b413443dd8a171a1aaae.ctex"]
+dest_files=["res://.godot/imported/park_74.png-7212eea54f40b413443dd8a171a1aaae.s3tc.ctex", "res://.godot/imported/park_74.png-7212eea54f40b413443dd8a171a1aaae.etc2.ctex"]
 
 [params]
 
-compress/mode=0
+compress/mode=2
 compress/high_quality=false
 compress/lossy_quality=0.7
 compress/uastc_level=0
@@ -40,4 +42,4 @@ process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
-detect_3d/compress_to=1
+detect_3d/compress_to=0

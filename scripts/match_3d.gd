@@ -66,6 +66,8 @@ var _skid_mesh: BoxMesh = null
 var _skid_mmi: MultiMeshInstance3D = null
 var _skid_ring_idx: int = 0
 var _smoke_items: Array[Dictionary] = []
+var _was_local_leader := false
+var _crown_sticker_timer := 0.0
 var _skid_smoke_mesh: BoxMesh = null
 var _smoke_mmi: MultiMeshInstance3D = null
 var _smoke_ring_idx: int = 0
@@ -190,6 +192,8 @@ func start_match() -> void:
 		f.queue_free()
 	alive_karts.clear()
 	_fx_items.clear()
+	_was_local_leader = false
+	_crown_sticker_timer = 0.0
 	_skid_mmi = null
 	_smoke_mmi = null
 	_clear_skid_marks()
@@ -335,6 +339,7 @@ func _spawn_kart(roster_idx: int, forced_pos: Vector3 = Vector3.INF, forced_yaw:
 		k.gun_fired_3d.connect(_on_gun_fired)
 		k.drone_bomb_requested.connect(_on_drone_bomb_requested)
 		k.punch_fired_3d.connect(_on_kart_punch_fired)
+	k.crash_impact_3d.connect(_on_crash_impact)
 	k.skid_mark_3d.connect(_on_skid_mark)
 	alive_karts.append(k)
 	return k
@@ -467,6 +472,15 @@ func _process(delta: float) -> void:
 	for k in alive_karts:
 		if is_instance_valid(k):
 			k.is_leader = (top_val > 0 and k.roster_idx == top_k)
+	var local_crowned := is_instance_valid(player_kart) and player_kart.is_leader and player_kart.is_alive and not player_kart.is_falling
+	if local_crowned:
+		_crown_sticker_timer -= delta
+		if not _was_local_leader or _crown_sticker_timer <= 0.0:
+			_crown_sticker_timer = 7.0
+			_spawn_comic_sticker(player_kart.global_position + Vector3(0.0, 4.3, 0.0), ["smash", "pow", "fist"] if _was_local_leader else ["pow", "punch", "fist"], 1.05)
+	else:
+		_crown_sticker_timer = 0.0
+	_was_local_leader = local_crowned
 
 	var shown_time := time_left
 	var p_kos: int = roster_kills[local_roster_idx] if local_roster_idx < roster_kills.size() else 0
@@ -990,6 +1004,11 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 		if is_local_killer:
 			hud.show_smash_kill_banner(victim_name, killer.streak, killer.kills)
 			Sound3D.play_smash_happy(killer.streak, Sound3D.GAIN_PLAYER)
+			if killer.streak >= 2:
+				_spawn_comic_sticker(k_pos + Vector3(0.0, 3.0, 0.0), ["smash", "crash", "fist"], 1.36)
+				_spawn_comic_sticker(k_pos + Vector3(2.2, 4.1, 0.0), ["pow", "punch"], 1.05)
+			else:
+				_spawn_comic_sticker(k_pos + Vector3(0.0, 2.8, 0.0), ["pow", "bang", "punch", "fist"], 1.15)
 	elif is_instance_valid(kart):
 		hud.add_feed("%s Ring Out!" % victim_name)
 
@@ -1001,6 +1020,20 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 		var killer_name := killer.kart_name if valid_killer else ""
 		hud.show_smashed_by_banner(killer_name, victim_kills, is_surv)
 		Sound3D.play_ko_sad(Sound3D.GAIN_PLAYER)
+
+
+func _on_crash_impact(impact_pos: Vector3) -> void:
+	if not playing:
+		return
+	_spawn_sparks(impact_pos + Vector3(0.0, 1.0, 0.0), Color("#fbbf24"), 8)
+
+
+func _spawn_comic_sticker(pos: Vector3, keys: Array, sc: float = 1.0) -> void:
+	if not is_instance_valid(fx_root) or keys.is_empty():
+		return
+	var entry := VictoryEffects.spawn_comic_sticker(fx_root, pos, keys, sc, _rng)
+	if not entry.is_empty():
+		_fx_items.append(entry)
 
 
 func _spawn_sparks(pos: Vector3, col: Color, count: int) -> void:
@@ -1115,6 +1148,8 @@ func _step_fx(delta: float) -> void:
 			node.scale = Vector3(s_smoke, s_smoke, s_smoke)
 			var smat: StandardMaterial3D = fx["mat"]
 			smat.albedo_color.a = float(fx["base_a"]) * (1.0 - frac)
+		elif fx["type"] == "sticker":
+			VictoryEffects.step_comic_sticker(fx, frac)
 
 	for i in range(_skid_marks.size() - 1, -1, -1):
 		var sm: Dictionary = _skid_marks[i]

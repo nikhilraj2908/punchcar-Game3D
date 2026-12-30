@@ -11,6 +11,7 @@ signal shockwave_3d(pos: Vector3, color: Color, radius: float)
 signal gun_fired_3d(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3)
 signal drone_bomb_requested(shooter: Kart3D)
 signal punch_fired_3d(kart: Kart3D, is_mega: bool, charge: float, front_pos: Vector3)
+signal crash_impact_3d(impact_pos: Vector3)
 signal power_use_requested
 signal skid_mark_3d(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool)
 
@@ -21,6 +22,7 @@ const BODY_MODELS := [
 	preload("res://assets/models/buggy_body.glb"), preload("res://assets/models/tank_body.glb")]
 const LYNX_MODEL := preload("res://assets/models/lynx_raider.glb")
 const PRACTICE_MODEL := preload("res://assets/models/practice_kart.glb")
+const MUSCLE_MODEL := preload("res://assets/models/punch_car_muscle.glb")
 const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
 const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
 const GLOVE_MODEL := preload("res://assets/models/boxing_glove.glb")
@@ -37,6 +39,7 @@ var touch_punch := false
 var input_enabled := true
 var _punch_reach := 5.4
 var _dozer_hit_cooldown := 0.0
+var _crash_fx_cooldown := 0.0
 
 @export var kart_name := "Player"
 @export var is_player := false
@@ -154,6 +157,7 @@ var _name_label: Label3D
 var _hp_bar_bg: MeshInstance3D
 var _hp_bar_fill: MeshInstance3D
 var _headlight_mats: Array[StandardMaterial3D] = []
+var _muscle_celebration: Node3D = null
 var _hull_width := 3.45
 var _hull_len := 4.8
 var _steer_base_y := 0.72
@@ -228,6 +232,7 @@ func build_visuals() -> void:
 	_spring_coils.clear()
 	_spin_gloves.clear()
 	_headlight_mats.clear()
+	_muscle_celebration = null
 
 	var chassis: Dictionary = GameConfig.CHASSIS[clampi(body_idx, 0, GameConfig.CHASSIS.size() - 1)]
 	var paint: Dictionary = GameConfig.PAINTS[clampi(paint_idx, 0, GameConfig.PAINTS.size() - 1)]
@@ -254,7 +259,8 @@ func build_visuals() -> void:
 	var model_idx: int = int(chassis.get("model_idx", body_idx))
 	var is_lynx := model_idx == 7
 	var is_practice := model_idx == 8
-	_steer_base_y = 0.661 if is_lynx else (0.357 if is_practice else 0.72)
+	var is_muscle := model_idx == 9
+	_steer_base_y = 0.661 if is_lynx else (0.474 if is_practice else (0.608 if is_muscle else 0.72))
 	var trail_style: int = clampi(trail_idx, 0, GameConfig.TRAILS.size() - 1)
 	if is_lynx:
 		var lynx_body: Node3D = LYNX_MODEL.instantiate()
@@ -265,10 +271,16 @@ func build_visuals() -> void:
 	elif is_practice:
 		var practice_body: Node3D = PRACTICE_MODEL.instantiate()
 		practice_body.rotation.y = PI
-		practice_body.scale = Vector3.ONE * 2.30
-		practice_body.position.y = 0.238
+		practice_body.scale = Vector3.ONE * 3.05
+		practice_body.position.y = 0.316
 		_body_root.add_child(practice_body)
 		_setup_practice_kart(practice_body, paint, wheel_cfg, dark_mat, chrome_mat, trail_style)
+	elif is_muscle:
+		var muscle_body: Node3D = MUSCLE_MODEL.instantiate()
+		muscle_body.rotation.y = PI
+		muscle_body.scale = Vector3.ONE * 1.08
+		_body_root.add_child(muscle_body)
+		_setup_muscle_kart(muscle_body, paint, wheel_cfg, glove_cfg, dark_mat, chrome_mat, trail_style)
 	else:
 		var clamp_idx: int = clampi(model_idx, 0, 3)
 		var body: Node3D = (CYBER_PILOT.BODY if body_idx == 1 else BODY_MODELS[clamp_idx]).instantiate()
@@ -326,18 +338,20 @@ func build_visuals() -> void:
 		_locator_pulse = _make_torus(3.55, 3.68, 0.18, Color("#ffffff"), 32, 8)
 		add_child(_locator_pulse)
 
-	# 3D Multi-Ring Chrome Spring & Boxing Glove on front (-Z is forward)
-	_glove_pivot = Node3D.new()
-	_glove_pivot.position = Vector3(0.0, 0.90, -2.44) if is_lynx else (Vector3(0.0, 0.56, -2.08) if is_practice else Vector3(0.0, 1.18, -hull_l * 0.52))
-	if is_practice:
-		_glove_pivot.scale = Vector3.ONE * 0.78
-	_body_root.add_child(_glove_pivot)
-
 	var coil_mesh := TorusMesh.new()
 	coil_mesh.inner_radius = 0.24
 	coil_mesh.outer_radius = 0.38
 	coil_mesh.rings = 14
 	coil_mesh.ring_segments = 6
+
+	# 3D Multi-Ring Chrome Spring & Boxing Glove on front (-Z is forward)
+	_glove_pivot = Node3D.new()
+	_glove_pivot.position = Vector3(0.0, 0.90, -2.44) if is_lynx else (Vector3(0.0, 0.742, -2.76) if is_practice else (Vector3(0.0, 0.84, -3.25) if is_muscle else Vector3(0.0, 1.18, -hull_l * 0.52)))
+	if is_practice:
+		_glove_pivot.scale = Vector3.ONE * 0.96
+	elif is_muscle:
+		_glove_pivot.scale = Vector3.ONE * 1.18
+	_body_root.add_child(_glove_pivot)
 
 	for s in 7:
 		var coil := MeshInstance3D.new()
@@ -351,6 +365,7 @@ func build_visuals() -> void:
 	_glove_mesh = Node3D.new()
 	_glove_pivot.add_child(_glove_mesh)
 	var glove_visual := _build_glove_visual(glove_cfg)
+	_disable_shadows_recursive(glove_visual)
 	_glove_mesh.add_child(glove_visual)
 	# Rest position is outside bumper; seven ring coils stretch and retract.
 	_glove_mesh.position = Vector3(0, 0, -0.97)
@@ -358,19 +373,22 @@ func build_visuals() -> void:
 		_spring_coils[i].position.z = -0.12 - float(i) * 0.095
 
 	# 3 Additional Boxing Gloves (Back, Left, Right) shown during 360° Punch
-	var side_y := 0.96 if is_lynx else (0.68 if is_practice else 1.18)
-	var rear_y := 0.88 if is_practice else side_y
+	var side_y := 0.96 if is_lynx else (0.90 if is_practice else (1.00 if is_muscle else 1.18))
+	var rear_y := 1.16 if is_practice else (1.22 if is_muscle else side_y)
+	var side_x := 2.45 if is_practice else (2.35 if is_muscle else hull_w * 0.54)
 	var side_mounts := [
-		{"pos": Vector3(0.0, rear_y, 2.26 if is_practice else hull_l * 0.54), "yaw": PI},
-		{"pos": Vector3(-hull_w * (0.58 if is_practice else 0.54), side_y, 0.0), "yaw": PI * 0.5},
-		{"pos": Vector3(hull_w * (0.58 if is_practice else 0.54), side_y, 0.0), "yaw": -PI * 0.5},
+		{"pos": Vector3(0.0, rear_y, 2.98 if is_practice else (3.46 if is_muscle else hull_l * 0.54)), "yaw": PI},
+		{"pos": Vector3(-side_x, side_y, 0.0), "yaw": PI * 0.5},
+		{"pos": Vector3(side_x, side_y, 0.0), "yaw": -PI * 0.5},
 	]
 	for sm in side_mounts:
 		var spivot := Node3D.new()
 		spivot.position = sm["pos"]
 		spivot.rotation.y = float(sm["yaw"])
 		if is_practice:
-			spivot.scale = Vector3.ONE * 0.78
+			spivot.scale = Vector3.ONE * 0.96
+		elif is_muscle:
+			spivot.scale = Vector3.ONE * 1.14
 		spivot.visible = false
 		_body_root.add_child(spivot)
 		var scoils: Array[MeshInstance3D] = []
@@ -433,8 +451,8 @@ func build_visuals() -> void:
 	isph.radial_segments = 16
 	isph.rings = 8
 	_iron_shield_mesh.mesh = isph
-	_iron_shield_mesh.position = Vector3(0.0, 1.35, 0.0)
-	_iron_shield_mesh.scale = Vector3(1.0, 0.78, 1.28)
+	_iron_shield_mesh.position = Vector3(0.0, 1.55 if is_muscle else 1.35, 0.0)
+	_iron_shield_mesh.scale = Vector3(1.16, 0.92, 1.42) if is_muscle else Vector3(1.0, 0.78, 1.28)
 	_iron_shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_iron_shield_mesh.visible = false
 	var is_mat := StandardMaterial3D.new()
@@ -452,7 +470,7 @@ func build_visuals() -> void:
 
 	# Roof-mounted Machine Gun turret
 	_machine_gun_node = Node3D.new()
-	_machine_gun_node.position = Vector3(0.0, 2.25, -0.15)
+	_machine_gun_node.position = Vector3(0.0, 2.92 if is_muscle else 2.25, -0.15)
 	_machine_gun_node.visible = false
 	var gun_metal := StandardMaterial3D.new()
 	gun_metal.albedo_color = Color("#1e293b")
@@ -509,7 +527,7 @@ func build_visuals() -> void:
 	var lm := BoxMesh.new()
 	lm.size = Vector3(0.9, 0.9, 0.9)
 	_lock_marker.mesh = lm
-	_lock_marker.position = Vector3(0.0, 4.4, 0.0)
+	_lock_marker.position = Vector3(0.0, 5.05 if is_muscle else 4.4, 0.0)
 	_lock_marker.rotation_degrees = Vector3(45.0, 45.0, 0.0)
 	_lock_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_lock_marker.visible = false
@@ -529,7 +547,7 @@ func build_visuals() -> void:
 
 	_leader_crown = _build_leader_crown()
 	_leader_crown.scale = Vector3.ONE * 1.12
-	_leader_crown.position = Vector3(0.0, 5.05, 0.0)
+	_leader_crown.position = Vector3(0.0, 5.65 if is_muscle else 5.05, 0.0)
 	_leader_crown.visible = false
 	add_child(_leader_crown)
 
@@ -537,7 +555,7 @@ func build_visuals() -> void:
 	_name_label = Label3D.new()
 	_name_label.text = kart_name
 	_name_label.visible = not is_player and not kart_name.is_empty()
-	_name_label.position = Vector3(0.0, 4.1, 0.0)
+	_name_label.position = Vector3(0.0, 4.75 if is_muscle else 4.1, 0.0)
 	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_name_label.font_size = 44
 	_name_label.outline_size = 8
@@ -821,30 +839,14 @@ func _setup_lynx_raider(lynx_body: Node3D, paint: Dictionary, wheel_cfg: Diction
 		lens.material_override = hmat
 		_body_root.add_child(lens)
 
-	# Apply PaintPrimary support onto carpaint panels & preserve detailed star-rim texture tinted by equipped Wheel.
+	# Apply PaintPrimary support onto carpaint panels.
 	var prim_col: Color = paint["primary"]
-	var rim_col: Color = wheel_cfg["rim"]
-	var rim_neon := bool(wheel_cfg["neon"])
 	for mi_n in lynx_body.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if mi.mesh == null:
 			continue
 		var nm := String(mi.name)
-		if "wheel_" in nm and "_carpaint" in nm:
-			for s in mi.mesh.get_surface_count():
-				var bm := mi.get_active_material(s) as StandardMaterial3D
-				if bm != null:
-					var rm := bm.duplicate() as StandardMaterial3D
-					rm.albedo_color = rim_col
-					rm.metallic = 0.68
-					rm.roughness = 0.24
-					if rim_neon:
-						rm.emission_enabled = true
-						rm.emission = rim_col
-						rm.emission_texture = bm.albedo_texture
-						rm.emission_energy_multiplier = 0.45
-					mi.set_surface_override_material(s, rm)
-		elif "carpaint" in nm:
+		if "carpaint" in nm and not ("wheel_" in nm):
 			mi.mesh = mi.mesh.duplicate() as Mesh
 			for s in mi.mesh.get_surface_count():
 				var bm := mi.mesh.surface_get_material(s) as StandardMaterial3D
@@ -878,48 +880,21 @@ func _setup_lynx_raider(lynx_body: Node3D, paint: Dictionary, wheel_cfg: Diction
 		_body_root.add_child(pipe)
 	_build_nitro_plumes(0.62, 0.50, 3.05, trail_style)
 
-	# Reparent Lynx Raider's 4 rigged wheels onto standard world-aligned pivots so spin & steering match all karts.
-	_steer_fl = Node3D.new()
-	_steer_fl.position = Vector3(-1.448, 0.661, -2.128)
-	_body_root.add_child(_steer_fl)
-	_steer_fr = Node3D.new()
-	_steer_fr.position = Vector3(1.448, 0.661, -2.128)
-	_body_root.add_child(_steer_fr)
-	var rl := Node3D.new()
-	rl.position = Vector3(-1.333, 0.749, 2.128)
-	_body_root.add_child(rl)
-	var rr := Node3D.new()
-	rr.position = Vector3(1.333, 0.749, 2.128)
-	_body_root.add_child(rr)
-
-	var wheel_specs := [
-		["wheel_FL", _steer_fl],
-		["wheel_FR", _steer_fr],
-		["wheel_BL", rl],
-		["wheel_BR", rr],
-	]
-	for spec in wheel_specs:
-		var wp: Node3D = spec[1]
-		var spin_pivot := Node3D.new()
-		wp.add_child(spin_pivot)
-		_wheel_meshes.append(spin_pivot)
-		var wn := lynx_body.find_child(String(spec[0]), true, false) as Node3D
-		if wn != null and wn.get_parent() != null:
-			var rel_xf := _local_xform_relative(_body_root, wn)
-			wn.get_parent().remove_child(wn)
-			spin_pivot.add_child(wn)
-			wn.transform = wp.transform.affine_inverse() * rel_xf
+	# Mount equipped standard wheel geometry & addons (Off-Road / Slick / Volt / Inferno / Plasma / Spike) at Lynx Raider's 4 axles.
+	_mount_custom_wheels(lynx_body, wheel_cfg, [
+		{"node": "wheel_FL", "front": true, "side": "fl", "radius": 0.679, "width_ratio": 0.78},
+		{"node": "wheel_FR", "front": true, "side": "fr", "radius": 0.679, "width_ratio": 0.78},
+		{"node": "wheel_BL", "front": false, "side": "rl", "radius": 0.747, "width_ratio": 0.90},
+		{"node": "wheel_BR", "front": false, "side": "rr", "radius": 0.747, "width_ratio": 0.90},
+	])
 
 
 func _setup_practice_kart(practice_body: Node3D, paint: Dictionary, wheel_cfg: Dictionary, dark_mat: Material, chrome_mat: Material, trail_style: int) -> void:
 	_disable_shadows_recursive(practice_body)
 	var prim_col: Color = paint["primary"]
 	var custom_paint := not prim_col.is_equal_approx(Color("#0bc9e6"))
-	var rim_col: Color = wheel_cfg["rim"]
-	var rim_neon := bool(wheel_cfg["neon"])
 
-	# Keep crisp baked atlas PBR by default; selectively recolor royal blue shell panels when customized,
-	# and tint the 4 wheel rims separately according to the equipped wheel preset.
+	# Keep crisp baked atlas PBR by default; selectively recolor royal blue shell panels when customized.
 	var recolor_shader := Shader.new()
 	recolor_shader.code = """
 shader_type spatial;
@@ -946,27 +921,18 @@ void fragment() {
 	paint_shader.set_shader_parameter("metal_val", 0.28)
 	paint_shader.set_shader_parameter("emit_val", 0.0)
 
-	var wheel_shader := ShaderMaterial.new()
-	wheel_shader.shader = recolor_shader
-	wheel_shader.set_shader_parameter("paint_col", rim_col)
-	wheel_shader.set_shader_parameter("rough_val", 0.65)
-	wheel_shader.set_shader_parameter("metal_val", 0.55)
-	wheel_shader.set_shader_parameter("emit_val", 0.72 if rim_neon else 0.0)
-
 	for mi_n in practice_body.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if mi.mesh == null:
 			continue
 		var is_wheel_mesh := ("_fl" in String(mi.name)) or ("_fr" in String(mi.name)) or (mi.get_parent() != null and (("_fl" in String(mi.get_parent().name)) or ("_fr" in String(mi.get_parent().name))))
+		if is_wheel_mesh:
+			continue
 		for s in mi.mesh.get_surface_count():
 			var bm := mi.get_active_material(s) as StandardMaterial3D
 			if bm == null:
 				continue
-			if is_wheel_mesh and bm.albedo_texture != null:
-				var wm := wheel_shader.duplicate() as ShaderMaterial
-				wm.set_shader_parameter("albedo_tex", bm.albedo_texture)
-				mi.set_surface_override_material(s, wm)
-			elif custom_paint and bm.albedo_texture != null:
+			if custom_paint and bm.albedo_texture != null:
 				var sm := paint_shader.duplicate() as ShaderMaterial
 				sm.set_shader_parameter("albedo_tex", bm.albedo_texture)
 				mi.set_surface_override_material(s, sm)
@@ -976,17 +942,17 @@ void fragment() {
 				mi.set_surface_override_material(s, mat_ovr)
 
 	# Tucked hydraulic punch mount bolted into the lower front nose + sleek PaintPrimary splitter.
-	_add_box(_body_root, Vector3(0.0, 0.54, -1.88), Vector3(0.42, 0.16, 0.36), dark_mat)
-	_add_box(_body_root, Vector3(0.0, 0.56, -2.05), Vector3(0.34, 0.22, 0.10), chrome_mat)
+	_add_box(_body_root, Vector3(0.0, 0.716, -2.493), Vector3(0.50, 0.20, 0.44), dark_mat)
+	_add_box(_body_root, Vector3(0.0, 0.742, -2.718), Vector3(0.42, 0.28, 0.12), chrome_mat)
 
 	var lip_mesh := MeshInstance3D.new()
 	var lip_box := BoxMesh.new()
-	lip_box.size = Vector3(0.76, 0.045, 0.12)
+	lip_box.size = Vector3(1.01, 0.06, 0.16)
 	var base_paint := StandardMaterial3D.new()
 	base_paint.resource_name = "PaintPrimary"
 	lip_box.surface_set_material(0, base_paint)
 	lip_mesh.mesh = lip_box
-	lip_mesh.position = Vector3(0.0, 0.25, -2.01)
+	lip_mesh.position = Vector3(0.0, 0.332, -2.665)
 	lip_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var paint_ov := StandardMaterial3D.new()
 	paint_ov.resource_name = "PaintPrimary"
@@ -998,12 +964,12 @@ void fragment() {
 
 	# Nose accent headlight lenses wired for celebration flash pulses.
 	var glow_col: Color = paint["glow"]
-	for hx in [-0.46, 0.46]:
+	for hx in [-0.61, 0.61]:
 		var lens := MeshInstance3D.new()
 		var cm := BoxMesh.new()
-		cm.size = Vector3(0.16, 0.08, 0.06)
+		cm.size = Vector3(0.21, 0.105, 0.08)
 		lens.mesh = cm
-		lens.position = Vector3(hx, 0.34, -1.80)
+		lens.position = Vector3(hx, 0.451, -2.387)
 		lens.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var hmat := StandardMaterial3D.new()
 		hmat.resource_name = "Headlight"
@@ -1021,46 +987,167 @@ void fragment() {
 		_body_root.add_child(lens)
 
 	# Twin nitro flames centered inside the two rear jet turbine nozzles.
-	_build_nitro_plumes(0.85, 1.44, 2.04, trail_style)
+	_build_nitro_plumes(1.127, 1.910, 2.705, trail_style)
 
-	# Reparent all 4 wheels cleanly at their exact axle origins for steering & rolling.
-	var rig_specs := [
-		["WIRE_r_0128_fl", true],
-		["WIRE_r_0128_fr", true],
-		["WIRE_r_0128_fl_001", false],
-		["WIRE_r_0128_fr_001", false],
-	]
-	for spec in rig_specs:
-		var wn := practice_body.find_child(String(spec[0]), true, false) as Node3D
-		if wn == null or wn.get_parent() == null:
+	# Mount equipped standard wheel geometry & addons cleanly at Practice Kart's 4 axle hubs.
+	_mount_custom_wheels(practice_body, wheel_cfg, [
+		{"node": "WIRE_r_0128_fl", "front": true, "side": "fl", "radius": 0.474, "width_ratio": 1.16},
+		{"node": "WIRE_r_0128_fr", "front": true, "side": "fr", "radius": 0.474, "width_ratio": 1.16},
+		{"node": "WIRE_r_0128_fl_001", "front": false, "side": "rl", "radius": 0.474, "width_ratio": 1.16},
+		{"node": "WIRE_r_0128_fr_001", "front": false, "side": "rr", "radius": 0.474, "width_ratio": 1.16},
+	])
+
+
+func _setup_muscle_kart(muscle_body: Node3D, paint: Dictionary, wheel_cfg: Dictionary, glove_cfg: Dictionary, dark_mat: Material, chrome_mat: Material, trail_style: int) -> void:
+	_disable_shadows_recursive(muscle_body)
+	var prim_col: Color = paint["primary"]
+	var stripe_col: Color = paint["stripe"]
+	var visor_col: Color = paint["visor"]
+	var glow_col: Color = paint["glow"]
+
+	# Select exhaust pipe geometry matching the equipped trail style and anchor twin nitro plumes.
+	var ex_names := ["Exhaust1", "Exhaust2", "Exhaust3"]
+	for ei in ex_names.size():
+		var en := muscle_body.find_child(ex_names[ei], true, false) as Node3D
+		if en != null:
+			en.visible = (ei == trail_style)
+	var ex_pos: Vector3 = [
+		Vector3(0.743, 0.607, 3.399),
+		Vector3(0.715, 0.635, 3.444),
+		Vector3(1.057, 1.594, 3.971),
+	][clampi(trail_style, 0, 2)]
+	_build_nitro_plumes(ex_pos.x, ex_pos.y, ex_pos.z, trail_style)
+
+	# Toggle Celebration spoiler/flag rig dynamically so it showcases cleanly during Victory Celebrations.
+	var celeb := muscle_body.find_child("Celebration", true, false) as Node3D
+	if celeb != null:
+		celeb.visible = false
+		_muscle_celebration = celeb
+
+	# Hide static GLB PunchArm so our full selectable boxing glove (Classic Red / Cyber Cyan / Iron Spike / Champ Gold) mounts cleanly on the nose port.
+	var punch_arm := muscle_body.find_child("PunchArm", true, false) as MeshInstance3D
+	if punch_arm != null:
+		punch_arm.visible = false
+	_add_box(_body_root, Vector3(0.0, 0.84, -3.04), Vector3(0.64, 0.34, 0.48), dark_mat)
+	_add_box(_body_root, Vector3(0.0, 0.84, -3.24), Vector3(0.52, 0.38, 0.14), chrome_mat)
+	# Apply modular material customization (chassis paint, stripes, rims, calipers, helmet, headlights).
+	for mi_n in muscle_body.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var base := mi.mesh.surface_get_material(s) as StandardMaterial3D
+			if base == null:
+				continue
+			var mname := String(base.resource_name)
+			var ovr := base.duplicate() as StandardMaterial3D
+			match mname:
+				"paint", "PaintPrimary":
+					# Match SmokeTest's PaintPrimary lookup while coloring the actual GLB body & wing paint.
+					base.resource_name = "PaintPrimary"
+					ovr.resource_name = "PaintPrimary"
+					ovr.albedo_color = prim_col
+					ovr.metallic = 0.72
+					ovr.roughness = 0.26
+				"stripe":
+					ovr.albedo_color = stripe_col
+					ovr.metallic = 0.18
+					ovr.roughness = 0.26
+				"glass":
+					# Glossy tinted automotive windshield & windows matching the rest of the kart fleet.
+					ovr.albedo_color = Color("#153554")
+					ovr.transparency = BaseMaterial3D.TRANSPARENCY_DISABLED
+					ovr.metallic = 0.44
+					ovr.roughness = 0.08
+					ovr.clearcoat = 1.0
+					ovr.clearcoat_roughness = 0.06
+				"lens":
+					ovr.albedo_color = Color("#eef6ff")
+					ovr.emission_enabled = false
+					ovr.emission = glow_col
+					ovr.emission_energy_multiplier = 0.0
+					ovr.set_meta("base_albedo", ovr.albedo_color)
+					ovr.set_meta("base_emission_enabled", false)
+					ovr.set_meta("base_emission", glow_col)
+					ovr.set_meta("base_energy", 0.0)
+					_headlight_mats.append(ovr)
+				"amber":
+					ovr.albedo_color = glow_col
+					ovr.emission_enabled = true
+					ovr.emission = glow_col
+					ovr.emission_energy_multiplier = 0.65
+				"helmet":
+					ovr.albedo_color = visor_col
+					ovr.metallic = 0.35
+					ovr.roughness = 0.22
+				"leather":
+					ovr.albedo_color = glove_cfg["color"]
+					ovr.metallic = float(glove_cfg["metal"])
+					ovr.roughness = float(glove_cfg["rough"])
+					ovr.clearcoat = 0.35
+					ovr.clearcoat_roughness = 0.18
+					var gg: Color = glove_cfg["glow"]
+					if gg != Color.BLACK:
+						ovr.emission_enabled = true
+						ovr.emission = gg
+						ovr.emission_energy_multiplier = 1.35
+				"number", "flag":
+					ovr.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.set_surface_override_material(s, ovr)
+
+	# Mount equipped standard wheel geometry & addons cleanly inside Punch Muscle's wheel arches.
+	_mount_custom_wheels(muscle_body, wheel_cfg, [
+		{"node": "Wheel_FL", "front": true, "side": "fl", "radius": 0.608, "width_ratio": 0.84},
+		{"node": "Wheel_FR", "front": true, "side": "fr", "radius": 0.608, "width_ratio": 0.84},
+		{"node": "Wheel_RL", "front": false, "side": "rl", "radius": 0.686, "width_ratio": 0.92},
+		{"node": "Wheel_RR", "front": false, "side": "rr", "radius": 0.686, "width_ratio": 0.92},
+	])
+
+
+func _mount_custom_wheels(body_node: Node3D, wheel_cfg: Dictionary, wheel_specs: Array) -> void:
+	## Replace a custom GLB model's built-in wheels with the equipped fleet wheel & 3D addons at exact axle centers.
+	var use_slick := String(wheel_cfg.get("base", wheel_cfg["id"])) == "slick"
+	var base_r := 0.690 if use_slick else 0.765
+	var rear_sc := float(wheel_cfg["rear_scale"])
+	for spec in wheel_specs:
+		var wn := body_node.find_child(String(spec["node"]), true, false) as Node3D
+		if wn == null:
 			continue
 		var rel_xf := _local_xform_relative(_body_root, wn)
+		wn.visible = false
+		var is_front := bool(spec["front"])
+		var r_base := float(spec["radius"])
+		var extra_sc := 1.0 if is_front else rear_sc
+		var sc := (r_base / base_r) * extra_sc
+		var w_ratio := float(spec.get("width_ratio", 1.0))
 		var wp := Node3D.new()
-		wp.position = rel_xf.origin
+		wp.position = Vector3(rel_xf.origin.x, r_base * extra_sc, rel_xf.origin.z)
 		_body_root.add_child(wp)
-		if bool(spec[1]):
-			if wn.name.ends_with("_fl"):
+		if is_front:
+			if String(spec["side"]) == "fl":
 				_steer_fl = wp
 				_steer_base_y = wp.position.y
 			else:
 				_steer_fr = wp
-		var spin_pivot := Node3D.new()
-		wp.add_child(spin_pivot)
-		_wheel_meshes.append(spin_pivot)
-		wn.get_parent().remove_child(wn)
-		spin_pivot.add_child(wn)
-		wn.transform = wp.transform.affine_inverse() * rel_xf
+		var w := _create_wheel_mesh(wheel_cfg, sc, w_ratio)
+		_disable_shadows_recursive(w)
+		wp.add_child(w)
+		_wheel_meshes.append(w)
 
 
-func _create_wheel_mesh(cfg: Dictionary, sc: float) -> Node3D:
+func _create_wheel_mesh(cfg: Dictionary, sc: float, width_ratio: float = 1.0) -> Node3D:
 	var pivot := Node3D.new()
-	pivot.scale = Vector3.ONE * sc
-	var use_slick := String(cfg.get("base", cfg["id"])) == "slick"
+	pivot.scale = Vector3(sc * width_ratio, sc, sc)
+	var wid := String(cfg["id"])
+	var use_slick := String(cfg.get("base", wid)) == "slick"
 	var wheel_visual: Node3D = (SLICK_WHEEL if use_slick else (CYBER_PILOT.WHEEL if body_idx == 1 else OFFROAD_WHEEL)).instantiate()
 	pivot.add_child(wheel_visual)
 	var rim_col: Color = cfg["rim"]
 	var is_neon := bool(cfg["neon"])
-	_repaint_model(wheel_visual, {"Rim": rim_col, "RimGlow": rim_col}, is_neon)
+	var groove_col := rim_col.darkened(0.16) if wid in ["slick", "gold"] else Color("#233344")
+	var metallic_val := 0.78 if wid == "gold" else (0.86 if wid == "slick" else -1.0)
+	var rough_val := 0.20 if wid == "gold" else (0.18 if wid == "slick" else -1.0)
+	_repaint_model(wheel_visual, {"Rim": rim_col, "RimGlow": rim_col}, is_neon, groove_col, metallic_val, rough_val, wid == "gold")
 	var addon := String(cfg.get("addon", ""))
 	if not addon.is_empty():
 		_add_wheel_addon(pivot, addon, rim_col, is_neon)
@@ -1179,7 +1266,7 @@ func _add_wheel_addon(pivot: Node3D, addon: String, rim_col: Color, is_neon: boo
 	_disable_shadows_recursive(addon_root)
 
 
-func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> void:
+func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true, groove_col: Color = Color("#233344"), rim_metal: float = -1.0, rim_rough: float = -1.0, warm_gold_sheen: bool = false) -> void:
 	if node is MeshInstance3D:
 		var mi := node as MeshInstance3D
 		if mi.mesh:
@@ -1191,11 +1278,20 @@ func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> v
 				if palette.has(key):
 					var mat := base.duplicate() as StandardMaterial3D
 					mat.albedo_color = palette[key]
+					if (key == "Rim" or key == "RimGlow") and rim_metal >= 0.0:
+						mat.metallic = rim_metal
+						mat.roughness = rim_rough
 					if mat.emission_enabled:
 						mat.emission = palette[key]
 					if key == "RimGlow" and not neon_rim:
-						mat.emission_enabled = false
-						mat.albedo_color = Color("#233344")
+						if warm_gold_sheen:
+							mat.emission_enabled = true
+							mat.emission = Color("#c87d08")
+							mat.emission_energy_multiplier = 0.28
+							mat.albedo_color = palette[key]
+						else:
+							mat.emission_enabled = false
+							mat.albedo_color = groove_col
 					if key == "Headlight":
 						mat.set_meta("base_albedo", mat.albedo_color)
 						mat.set_meta("base_emission_enabled", mat.emission_enabled)
@@ -1204,7 +1300,7 @@ func _repaint_model(node: Node, palette: Dictionary, neon_rim: bool = true) -> v
 						_headlight_mats.append(mat)
 					mi.set_surface_override_material(i, mat)
 	for child in node.get_children():
-		_repaint_model(child, palette, neon_rim)
+		_repaint_model(child, palette, neon_rim, groove_col, rim_metal, rim_rough, warm_gold_sheen)
 
 
 func _make_glove_mat(col: Color, metal: float, rough: float, coat: float = 0.35, glow: Color = Color.BLACK, glow_energy: float = 0.0) -> StandardMaterial3D:
@@ -1303,7 +1399,7 @@ func _build_nitro_plumes(ex_x: float, ex_y: float, ex_z: float, style: int) -> v
 	elif style == 1:
 		accent_mat.albedo_color = Color(1.0, 0.72, 0.22, 1.0)
 	else:
-		accent_mat.albedo_color = Color(0.95, 0.65, 1.0, 1.0)
+		accent_mat.albedo_color = Color(0.88, 0.52, 1.0, 1.0)
 
 	var layer_meshes: Array[Mesh] = [core_mesh, shell_mesh, fins_mesh]
 	var layer_mats: Array[ShaderMaterial] = [core_mat, shell_mat, fins_mat]
@@ -1321,27 +1417,17 @@ func _build_nitro_plumes(ex_x: float, ex_y: float, ex_z: float, style: int) -> v
 			root.add_child(mi)
 
 		var accents: Array[Dictionary] = []
-		if style == 2:
-			for b in 4:
-				var bolt_mi := MeshInstance3D.new()
-				bolt_mi.mesh = _build_lightning_bolt_mesh(float(b) + (0.0 if side < 0.0 else 0.5), plume_len)
-				bolt_mi.material_override = accent_mat
-				bolt_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				bolt_mi.rotation.z = float(b) * TAU / 4.0
-				root.add_child(bolt_mi)
-				accents.append({"node": bolt_mi, "phase": float(b) * 0.25 + (0.0 if side < 0.0 else 0.5), "base_angle": float(b) * TAU / 4.0})
-		else:
-			var count := 5 if style == 0 else 6
-			var streak_mesh := _build_streak_shard_mesh(style)
-			for s in count:
-				var smi := MeshInstance3D.new()
-				smi.mesh = streak_mesh
-				smi.material_override = accent_mat
-				smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				var ang := float(s) * TAU / float(count) + (0.3 if side > 0.0 else 0.0)
-				smi.rotation.z = ang
-				root.add_child(smi)
-				accents.append({"node": smi, "phase": float(s) / float(count) + (0.2 if side > 0.0 else 0.0), "base_angle": ang})
+		var count := 5 if style == 0 else 6
+		var streak_mesh := _build_streak_shard_mesh(style)
+		for s in count:
+			var smi := MeshInstance3D.new()
+			smi.mesh = streak_mesh
+			smi.material_override = accent_mat
+			smi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var ang := float(s) * TAU / float(count) + (0.3 if side > 0.0 else 0.0)
+			smi.rotation.z = ang
+			root.add_child(smi)
+			accents.append({"node": smi, "phase": float(s) / float(count) + (0.2 if side > 0.0 else 0.0), "base_angle": ang})
 
 		_nitro_flames.append({
 			"root": root,
@@ -1360,11 +1446,11 @@ func _flame_radius_at(u: float, peak_r: float, mouth_r: float, peak_u: float, st
 		var ease := sin(t_in * PI * 0.5)
 		return lerpf(mouth_r, peak_r, ease)
 	var t_out := clampf((u - peak_u) / maxf(0.01, 1.0 - peak_u), 0.0, 1.0)
-	var exp_p := 1.15 if style == 0 else 0.96
+	var exp_p := 1.15 if style == 0 else (0.96 if style == 1 else 1.06)
 	var base := peak_r * pow(maxf(0.0, 1.0 - t_out), exp_p)
 	if p_seed >= 0.0:
-		var freq := 14.0 if style == 0 else (18.0 if style == 1 else 22.0)
-		var amp := 0.09 if style == 0 else (0.18 if style == 1 else 0.22)
+		var freq := 14.0 if style == 0 else (18.0 if style == 1 else 15.0)
+		var amp := 0.09 if style == 0 else (0.18 if style == 1 else 0.11)
 		base *= (1.0 + amp * sin(t_out * freq + p_seed * TAU))
 	return maxf(0.002, base)
 
@@ -1471,16 +1557,16 @@ func _build_flame_fins_mesh(length: float, peak_r: float, style: int) -> ArrayMe
 func _build_streak_shard_mesh(style: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var half_w := 0.032 if style == 0 else 0.055
-	var len_s := 0.56 if style == 0 else 0.34
+	var half_w := 0.032 if style == 0 else (0.055 if style == 1 else 0.035)
+	var len_s := 0.56 if style == 0 else (0.34 if style == 1 else 0.50)
 	var head := Vector3(0.0, 0.0, -len_s * 0.25)
 	var mid_l := Vector3(-half_w, 0.0, len_s * 0.18)
 	var mid_r := Vector3(half_w, 0.0, len_s * 0.18)
 	var mid_u := Vector3(0.0, half_w, len_s * 0.18)
 	var mid_d := Vector3(0.0, -half_w, len_s * 0.18)
 	var tail := Vector3(0.0, 0.0, len_s)
-	var c_hot := Color(1.0, 1.0, 1.0, 0.95)
-	var c_tail := Color(1.0, 0.7, 0.4, 0.0) if style == 1 else Color(0.25, 0.85, 1.0, 0.0)
+	var c_hot := Color(1.0, 0.94, 1.0, 0.95) if style == 2 else Color(1.0, 1.0, 1.0, 0.95)
+	var c_tail := Color(1.0, 0.7, 0.4, 0.0) if style == 1 else (Color(0.58, 0.14, 1.0, 0.0) if style == 2 else Color(0.25, 0.85, 1.0, 0.0))
 	var pairs_a: Array[Vector3] = [mid_l, mid_d]
 	var pairs_b: Array[Vector3] = [mid_r, mid_u]
 	var pairs_n: Array[Vector3] = [Vector3.UP, Vector3.RIGHT]
@@ -1495,52 +1581,6 @@ func _build_streak_shard_mesh(style: int) -> ArrayMesh:
 		_push_flame_vtx(st, c_tail, n, Vector2.ONE, tail)
 		_push_flame_vtx(st, c_hot, n, Vector2.ZERO, p_b)
 	return st.commit()
-
-
-func _build_lightning_bolt_mesh(p_seed: float, plume_len: float) -> ArrayMesh:
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var pts: Array[Vector3] = []
-	var steps := 7
-	for i in steps + 1:
-		var u := float(i) / float(steps)
-		var z := lerpf(0.14, plume_len * 1.04, u)
-		var base_r := lerpf(0.16, 0.36, sin(u * PI * 0.72)) * (1.0 - u * 0.48)
-		var jig := sin(u * 19.0 + p_seed * 4.3) * 0.12 + cos(u * 31.0 - p_seed * 2.7) * 0.07
-		var lat := cos(u * 23.0 + p_seed * 5.1) * 0.13
-		pts.append(Vector3(base_r + jig, lat, z))
-	_push_bolt_ribbon(st, pts, 0.036, Color(1.0, 0.94, 1.0, 0.96), Color(0.65, 0.18, 1.0, 0.0))
-	var b0: Vector3 = pts[3]
-	var branch: Array[Vector3] = [
-		b0,
-		b0 + Vector3(0.16, 0.11, 0.24),
-		b0 + Vector3(0.24, -0.05, 0.48),
-		b0 + Vector3(0.15, 0.08, 0.70),
-	]
-	_push_bolt_ribbon(st, branch, 0.024, Color(0.96, 0.85, 1.0, 0.92), Color(0.55, 0.12, 1.0, 0.0))
-	return st.commit()
-
-
-func _push_bolt_ribbon(st: SurfaceTool, pts: Array[Vector3], width: float, col_start: Color, col_end: Color) -> void:
-	for i in pts.size() - 1:
-		var t0 := float(i) / float(pts.size() - 1)
-		var t1 := float(i + 1) / float(pts.size() - 1)
-		var w0 := width * (1.0 - t0 * 0.7)
-		var w1 := width * (1.0 - t1 * 0.7)
-		var p0: Vector3 = pts[i]
-		var p1: Vector3 = pts[i + 1]
-		var c0 := col_start.lerp(col_end, t0 * t0)
-		var c1 := col_start.lerp(col_end, t1 * t1)
-		for side_off in [Vector3(0.0, 1.0, 0.0), Vector3(1.0, 0.0, 0.0)]:
-			var o0: Vector3 = side_off * w0
-			var o1: Vector3 = side_off * w1
-			var n := Vector3(side_off.y, side_off.x, 0.0).normalized()
-			_push_flame_vtx(st, c0, n, Vector2.ZERO, p0 - o0)
-			_push_flame_vtx(st, c0, n, Vector2.ZERO, p0 + o0)
-			_push_flame_vtx(st, c1, n, Vector2.ONE, p1 + o1)
-			_push_flame_vtx(st, c0, n, Vector2.ZERO, p0 - o0)
-			_push_flame_vtx(st, c1, n, Vector2.ONE, p1 + o1)
-			_push_flame_vtx(st, c1, n, Vector2.ONE, p1 - o1)
 
 
 func update_nitro_preview(delta: float) -> void:
@@ -1590,6 +1630,8 @@ func prepare_for_victory_celebration() -> void:
 		_body_root.rotation = Vector3.ZERO
 	if is_instance_valid(_glove_pivot):
 		_glove_pivot.rotation = Vector3.ZERO
+	if is_instance_valid(_muscle_celebration):
+		_muscle_celebration.visible = false
 	_apply_glove_visual_pose()
 	_update_nitro_visuals(true)
 
@@ -1613,6 +1655,8 @@ func set_celebration_pose(body_y_off: float, body_pitch: float, body_roll: float
 	if is_instance_valid(_glove_pivot):
 		_glove_pivot.rotation.x = glove_pitch
 		_glove_pivot.rotation.y = glove_yaw
+	if is_instance_valid(_muscle_celebration):
+		_muscle_celebration.visible = true
 	for sg in _spin_gloves:
 		var spivot: Node3D = sg["pivot"]
 		if is_instance_valid(spivot):
@@ -1712,37 +1756,24 @@ func _update_nitro_visuals(preview_mode: bool = false) -> void:
 		var style: int = int(entry["style"])
 		var p_len: float = float(entry["len"])
 		var accents: Array = entry["accents"]
-		if style == 2:
-			var snap := floorf(_time * 16.0)
-			for i in accents.size():
-				var acc: Dictionary = accents[i]
-				var anode: Node3D = acc["node"]
-				if not is_instance_valid(anode):
-					continue
-				var b_ang: float = float(acc["base_angle"])
-				var step_hash := sin(snap * 12.9898 + float(i) * 78.233 + ph)
-				anode.visible = not reverse and (preview_mode or boosting or step_hash > -0.35)
-				anode.rotation.z = b_ang + snap * 1.7 + float(i) * 0.8
-				var sc_b := lerpf(0.82, 1.18, 0.5 + 0.5 * sin(snap * 9.1 + float(i)))
-				anode.scale = Vector3(sc_b, sc_b, sc_b)
-		else:
-			var stream_spd := 2.4 if style == 0 else 1.85
-			for i in accents.size():
-				var acc: Dictionary = accents[i]
-				var anode: Node3D = acc["node"]
-				if not is_instance_valid(anode):
-					continue
-				if reverse:
-					anode.visible = false
-					continue
-				anode.visible = true
-				var ap: float = float(acc["phase"])
-				var frac := fposmod(_time * stream_spd + ap, 1.0)
-				var ang: float = float(acc["base_angle"]) + _time * (1.2 if style == 1 else 0.45)
-				var rad := lerpf(0.24, 0.05, frac) if style == 0 else lerpf(0.20, 0.36, sin(frac * PI))
-				anode.position = Vector3(cos(ang) * rad, sin(ang) * rad, lerpf(0.24, p_len * 1.12, frac))
-				var s_tip := maxf(0.08, sin(frac * PI))
-				anode.scale = Vector3(s_tip, s_tip, 0.65 + s_tip * 0.65)
+		var stream_spd := 2.4 if style == 0 else (1.85 if style == 1 else 2.6)
+		for i in accents.size():
+			var acc: Dictionary = accents[i]
+			var anode: Node3D = acc["node"]
+			if not is_instance_valid(anode):
+				continue
+			if reverse:
+				anode.visible = false
+				continue
+			anode.visible = true
+			var ap: float = float(acc["phase"])
+			var frac := fposmod(_time * stream_spd + ap, 1.0)
+			var spin_rate := 0.45 if style == 0 else (1.2 if style == 1 else 3.2)
+			var ang: float = float(acc["base_angle"]) + _time * spin_rate + (frac * 1.4 if style == 2 else 0.0)
+			var rad := lerpf(0.24, 0.05, frac) if style == 0 else (lerpf(0.20, 0.36, sin(frac * PI)) if style == 1 else lerpf(0.22, 0.04, frac) + 0.05 * sin(frac * PI))
+			anode.position = Vector3(cos(ang) * rad, sin(ang) * rad, lerpf(0.24, p_len * 1.12, frac))
+			var s_tip := maxf(0.08, sin(frac * PI))
+			anode.scale = Vector3(s_tip, s_tip, 0.65 + s_tip * 0.65)
 
 
 func _build_star_mesh(outer_r: float, inner_r: float, height: float) -> ArrayMesh:
@@ -2467,6 +2498,8 @@ func _update_movement(delta: float) -> void:
 		_drive_vel = _drive_vel.lerp(post_drive, 0.65)
 	_check_and_emit_skid(delta, forward, prev_speed, prev_yaw, (reverse_held or throttle_input < -0.1))
 
+	if _crash_fx_cooldown > 0.0:
+		_crash_fx_cooldown = maxf(0.0, _crash_fx_cooldown - delta)
 	# Check kart-to-kart collisions & wide Bulldozer plow sweep
 	for i in get_slide_collision_count():
 		var col := get_slide_collision(i)
@@ -2482,6 +2515,10 @@ func _update_movement(delta: float) -> void:
 				if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
 					_trigger_bulldozer_hit(victim, push)
 				else:
+					var rel_spd := Vector2(_drive_vel.x - victim._drive_vel.x, _drive_vel.z - victim._drive_vel.z).length()
+					if rel_spd > 19.0 and _crash_fx_cooldown <= 0.0:
+						_crash_fx_cooldown = 0.65
+						crash_impact_3d.emit((global_position + victim.global_position) * 0.5)
 					victim.knockback_vel += push * 14.0
 	if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
 		_sweep_bulldozer_hits(forward)
@@ -2490,6 +2527,7 @@ func _update_movement(delta: float) -> void:
 func _trigger_bulldozer_hit(victim: Kart3D, push_dir: Vector3) -> void:
 	_dozer_hit_cooldown = 0.42
 	victim.apply_hit_3d(self, push_dir * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
+	hit_landed_3d.emit(self, victim, true, false)
 
 
 func _sweep_bulldozer_hits(forward: Vector3) -> void:
@@ -2515,6 +2553,7 @@ func _sweep_bulldozer_hits(forward: Vector3) -> void:
 		if fwd_dist >= 1.8 and fwd_dist <= 6.8 and lat_dist <= 4.35:
 			var push := (diff.normalized() + forward * 0.45).normalized()
 			victim.apply_hit_3d(self, push * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
+			hit_landed_3d.emit(self, victim, true, false)
 			rammed = true
 	if rammed:
 		_dozer_hit_cooldown = 0.42

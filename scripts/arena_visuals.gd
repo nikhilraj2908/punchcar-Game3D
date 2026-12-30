@@ -562,7 +562,8 @@ func _sky_deck() -> void:
 
 
 static func collect_flat_open_spawns(mesh_tris: PackedVector3Array, bounds_xz: Rect2, min_y: float, max_y: float, obstacles_xz: Array = []) -> Array[Vector3]:
-	var tris: Array = []
+	var grid: Dictionary = {}
+	var cell := 12.0
 	var end_bx := bounds_xz.position.x + bounds_xz.size.x
 	var end_bz := bounds_xz.position.y + bounds_xz.size.y
 	for i in range(0, mesh_tris.size() - 2, 3):
@@ -584,7 +585,17 @@ static func collect_flat_open_spawns(mesh_tris: PackedVector3Array, bounds_xz: R
 		if len_n < 1e-5:
 			continue
 		var ny := absf(cross_n.y / len_n)
-		tris.append([a, b, c, minx, maxx, minz, maxz, ny])
+		var tri := [a, b, c, minx, maxx, minz, maxz, ny]
+		var cx0 := floori(minx / cell)
+		var cx1 := floori(maxx / cell)
+		var cz0 := floori(minz / cell)
+		var cz1 := floori(maxz / cell)
+		for gx in range(cx0, cx1 + 1):
+			for gz in range(cz0, cz1 + 1):
+				var key := Vector2i(gx, gz)
+				if not grid.has(key):
+					grid[key] = []
+				(grid[key] as Array).append(tri)
 
 	var out: Array[Vector3] = []
 	var x := bounds_xz.position.x + 8.0
@@ -598,11 +609,11 @@ static func collect_flat_open_spawns(mesh_tris: PackedVector3Array, bounds_xz: R
 					clear_obs = false
 					break
 			if clear_obs:
-				var center_y := _sample_flat_floor_y(x, z, tris, min_y, max_y)
+				var center_y := _sample_flat_floor_y(x, z, grid, cell, min_y, max_y)
 				if center_y > -9000.0:
 					var flat_ok := true
 					for off: Vector2 in [Vector2(4.2, 0.0), Vector2(-4.2, 0.0), Vector2(0.0, 4.2), Vector2(0.0, -4.2)]:
-						var ny_val := _sample_flat_floor_y(x + off.x, z + off.y, tris, min_y, max_y)
+						var ny_val := _sample_flat_floor_y(x + off.x, z + off.y, grid, cell, min_y, max_y)
 						if ny_val <= -9000.0 or absf(ny_val - center_y) > 0.28:
 							flat_ok = false
 							break
@@ -613,11 +624,12 @@ static func collect_flat_open_spawns(mesh_tris: PackedVector3Array, bounds_xz: R
 	return out
 
 
-static func _sample_flat_floor_y(px: float, pz: float, tris: Array, min_y: float, max_y: float) -> float:
+static func _sample_flat_floor_y(px: float, pz: float, grid: Dictionary, cell: float, min_y: float, max_y: float) -> float:
 	var best_y := -9999.0
 	var best_ny := 0.0
 	var ys: Array[float] = []
-	for t in tris:
+	var bucket: Array = grid.get(Vector2i(floori(px / cell), floori(pz / cell)), [])
+	for t in bucket:
 		if px < float(t[3]) or px > float(t[4]) or pz < float(t[5]) or pz > float(t[6]):
 			continue
 		var a: Vector3 = t[0]
@@ -660,6 +672,8 @@ static func cube_theme_spec(arena_idx: int) -> Dictionary:
 			return {"id": "sky_gold", "stops": ["#f59e0b", "#ea580c", "#c2410c"], "border": "#ffffff", "ring": Color("#ff8c1a")}
 		5:
 			return {"id": "rainbow", "stops": ["#e11d48", "#f59e0b", "#0284c7"], "border": "#ffffff", "ring": Color("#ec4899")}
+		6:
+			return {"id": "beach_tropical", "stops": ["#38bdf8", "#06b6d4", "#0284c7"], "border": "#fef08a", "ring": Color("#22d3ee")}
 		_:
 			return {"id": "cyber_cyan", "stops": ["#06b6d4", "#0ea5e9", "#2563eb"], "border": "#e0f2fe", "ring": Color("#22d3ee")}
 

@@ -7,6 +7,14 @@ const RING_SHADER := preload("res://assets/victory/shaders/victory_ring.gdshader
 const CONFETTI_TEX_PATH := "res://assets/victory/particles/confetti_piece.png"
 const SPARK_TEX_PATH := "res://assets/victory/particles/spark_glow.png"
 const DUST_TEX_PATH := "res://assets/victory/particles/dust_puff.png"
+const COMIC_STICKERS := {
+	"pow": preload("res://assets/ui/stickers/sticker_pow.png"),
+	"bang": preload("res://assets/ui/stickers/sticker_bang.png"),
+	"crash": preload("res://assets/ui/stickers/sticker_crash.png"),
+	"punch": preload("res://assets/ui/stickers/sticker_punch.png"),
+	"smash": preload("res://assets/ui/stickers/sticker_smash.png"),
+	"fist": preload("res://assets/ui/stickers/sticker_fist.png"),
+}
 
 var _stage_anchor := Node3D.new()
 var _crown := Node3D.new()
@@ -25,6 +33,8 @@ var _fw_right: GPUParticles3D
 var _punch_sparks: GPUParticles3D
 var _dust_gpu: GPUParticles3D
 var _punch_rings: Array[Dictionary] = []
+var _win_stickers: Array[Dictionary] = []
+var _sticker_rng := RandomNumberGenerator.new()
 
 var _time := 0.0
 var _crown_base_y := 3.35
@@ -82,6 +92,57 @@ func trigger_landing_dust(world_pos: Vector3) -> void:
 		_dust_gpu.emitting = true
 
 
+static func spawn_comic_sticker(parent: Node3D, world_pos: Vector3, keys: Array, sc: float, rng: RandomNumberGenerator) -> Dictionary:
+	if not is_instance_valid(parent) or keys.is_empty():
+		return {}
+	var pick := String(keys[rng.randi() % keys.size()])
+	var tex: Texture2D = COMIC_STICKERS.get(pick, null)
+	if tex == null:
+		return {}
+	var sp := Sprite3D.new()
+	sp.texture = tex
+	sp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sp.shaded = false
+	sp.no_depth_test = true
+	sp.transparent = true
+	sp.alpha_cut = SpriteBase3D.ALPHA_CUT_DISABLED
+	sp.render_priority = 16
+	sp.pixel_size = 0.0078 * sc
+	sp.position = world_pos + Vector3(rng.randf_range(-1.1, 1.1), 0.0, rng.randf_range(-0.9, 0.9))
+	sp.scale = Vector3.ONE * 0.25
+	parent.add_child(sp)
+	return {
+		"type": "sticker",
+		"node": sp,
+		"start_y": sp.position.y,
+		"ttl": 0.90,
+		"max_ttl": 0.90,
+	}
+
+
+static func step_comic_sticker(item: Dictionary, frac: float) -> void:
+	var node: Node3D = item.get("node")
+	if not is_instance_valid(node):
+		return
+	var pop_sc := 1.0
+	if frac < 0.16:
+		pop_sc = lerpf(0.25, 1.24, frac / 0.16)
+	elif frac < 0.34:
+		pop_sc = lerpf(1.24, 1.0, (frac - 0.16) / 0.18)
+	node.scale = Vector3.ONE * pop_sc
+	node.position.y = float(item["start_y"]) + 1.65 * sin(frac * PI * 0.5)
+	if node is Sprite3D:
+		(node as Sprite3D).modulate.a = 1.0 if frac < 0.68 else clampf((1.0 - frac) / 0.32, 0.0, 1.0)
+
+
+func trigger_win_sticker(world_pos: Vector3, keys: Array, sc: float = 1.20) -> void:
+	if _win_stickers.size() >= 5:
+		return
+	var entry := spawn_comic_sticker(self, world_pos, keys, sc, _sticker_rng)
+	if not entry.is_empty():
+		_win_stickers.append(entry)
+
+
 func step_effects(delta: float, active_idle: bool) -> void:
 	_time += delta
 	if is_instance_valid(_crown):
@@ -114,6 +175,16 @@ func step_effects(delta: float, active_idle: bool) -> void:
 		node.scale = Vector3(s, s, s)
 		var mat: StandardMaterial3D = item["mat"]
 		mat.albedo_color.a = 1.0 - frac
+	for i in range(_win_stickers.size() - 1, -1, -1):
+		var ws: Dictionary = _win_stickers[i]
+		var sn: Node = ws.get("node")
+		ws["ttl"] = float(ws["ttl"]) - delta
+		if not is_instance_valid(sn) or float(ws["ttl"]) <= 0.0:
+			if is_instance_valid(sn):
+				sn.queue_free()
+			_win_stickers.remove_at(i)
+			continue
+		step_comic_sticker(ws, 1.0 - float(ws["ttl"]) / float(ws["max_ttl"]))
 	if active_idle and is_instance_valid(_confetti_gpu) and not _confetti_gpu.emitting:
 		_confetti_gpu.emitting = true
 
@@ -124,6 +195,11 @@ func cleanup_effects() -> void:
 		if is_instance_valid(n):
 			n.queue_free()
 	_punch_rings.clear()
+	for ws in _win_stickers:
+		var sn: Node = ws.get("node")
+		if is_instance_valid(sn):
+			sn.queue_free()
+	_win_stickers.clear()
 	for gp in [_confetti_gpu, _fw_left, _fw_right, _punch_sparks, _dust_gpu]:
 		if is_instance_valid(gp):
 			gp.emitting = false

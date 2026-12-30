@@ -34,6 +34,7 @@ var _arena: Arena3D = null
 var _gameplay_cam: Camera3D = null
 var _spawned_replacement := false
 var _results_revealed := false
+var _is_local_winner := false
 
 var _did_intro_sfx := false
 var _did_hop_up := false
@@ -73,6 +74,7 @@ func begin_celebration(p_arena: Arena3D, p_gameplay_cam: Camera3D, p_winner_kart
 	_elapsed = 0.0
 	_idle_burst_timer = 0.0
 	_results_revealed = false
+	_is_local_winner = bool(p_summary.get("is_local_winner", false))
 	celebration_style = clampi(int(p_winner_profile.get("celebration", GameConfig.celebration_index if bool(p_summary.get("is_local_winner", false)) else 0)), 0, GameConfig.CELEBRATIONS.size() - 1)
 	_reset_milestones()
 
@@ -706,6 +708,8 @@ func _step_choreography(dt: float) -> void:
 		if _idle_burst_timer >= 3.4:
 			_idle_burst_timer = 0.0
 			victory_effects.trigger_fireworks()
+			if _is_local_winner and is_instance_valid(winner_kart):
+				victory_effects.trigger_win_sticker(winner_kart.global_position + Vector3(0.0, 4.1, 0.0), ["smash", "pow", "crash"], 1.15)
 
 	winner_kart.set_celebration_pose(
 		float(pose["body_y"]), float(pose["pitch"]), float(pose["roll"]),
@@ -716,7 +720,10 @@ func _step_choreography(dt: float) -> void:
 		float(pose["body_yaw"]), bool(pose["spin_gloves"]), float(pose["spin_scale"])
 	)
 	if pending_spark:
-		victory_effects.trigger_punch_sparks(winner_kart.get_celebration_glove_tip_world())
+		var tip := winner_kart.get_celebration_glove_tip_world()
+		victory_effects.trigger_punch_sparks(tip)
+		if _is_local_winner:
+			victory_effects.trigger_win_sticker(tip + Vector3(0.0, 1.3, 0.0), ["pow", "punch", "smash", "fist"], 1.24)
 	_prev_headlight = float(pose["headlight"])
 
 

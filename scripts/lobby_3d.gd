@@ -18,6 +18,7 @@ const ARENA_CARDS := [
 	preload("res://assets/volcano/preview.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
+	preload("res://assets/beach_arena/preview.png"),
 ]
 const GARAGE_ART := preload("res://assets/ui/garage/garage_environment.png")
 const GARAGE_CARD_IMAGES := [
@@ -32,6 +33,7 @@ const GARAGE_CARD_IMAGES := [
 	preload("res://assets/ui/garage/card_Apex_Horizon.png"),
 	preload("res://assets/ui/garage/card_Lynx_Raider.png"),
 	preload("res://assets/ui/garage/card_Practice_Kart.png"),
+	preload("res://assets/ui/garage/card_Punch_Muscle.png"),
 ]
 const WHEEL_EXTRA_IMAGES := [
 	preload("res://assets/ui/garage/wheel_volt.png"),
@@ -50,6 +52,7 @@ const ARENA_IMAGES := [
 	preload("res://assets/volcano/preview.png"),
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
+	preload("res://assets/beach_arena/preview.png"),
 ]
 
 const PARTS := preload("res://assets/ui/garage/equipment.png")
@@ -63,6 +66,7 @@ var _fleet_scroll_x := 0.0
 var _wheel_scroll_x := 0.0
 var _prof_fleet_scroll_x := 0.0
 var _prof_wheel_scroll_x := 0.0
+var _arena_scroll_x := 0.0
 var _match_dropdown := ""
 var _powers_modal_open := false
 var _home_modal := ""
@@ -177,7 +181,7 @@ func _sync_garage_stage_rect() -> void:
 	var left: float = m["left"]
 	var y: float = m["y"]
 	if _page == 0:
-		var stage_w := minf(w * 0.54, 720.0)
+		var stage_w := minf(w * 0.72, 940.0)
 		_garage_svc.position = Vector2((w - stage_w) * 0.5 + 32.0, y + 108.0)
 		_garage_svc.size = Vector2(stage_w, 520.0)
 		if is_instance_valid(_garage_backdrop):
@@ -357,11 +361,26 @@ func _light(world: Node3D, rot: Vector3, c: Color, energy: float, shadows: bool)
 	l.shadow_enabled = shadows
 	world.add_child(l)
 
+func _sync_stage_camera() -> void:
+	if not is_instance_valid(_stage_camera) or not _stage_camera.is_inside_tree():
+		return
+	var chassis: Dictionary = GameConfig.CHASSIS[clampi(GameConfig.body_index, 0, GameConfig.CHASSIS.size() - 1)]
+	var is_muscle := int(chassis.get("model_idx", -1)) == 9
+	if _page == 0:
+		_stage_camera.fov = 35.5
+		_stage_camera.look_at_from_position(Vector3(0.0, 4.6, 12.4), Vector3(0.0, 1.15, 0.0), Vector3.UP)
+	else:
+		_stage_camera.fov = 38.5 if is_muscle else 36.5
+		var cam_pos := Vector3(0.0, 5.1, 14.3) if is_muscle else Vector3(0.0, 4.6, 12.4)
+		_stage_camera.look_at_from_position(cam_pos, Vector3(0.0, 1.15, 0.0), Vector3.UP)
+
+
 func _refresh_preview_kart() -> void:
 	_preview_kart.setup_kart("", false, 0, GameConfig.body_index, GameConfig.paint_index, GameConfig.wheel_index, GameConfig.glove_index, GameConfig.trail_index)
 	_preview_kart.set_physics_process(false)
 	_preview_kart.position = Vector3.ZERO
 	_preview_kart.rotation.y = _turntable_yaw
+	_sync_stage_camera()
 	LanManager.sync_local_profile()
 
 
@@ -428,7 +447,7 @@ func _rebuild_ui() -> void:
 		_canvas.remove_child(old_shadow)
 		old_shadow.queue_free()
 	_deck.visible = _page == 1
-	_stage_camera.fov = 35.5 if _page == 0 else 36.5
+	_sync_stage_camera()
 	_garage_svc.visible = (_page == 0 or _page == 1)
 	_garage_backdrop.visible = (_page == 0 or _page == 1 or _page == 3 or _page == 4)
 	_dragging = false
@@ -1841,20 +1860,30 @@ func _build_match_setup_page() -> void:
 
 	UI.rect(_ui_root, Rect2(0.0, y + 52.0, w, maxf(668.0, h - y - 52.0)), Color("#05131e"))
 
-	# Left Column: Selected Arena hero showcase, 6 arena cards, Back to Garage CTA.
+	# Left Column: Selected Arena hero showcase, scrollable horizontal arena strip, Back to Garage CTA.
 	_arena_hero = MATCH_DD.selected_arena_frame(_ui_root, ARENA_IMAGES[GameConfig.arena_index], String(current["name"]), Rect2(lx, y + 60.0, lw, 412.0))
-	var ag := 6.0
-	var aw: float = (lw - ag * (GameConfig.ARENAS.size() - 1)) / GameConfig.ARENAS.size()
+	var ag := 8.0
+	var aw := 132.0
+	var arena_row := _make_h_carousel("Arena", Rect2(lx, y + 484.0, lw, 112.0), GameConfig.ARENAS.size(), aw, ag, "_arena_scroll_x", true)
 	for i in GameConfig.ARENAS.size():
 		var arena: Dictionary = GameConfig.ARENAS[i]
-		MATCH_SKIN.arena_card(_ui_root, "Arena%d" % i, String(arena["name"]), ARENA_CARDS[i], Rect2(lx + i * (aw + ag), y + 484.0, aw, 108.0), GameConfig.arena_index == i, func():
+		var ac_ref: Array = []
+		var card := MATCH_SKIN.arena_card(arena_row, "Arena%d" % i, String(arena["name"]), ARENA_CARDS[i], Rect2(0.0, 0.0, aw, 108.0), GameConfig.arena_index == i, func():
+			var cb_btn: Button = ac_ref[0]
+			if cb_btn.get_meta("swiped", false):
+				cb_btn.set_meta("swiped", false)
+				return
 			GameConfig.arena_index = i
 			_match_dropdown = ""
 			GameConfig.save_progress()
 			LanManager.sync_room_match_settings()
 			_rebuild_ui()
 		)
-	MATCH_SKIN.art_button(_ui_root, "BackButton", "BACK TO GARAGE", MATCH_BACK, Rect2(lx - 1.0, y + 610.0, minf(lw, 316.0), 62.0), func():
+		ac_ref.append(card)
+		card.custom_minimum_size = Vector2(aw, 108.0)
+		card.mouse_filter = Control.MOUSE_FILTER_PASS
+		_bind_card_swipe(card, arena_row.get_parent() as ScrollContainer)
+	MATCH_SKIN.art_button(_ui_root, "BackButton", "BACK TO GARAGE", MATCH_BACK, Rect2(lx - 1.0, y + 612.0, minf(lw, 316.0), 62.0), func():
 		_match_dropdown = ""
 		_page = 0
 		_rebuild_ui()
