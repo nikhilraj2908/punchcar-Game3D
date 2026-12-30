@@ -14,7 +14,7 @@ func check(ok:bool,message:String)->void:
 func _ready()->void:
 	GameConfig.muted=true
 	var expected_pits:=[5,0,0,0,5,0,4,4]
-	var expected_collisions:=[65,21,33,17,75,18,55,30]
+	var expected_collisions:=[65,21,33,17,75,18,55,116]
 	var expected_spawns:=[0,116,75,93,0,119,60,56]
 	for i in 8:
 		GameConfig.arena_index=i

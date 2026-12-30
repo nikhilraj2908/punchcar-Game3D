@@ -1,25 +1,12 @@
 extends Node3D
 ## Authoritative arena builder for Desert New (desert_arena_sharp.glb).
-## Centers the walled compound around origin, keeps full GLB visuals/ramps/containers,
-## registers exact vortex pits, builds optimized ground + obstacle physics, and seats 12 pickups.
+## Optimizes 118k-tri Ground into a 2-tri UV-matched quad and 90k-tri Concave mesh into
+## fast localized per-prop Box/Convex/small-Concave colliders so 12-car matches stay smooth.
 
 const GLB_SCENE := preload("res://assets/desert_new/desert_arena_sharp.glb")
 const VORTEX_SHADER := preload("res://assets/desert/desert_pit_vortex.gdshader")
 const ARENA_OFFSET := Vector3(-11.3, 0.0, 23.2)
 const RING_SECTORS := 36
-
-const COLLIDER_MESHES := [
-	"Barriers",
-	"Tyres",
-	"Container_BlueFront",
-	"Container_BlueLeft",
-	"Container_Orange",
-	"Container_Red",
-	"Container_Purple",
-	"Crates",
-	"Ramps",
-	"Barrels",
-]
 
 const OBSTACLE_CLUSTER_MESHES := [
 	"Container_BlueFront",
@@ -34,17 +21,12 @@ const OBSTACLE_CLUSTER_MESHES := [
 ]
 
 const SHADOW_CASTERS := [
-	"Barriers",
 	"Container_BlueFront",
 	"Container_BlueLeft",
 	"Container_Orange",
 	"Container_Red",
 	"Container_Purple",
 	"Crates",
-	"Barrels",
-	"Towers",
-	"Scenery_Rocks",
-	"Scenery_Cacti",
 ]
 
 var _pickup_spawns: Array[Vector3] = []
@@ -59,8 +41,14 @@ func build(arena) -> void:
 	model.position = ARENA_OFFSET
 	add_child(model)
 
+	# Strip all 12 high-poly StaticBody3Ds baked inside the GLB (e.g. 118k-tri Ground/StaticBody3D & 45k-tri Tyres/StaticBody3D)
+	for sb in model.find_children("*", "StaticBody3D", true, false):
+		sb.get_parent().remove_child(sb)
+		sb.queue_free()
+
 	_build_horizon_skirt()
 	var power_box_pts := _extract_mesh_clusters(model.find_child("PowerBoxes", true, false) as MeshInstance3D, model, 4.0)
+	_simplify_flat_ground(model)
 	_style_materials(model)
 
 	var bowl := StaticBody3D.new()
@@ -69,7 +57,7 @@ func build(arena) -> void:
 	bowl.collision_mask = 2
 	add_child(bowl)
 
-	# Flat ground collider (skips 118k Ground mesh triangles cleanly)
+	# 1. Single fast flat floor BoxShape3D (y = 0)
 	var fcol := CollisionShape3D.new()
 	var fbox := BoxShape3D.new()
 	fbox.size = Vector3(460.0, 2.0, 460.0)
@@ -77,27 +65,22 @@ func build(arena) -> void:
 	fcol.position = Vector3(0.0, -1.0, 0.0)
 	bowl.add_child(fcol)
 
-	# Exact playable obstacle & barrier concave mesh
-	var points := PackedVector3Array()
-	for cname in COLLIDER_MESHES:
-		var mi := model.find_child(cname, true, false) as MeshInstance3D
-		if mi == null or mi.mesh == null:
-			continue
-		var xf := _rel_xform(model, mi)
-		var faces := mi.mesh.get_faces()
-		for i in faces.size():
-			points.append(xf * faces[i])
+	# 2. Fast zero-triangle Box & Convex colliders for all containers, crates, ramps, barrels, and tyres
+	_add_oriented_box_collider(bowl, model, "Container_Orange")
+	_add_oriented_box_collider(bowl, model, "Container_Red")
+	_add_tunnel_container_colliders(bowl, model, "Container_BlueFront")
+	_add_tunnel_container_colliders(bowl, model, "Container_BlueLeft")
+	_add_tunnel_container_colliders(bowl, model, "Container_Purple")
+	_add_convex_cluster_colliders(bowl, model, "Ramps", 2.0)
+	_add_clustered_box_colliders(bowl, model, "Crates", 0.55)
+	_add_clustered_box_colliders(bowl, model, "Barrels", 0.85)
+	_add_clustered_box_colliders(bowl, model, "Tyres", 2.2)
 
-	if not points.is_empty():
-		var col := CollisionShape3D.new()
-		var mesh_col := ConcavePolygonShape3D.new()
-		mesh_col.backface_collision = false
-		mesh_col.set_faces(points)
-		col.shape = mesh_col
-		bowl.add_child(col)
-
-	# Tall invisible outer guard walls along the Barriers perimeter
+	# 4. Fast 24-segment perimeter walls directly around Barriers (zero barrier triangle mesh needed!)
 	var barrier_mi := model.find_child("Barriers", true, false) as MeshInstance3D
+	_build_interior_polygon(barrier_mi, model)
+	_add_sector_barrier_walls(bowl, barrier_mi, model)
+
 	var bmin := Vector3(-100.0, 0.0, -115.0)
 	var bmax := Vector3(100.0, 2.0, 115.0)
 	if barrier_mi != null and barrier_mi.mesh != null:
@@ -105,12 +88,6 @@ func build(arena) -> void:
 		if not bclusters.is_empty():
 			bmin = bclusters[0].position
 			bmax = bclusters[0].end
-	_add_guard_wall(bowl, Vector3((bmin.x + bmax.x) * 0.5, 14.0, bmin.z - 1.5), Vector3(bmax.x - bmin.x + 12.0, 28.0, 3.5))
-	_add_guard_wall(bowl, Vector3((bmin.x + bmax.x) * 0.5, 14.0, bmax.z + 1.5), Vector3(bmax.x - bmin.x + 12.0, 28.0, 3.5))
-	_add_guard_wall(bowl, Vector3(bmin.x - 1.5, 14.0, (bmin.z + bmax.z) * 0.5), Vector3(3.5, 28.0, bmax.z - bmin.z + 12.0))
-	_add_guard_wall(bowl, Vector3(bmax.x + 1.5, 14.0, (bmin.z + bmax.z) * 0.5), Vector3(3.5, 28.0, bmax.z - bmin.z + 12.0))
-
-	_build_interior_polygon(barrier_mi, model)
 
 	# Extract obstacle AABBs and register exact GLB vortex pits into arena.pits
 	_obstacle_aabbs.clear()
@@ -126,6 +103,243 @@ func build(arena) -> void:
 	arena.gate_yaws.clear()
 	arena.gate_shutters.clear()
 	arena.open_spawn_points = _compute_open_spawns(bmin, bmax)
+
+
+func _simplify_flat_ground(model: Node3D) -> void:
+	# Replace the 118,640-triangle Ground mesh with a 2-triangle quad keeping exact UV corners.
+	var gr := model.find_child("Ground", true, false) as MeshInstance3D
+	if gr == null or gr.mesh == null or gr.mesh.get_surface_count() == 0:
+		return
+	var mat := gr.get_active_material(0)
+	var arr := gr.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV]
+	if verts.is_empty():
+		return
+	var min_x := 1e9
+	var max_x := -1e9
+	var min_z := 1e9
+	var max_z := -1e9
+	for v in verts:
+		min_x = minf(min_x, v.x)
+		max_x = maxf(max_x, v.x)
+		min_z = minf(min_z, v.z)
+		max_z = maxf(max_z, v.z)
+	var corners := [
+		Vector3(min_x, 0.0, min_z),
+		Vector3(max_x, 0.0, min_z),
+		Vector3(max_x, 0.0, max_z),
+		Vector3(min_x, 0.0, max_z),
+	]
+	var corner_uvs: Array[Vector2] = [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]
+	if not uvs.is_empty():
+		for ci in 4:
+			var best_d := 1e18
+			var target: Vector3 = corners[ci]
+			for vi in verts.size():
+				var vp := verts[vi]
+				var d := (vp.x - target.x) * (vp.x - target.x) + (vp.z - target.z) * (vp.z - target.z)
+				if d < best_d:
+					best_d = d
+					corner_uvs[ci] = uvs[vi]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for idx in [0, 1, 2, 0, 2, 3]:
+		st.set_normal(Vector3.UP)
+		st.set_uv(corner_uvs[idx])
+		st.add_vertex(corners[idx])
+	var quad := st.commit()
+	gr.mesh = quad
+	if mat != null:
+		gr.set_surface_override_material(0, mat)
+
+
+func _add_clustered_box_colliders(bowl: StaticBody3D, model: Node3D, mesh_name: String, merge_gap: float) -> void:
+	var mi := model.find_child(mesh_name, true, false) as MeshInstance3D
+	if mi == null or mi.mesh == null:
+		return
+	var clusters := _extract_mesh_clusters(mi, model, merge_gap)
+	for ab in clusters:
+		var sz := ab.size.max(Vector3(0.4, 0.4, 0.4))
+		var col := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = sz
+		col.shape = b
+		col.position = ab.position + ab.size * 0.5
+		bowl.add_child(col)
+
+
+func _fit_oriented_rect(pts: PackedVector3Array) -> Dictionary:
+	var best_yaw := 0.0
+	var best_area := 1e18
+	var best_min := Vector2.ZERO
+	var best_max := Vector2.ZERO
+	for deg in range(0, 90, 2):
+		var a := deg_to_rad(float(deg))
+		var ca := cos(a)
+		var sa := sin(a)
+		var mnx := 1e9
+		var mxx := -1e9
+		var mnz := 1e9
+		var mxz := -1e9
+		for p in pts:
+			var rx := p.x * ca - p.z * sa
+			var rz := p.x * sa + p.z * ca
+			mnx = minf(mnx, rx)
+			mxx = maxf(mxx, rx)
+			mnz = minf(mnz, rz)
+			mxz = maxf(mxz, rz)
+		var area := (mxx - mnx) * (mxz - mnz)
+		if area < best_area:
+			best_area = area
+			best_yaw = a
+			best_min = Vector2(mnx, mnz)
+			best_max = Vector2(mxx, mxz)
+	return {"yaw": best_yaw, "min": best_min, "max": best_max}
+
+
+func _collect_mesh_verts(model: Node3D, mesh_name: String, min_y: float = -1e9) -> PackedVector3Array:
+	var mi := model.find_child(mesh_name, true, false) as MeshInstance3D
+	var out := PackedVector3Array()
+	if mi == null or mi.mesh == null:
+		return out
+	var xf := _rel_xform(model, mi)
+	for s in mi.mesh.get_surface_count():
+		var arr := mi.mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for v in verts:
+			var p := xf * v
+			if p.y >= min_y:
+				out.append(p)
+	return out
+
+
+func _add_oriented_box_collider(bowl: StaticBody3D, model: Node3D, mesh_name: String) -> void:
+	var pts := _collect_mesh_verts(model, mesh_name)
+	if pts.is_empty():
+		return
+	var max_y := -1e9
+	for p in pts:
+		max_y = maxf(max_y, p.y)
+	var fit := _fit_oriented_rect(pts)
+	var mn: Vector2 = fit["min"]
+	var mx: Vector2 = fit["max"]
+	var yaw := float(fit["yaw"])
+	var cen_rot := (mn + mx) * 0.5
+	var ca := cos(-yaw)
+	var sa := sin(-yaw)
+	var world_cen := Vector3(cen_rot.x * ca - cen_rot.y * sa, maxf(max_y, 1.0) * 0.5, cen_rot.x * sa + cen_rot.y * ca)
+	var col := CollisionShape3D.new()
+	var b := BoxShape3D.new()
+	b.size = Vector3(maxf(mx.x - mn.x, 0.8), maxf(max_y, 1.0), maxf(mx.y - mn.y, 0.8))
+	col.shape = b
+	col.transform = Transform3D(Basis(Vector3.UP, -yaw), world_cen)
+	bowl.add_child(col)
+
+
+func _add_tunnel_container_colliders(bowl: StaticBody3D, model: Node3D, mesh_name: String) -> void:
+	# Fit roof+upper body vertices (y > 5.0, avoiding flared open swing doors) so tunnel remains drivable inside.
+	var top_pts := _collect_mesh_verts(model, mesh_name, 5.0)
+	if top_pts.is_empty():
+		_add_oriented_box_collider(bowl, model, mesh_name)
+		return
+	var max_y := 9.2
+	for p in top_pts:
+		max_y = maxf(max_y, p.y)
+	var fit := _fit_oriented_rect(top_pts)
+	var mn: Vector2 = fit["min"]
+	var mx: Vector2 = fit["max"]
+	var yaw := float(fit["yaw"])
+	var sx := mx.x - mn.x
+	var sz := mx.y - mn.y
+	var along_z := sz >= sx
+	var width := sx if along_z else sz
+	var length := sz if along_z else sx
+	var cen_rot := (mn + mx) * 0.5
+	var ca := cos(-yaw)
+	var sa := sin(-yaw)
+	var world_cen := Vector3(cen_rot.x * ca - cen_rot.y * sa, 0.0, cen_rot.x * sa + cen_rot.y * ca)
+	var basis_y := Basis(Vector3.UP, -yaw)
+	if not along_z:
+		basis_y = Basis(Vector3.UP, -yaw + PI * 0.5)
+	var wall_t := 0.95
+	var roof_t := 1.0
+	for s: float in [-1.0, 1.0]:
+		var wall := CollisionShape3D.new()
+		var wb := BoxShape3D.new()
+		wb.size = Vector3(wall_t, max_y, length)
+		wall.shape = wb
+		var local_p := Vector3(s * (width * 0.5 - wall_t * 0.5), max_y * 0.5, 0.0)
+		wall.transform = Transform3D(basis_y, world_cen + basis_y * local_p)
+		bowl.add_child(wall)
+	var roof := CollisionShape3D.new()
+	var rb := BoxShape3D.new()
+	rb.size = Vector3(width, roof_t, length)
+	roof.shape = rb
+	roof.transform = Transform3D(basis_y, world_cen + basis_y * Vector3(0.0, max_y - roof_t * 0.5, 0.0))
+	bowl.add_child(roof)
+
+
+func _add_convex_cluster_colliders(bowl: StaticBody3D, model: Node3D, mesh_name: String, merge_gap: float) -> void:
+	var mi := model.find_child(mesh_name, true, false) as MeshInstance3D
+	if mi == null or mi.mesh == null:
+		return
+	var clusters := _extract_mesh_clusters(mi, model, merge_gap)
+	var all_pts := _collect_mesh_verts(model, mesh_name)
+	for ab in clusters:
+		var exp_ab := AABB(ab.position - Vector3.ONE * 0.25, ab.size + Vector3.ONE * 0.5)
+		var sub := PackedVector3Array()
+		for p in all_pts:
+			if exp_ab.has_point(p):
+				sub.append(p)
+		if sub.size() < 4:
+			continue
+		var cshape := ConvexPolygonShape3D.new()
+		cshape.points = sub
+		var col := CollisionShape3D.new()
+		col.shape = cshape
+		bowl.add_child(col)
+
+
+func _add_sector_barrier_walls(bowl: StaticBody3D, barrier_mi: MeshInstance3D, model: Node3D) -> void:
+	if barrier_mi == null or barrier_mi.mesh == null:
+		return
+	const SEGS := 24
+	var xf := _rel_xform(model, barrier_mi)
+	var min_pts: Array[Vector3] = []
+	var max_pts: Array[Vector3] = []
+	var has_seg := PackedByteArray()
+	min_pts.resize(SEGS)
+	max_pts.resize(SEGS)
+	has_seg.resize(SEGS)
+	for s in barrier_mi.mesh.get_surface_count():
+		var arr := barrier_mi.mesh.surface_get_arrays(s)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for v in verts:
+			var p := xf * v
+			var r := Vector2(p.x, p.z).length()
+			if r < 20.0:
+				continue
+			var ang := fposmod(atan2(p.z, p.x), TAU)
+			var seg := clampi(int(floor(ang / TAU * SEGS)), 0, SEGS - 1)
+			if has_seg[seg] == 0:
+				has_seg[seg] = 1
+				min_pts[seg] = p
+				max_pts[seg] = p
+			else:
+				min_pts[seg] = min_pts[seg].min(p)
+				max_pts[seg] = max_pts[seg].max(p)
+	for i in SEGS:
+		if has_seg[i] == 0:
+			continue
+		var mn := min_pts[i]
+		var mx := max_pts[i]
+		var col := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = Vector3(maxf(mx.x - mn.x, 1.4), 16.0, maxf(mx.z - mn.z, 1.4))
+		col.shape = b
+		col.position = Vector3((mn.x + mx.x) * 0.5, 8.0, (mn.z + mx.z) * 0.5)
+		bowl.add_child(col)
 
 
 func _rel_xform(model: Node3D, node: Node3D) -> Transform3D:
@@ -230,15 +444,6 @@ func _build_horizon_skirt() -> void:
 	mat.metallic = 0.0
 	skirt.material_override = mat
 	add_child(skirt)
-
-
-func _add_guard_wall(parent: StaticBody3D, at: Vector3, sz: Vector3) -> void:
-	var col := CollisionShape3D.new()
-	var sh := BoxShape3D.new()
-	sh.size = sz
-	col.shape = sh
-	col.position = at
-	parent.add_child(col)
 
 
 func _register_pits(arena, model: Node3D) -> void:

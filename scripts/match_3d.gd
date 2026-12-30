@@ -65,10 +65,12 @@ var _spectate_mode_prev: bool = false
 const RESPAWN_DELAY := 3.0
 var _respawn_countdown := 0.0
 var _skid_marks: Array[Dictionary] = []
+var _skid_slot_to_arr: PackedInt32Array = PackedInt32Array()
 var _skid_mesh: BoxMesh = null
 var _skid_mmi: MultiMeshInstance3D = null
 var _skid_ring_idx: int = 0
 var _smoke_items: Array[Dictionary] = []
+var _smoke_slot_to_arr: PackedInt32Array = PackedInt32Array()
 var _was_local_leader := false
 var _crown_sticker_timer := 0.0
 var _skid_smoke_mesh: Mesh = null
@@ -1359,7 +1361,13 @@ func _step_fx(delta: float) -> void:
 			if is_instance_valid(_skid_mmi) and _skid_mmi.multimesh != null:
 				_skid_mmi.multimesh.set_instance_transform(slot, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
 				_skid_mmi.multimesh.set_instance_color(slot, Color(0.0, 0.0, 0.0, 0.0))
-			_skid_marks.remove_at(i)
+			_skid_slot_to_arr[slot] = -1
+			var last_i := _skid_marks.size() - 1
+			if i != last_i:
+				var swapped: Dictionary = _skid_marks[last_i]
+				_skid_marks[i] = swapped
+				_skid_slot_to_arr[int(swapped["slot"])] = i
+			_skid_marks.pop_back()
 			continue
 		var life_frac := float(sm["ttl"]) / float(sm["max_ttl"])
 		if life_frac < 0.45 and is_instance_valid(_skid_mmi) and _skid_mmi.multimesh != null:
@@ -1374,7 +1382,13 @@ func _step_fx(delta: float) -> void:
 			if is_instance_valid(_smoke_mmi) and _smoke_mmi.multimesh != null:
 				_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(Basis().scaled(Vector3.ZERO), Vector3.ZERO))
 				_smoke_mmi.multimesh.set_instance_color(slot_s, Color(0.0, 0.0, 0.0, 0.0))
-			_smoke_items.remove_at(i)
+			_smoke_slot_to_arr[slot_s] = -1
+			var last_s := _smoke_items.size() - 1
+			if i != last_s:
+				var swapped_s: Dictionary = _smoke_items[last_s]
+				_smoke_items[i] = swapped_s
+				_smoke_slot_to_arr[int(swapped_s["slot"])] = i
+			_smoke_items.pop_back()
 			continue
 		var frac_s := 1.0 - float(smk["ttl"]) / float(smk["max_ttl"])
 		var pos_s: Vector3 = smk["pos"] + (smk["vel"] as Vector3) * delta
@@ -1388,6 +1402,12 @@ func _step_fx(delta: float) -> void:
 
 
 func _ensure_skid_pools() -> void:
+	if _skid_slot_to_arr.size() != MAX_SKID_MARKS:
+		_skid_slot_to_arr.resize(MAX_SKID_MARKS)
+		_skid_slot_to_arr.fill(-1)
+	if _smoke_slot_to_arr.size() != MAX_SMOKE_PUFFS:
+		_smoke_slot_to_arr.resize(MAX_SMOKE_PUFFS)
+		_smoke_slot_to_arr.fill(-1)
 	if is_instance_valid(_skid_mmi) and is_instance_valid(_smoke_mmi):
 		return
 	if _skid_mesh == null:
@@ -1448,6 +1468,10 @@ func _ensure_skid_pools() -> void:
 func _clear_skid_marks() -> void:
 	_skid_marks.clear()
 	_smoke_items.clear()
+	_skid_slot_to_arr.resize(MAX_SKID_MARKS)
+	_skid_slot_to_arr.fill(-1)
+	_smoke_slot_to_arr.resize(MAX_SMOKE_PUFFS)
+	_smoke_slot_to_arr.fill(-1)
 	_skid_ring_idx = 0
 	_smoke_ring_idx = 0
 	if is_instance_valid(_skid_mmi) and _skid_mmi.multimesh != null:
@@ -1480,14 +1504,16 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 	for wpos in wheels:
 		var slot := _skid_ring_idx
 		_skid_ring_idx = (_skid_ring_idx + 1) % MAX_SKID_MARKS
-		for j in range(_skid_marks.size() - 1, -1, -1):
-			if int(_skid_marks[j]["slot"]) == slot:
-				_skid_marks.remove_at(j)
-				break
 		var final_pos := wpos + norm * 0.085
 		_skid_mmi.multimesh.set_instance_transform(slot, Transform3D(basis_align.scaled(Vector3(width_scale, 1.0, 1.0)), final_pos))
 		_skid_mmi.multimesh.set_instance_color(slot, col)
-		_skid_marks.append({"slot": slot, "pos": final_pos, "col": col, "base_a": col.a, "ttl": 5.5, "max_ttl": 5.5})
+		var entry := {"slot": slot, "pos": final_pos, "col": col, "base_a": col.a, "ttl": 5.5, "max_ttl": 5.5}
+		var prev_arr := _skid_slot_to_arr[slot]
+		if prev_arr >= 0 and prev_arr < _skid_marks.size():
+			_skid_marks[prev_arr] = entry
+		else:
+			_skid_slot_to_arr[slot] = _skid_marks.size()
+			_skid_marks.append(entry)
 	if is_desert:
 		var dust_col := Color(0.95, 0.84, 0.65)
 		var puff_count := 2 if (intensity >= 0.45 or is_brake) else 1
@@ -1495,24 +1521,22 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 			var spawn_w: Vector3 = wheels[w_i] if puff_count == 2 else (left_pos if _rng.randf() < 0.5 else right_pos)
 			var slot_s := _smoke_ring_idx
 			_smoke_ring_idx = (_smoke_ring_idx + 1) % MAX_SMOKE_PUFFS
-			for j in range(_smoke_items.size() - 1, -1, -1):
-				if int(_smoke_items[j]["slot"]) == slot_s:
-					_smoke_items.remove_at(j)
-					break
 			var dm_alpha := clampf(0.42 + intensity * 0.30, 0.38, 0.72)
 			var p_s := spawn_w + norm * 0.32
 			var b_s := Basis.from_euler(Vector3(_rng.randf() * TAU, _rng.randf() * TAU, _rng.randf() * TAU))
 			var svel := norm * _rng.randf_range(1.8, 3.6) - fwd * _rng.randf_range(2.0, 4.6) + x_axis * _rng.randf_range(-1.7, 1.7)
 			_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(b_s.scaled(Vector3.ONE * 0.78), p_s))
 			_smoke_mmi.multimesh.set_instance_color(slot_s, Color(dust_col.r, dust_col.g, dust_col.b, dm_alpha))
-			_smoke_items.append({"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": dm_alpha, "col": dust_col, "s0": 0.78, "s1": 2.85, "vel": svel, "ttl": 0.62, "max_ttl": 0.62})
+			var smk_e := {"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": dm_alpha, "col": dust_col, "s0": 0.78, "s1": 2.85, "vel": svel, "ttl": 0.62, "max_ttl": 0.62}
+			var prev_s := _smoke_slot_to_arr[slot_s]
+			if prev_s >= 0 and prev_s < _smoke_items.size():
+				_smoke_items[prev_s] = smk_e
+			else:
+				_smoke_slot_to_arr[slot_s] = _smoke_items.size()
+				_smoke_items.append(smk_e)
 	elif _rng.randf() < (0.78 if is_brake else 0.50):
 		var slot_s := _smoke_ring_idx
 		_smoke_ring_idx = (_smoke_ring_idx + 1) % MAX_SMOKE_PUFFS
-		for j in range(_smoke_items.size() - 1, -1, -1):
-			if int(_smoke_items[j]["slot"]) == slot_s:
-				_smoke_items.remove_at(j)
-				break
 		var sm_alpha: float = 0.48 if is_brake else 0.34
 		var spawn_w: Vector3 = left_pos if _rng.randf() < 0.5 else right_pos
 		var p_s := spawn_w + norm * 0.25
@@ -1521,7 +1545,13 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 		var smk_col := Color(0.86, 0.90, 0.96)
 		_smoke_mmi.multimesh.set_instance_transform(slot_s, Transform3D(b_s.scaled(Vector3.ONE * 0.65), p_s))
 		_smoke_mmi.multimesh.set_instance_color(slot_s, Color(smk_col.r, smk_col.g, smk_col.b, sm_alpha))
-		_smoke_items.append({"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": sm_alpha, "col": smk_col, "s0": 0.65, "s1": 1.75, "vel": svel, "ttl": 0.45, "max_ttl": 0.45})
+		var smk_e := {"slot": slot_s, "pos": p_s, "basis": b_s, "base_a": sm_alpha, "col": smk_col, "s0": 0.65, "s1": 1.75, "vel": svel, "ttl": 0.45, "max_ttl": 0.45}
+		var prev_s := _smoke_slot_to_arr[slot_s]
+		if prev_s >= 0 and prev_s < _smoke_items.size():
+			_smoke_items[prev_s] = smk_e
+		else:
+			_smoke_slot_to_arr[slot_s] = _smoke_items.size()
+			_smoke_items.append(smk_e)
 
 
 func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
