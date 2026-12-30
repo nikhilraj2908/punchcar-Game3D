@@ -1,8 +1,8 @@
 shader_type spatial;
 uniform bool premium_surface=false;
-uniform sampler2D detail_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_color : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_rough : filter_linear_mipmap, repeat_enable;
 varying vec3 pos;
 void vertex(){pos=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;}
 void fragment(){

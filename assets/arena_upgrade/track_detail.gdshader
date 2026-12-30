@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode cull_back;
-uniform sampler2D base_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D base_tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_color : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_rough : filter_linear_mipmap, repeat_enable;
 uniform vec4 base_tint : source_color = vec4(1.0);
 uniform float strength = 0.32;
 uniform float normal_strength = 0.45;

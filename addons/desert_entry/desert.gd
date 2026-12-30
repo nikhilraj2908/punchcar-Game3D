@@ -144,7 +144,7 @@ func _build_ground_and_road(col_body: StaticBody3D) -> void:
 	var desert := MeshInstance3D.new()
 	desert.name = "DesertSandPlain"
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(960.0, 960.0)
+	pm.size = Vector2(330.0, 270.0)
 	desert.mesh = pm
 	desert.position = Vector3(0.0, 0.0, 0.0)
 	desert.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -405,18 +405,18 @@ func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, s
 			_add_part(root, Vector3(s * (hw - wall_t - 0.03), hh * 0.5, 0.0), Vector3(0.08, hh - 0.5, sz.z - 0.4), int_mat, false)
 			_add_box_col(col_body, pos, yaw, Vector3(wx, hh * 0.5, 0.0), Vector3(wall_t, hh, sz.z))
 			# Top & bottom steel side rails
-			_add_part(root, Vector3(wx, hh - 0.26, 0.0), Vector3(wall_t + 0.16, 0.52, sz.z + 0.2), trim_mat, true)
-			_add_part(root, Vector3(wx, 0.24, 0.0), Vector3(wall_t + 0.16, 0.48, sz.z + 0.2), trim_mat, true)
+			_add_part(root, Vector3(wx, hh - 0.26, 0.0), Vector3(wall_t + 0.16, 0.52, sz.z + 0.2), trim_mat, false)
+			_add_part(root, Vector3(wx, 0.24, 0.0), Vector3(wall_t + 0.16, 0.48, sz.z + 0.2), trim_mat, false)
 			# Corner ISO posts at both ends
 			for ez in [-1.0, 1.0]:
-				_add_part(root, Vector3(wx, hh * 0.5, ez * (hl - 0.35)), Vector3(wall_t + 0.22, hh, 0.72), trim_mat, true)
+				_add_part(root, Vector3(wx, hh * 0.5, ez * (hl - 0.35)), Vector3(wall_t + 0.22, hh, 0.72), trim_mat, false)
 
 		# Roof slab + collider (for camera raycast + overhead protection) + shadowed interior ceiling + top structural beams
 		_add_part(root, Vector3(0.0, hh - roof_t * 0.5, 0.0), Vector3(sz.x, roof_t, sz.z), ext_mat, true)
 		_add_box_col(col_body, pos, yaw, Vector3(0.0, hh - roof_t * 0.5, 0.0), Vector3(sz.x, roof_t, sz.z))
 		_add_part(root, Vector3(0.0, hh - roof_t - 0.04, 0.0), Vector3(sz.x - wall_t * 2.0, 0.10, sz.z - 0.2), int_mat, false)
 		for ez in [-1.0, 1.0]:
-			_add_part(root, Vector3(0.0, hh - 0.30, ez * (hl - 0.35)), Vector3(sz.x + 0.24, 0.65, 0.75), trim_mat, true)
+			_add_part(root, Vector3(0.0, hh - 0.30, ez * (hl - 0.35)), Vector3(sz.x + 0.24, 0.65, 0.75), trim_mat, false)
 
 		# Flush threshold steel floor plate inside tunnel so sand tracks blend right through
 		_add_part(root, Vector3(0.0, 0.03, 0.0), Vector3(sz.x - wall_t * 2.0, 0.06, sz.z + 0.6), _dark_steel_mat, false)
@@ -441,13 +441,13 @@ func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, s
 		_add_box_col(col_body, pos, yaw, Vector3(0.0, hh * 0.5, 0.0), sz)
 		# Frame beams & corner posts
 		for sx in [-1.0, 1.0]:
-			_add_part(root, Vector3(sx * (hw - 0.28), hh - 0.26, 0.0), Vector3(0.62, 0.56, sz.z + 0.18), trim_mat, true)
-			_add_part(root, Vector3(sx * (hw - 0.28), 0.24, 0.0), Vector3(0.62, 0.50, sz.z + 0.18), trim_mat, true)
+			_add_part(root, Vector3(sx * (hw - 0.28), hh - 0.26, 0.0), Vector3(0.62, 0.56, sz.z + 0.18), trim_mat, false)
+			_add_part(root, Vector3(sx * (hw - 0.28), 0.24, 0.0), Vector3(0.62, 0.50, sz.z + 0.18), trim_mat, false)
 			for ez in [-1.0, 1.0]:
-				_add_part(root, Vector3(sx * (hw - 0.28), hh * 0.5, ez * (hl - 0.32)), Vector3(0.66, hh + 0.08, 0.68), trim_mat, true)
+				_add_part(root, Vector3(sx * (hw - 0.28), hh * 0.5, ez * (hl - 0.32)), Vector3(0.66, hh + 0.08, 0.68), trim_mat, false)
 		for ez in [-1.0, 1.0]:
-			_add_part(root, Vector3(0.0, hh - 0.26, ez * (hl - 0.32)), Vector3(sz.x + 0.18, 0.56, 0.68), trim_mat, true)
-			_add_part(root, Vector3(0.0, 0.24, ez * (hl - 0.32)), Vector3(sz.x + 0.18, 0.50, 0.68), trim_mat, true)
+			_add_part(root, Vector3(0.0, hh - 0.26, ez * (hl - 0.32)), Vector3(sz.x + 0.18, 0.56, 0.68), trim_mat, false)
+			_add_part(root, Vector3(0.0, 0.24, ez * (hl - 0.32)), Vector3(sz.x + 0.18, 0.50, 0.68), trim_mat, false)
 			# Double door center seam + twin vertical galvanized steel locking bars
 			_add_part(root, Vector3(0.0, hh * 0.5, ez * (hl + 0.06)), Vector3(0.22, hh - 0.8, 0.12), _dark_steel_mat, false)
 			for bar_x in [-1.6, -0.8, 0.8, 1.6]:
@@ -458,41 +458,38 @@ func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, s
 
 func _build_wooden_crates_and_ramps(col_body: StaticBody3D) -> void:
 	var c_sz := 4.0
+	var crate_xforms: Array[Transform3D] = []
 	# 1. Center-left crate pyramid (-15, 0, 5)
 	_add_crate_stack(col_body, Vector3(-16.0, 0.0, 6.0), [
 		Vector3(0.0, 0.0, 0.0), Vector3(c_sz, 0.0, 0.0), Vector3(-c_sz, 0.0, 0.0),
 		Vector3(0.0, 0.0, c_sz), Vector3(c_sz * 0.5, c_sz, 0.0), Vector3(-c_sz * 0.5, c_sz, 0.0),
 		Vector3(0.0, c_sz * 2.0, 0.0),
-	], c_sz)
+	], c_sz, crate_xforms)
 	# 2. Left crate pyramid beside ramp (-54, 0, -14)
 	_add_crate_stack(col_body, Vector3(-54.0, 0.0, -14.0), [
 		Vector3(0.0, 0.0, 0.0), Vector3(c_sz, 0.0, 0.0), Vector3(0.0, 0.0, c_sz),
 		Vector3(0.0, c_sz, 0.0), Vector3(c_sz * 0.5, c_sz, c_sz * 0.5),
 		Vector3(0.0, c_sz * 2.0, 0.0),
-	], c_sz)
+	], c_sz, crate_xforms)
 	# 3. Upper-mid crate stack (8, 0, -34)
 	_add_crate_stack(col_body, Vector3(8.0, 0.0, -34.0), [
 		Vector3(0.0, 0.0, 0.0), Vector3(c_sz, 0.0, 0.0), Vector3(0.0, 0.0, -c_sz),
 		Vector3(0.0, c_sz, 0.0),
-	], c_sz)
+	], c_sz, crate_xforms)
+	var cmesh := BoxMesh.new()
+	cmesh.size = Vector3.ONE * c_sz
+	_batch(self, "WoodenCrateStacks", cmesh, _crate_mat, crate_xforms, true)
 
 	# Climbable wooden ramps (smooth ConvexPolygonShape3D wedge + slatted wood plank deck)
 	_add_wood_ramp(col_body, Vector3(-42.0, 0.0, -26.0), 0.08, Vector3(9.0, 3.4, 15.0))
 	_add_wood_ramp(col_body, Vector3(22.0, 0.0, -28.0), 0.0, Vector3(9.0, 3.4, 15.0))
 
 
-func _add_crate_stack(col_body: StaticBody3D, origin: Vector3, offsets: Array, c_sz: float) -> void:
-	var cmesh := BoxMesh.new()
-	cmesh.size = Vector3.ONE * c_sz
+func _add_crate_stack(col_body: StaticBody3D, origin: Vector3, offsets: Array, c_sz: float, crate_xforms: Array[Transform3D]) -> void:
 	for off in offsets:
 		var voff: Vector3 = off
 		var p := origin + Vector3(voff.x, voff.y + c_sz * 0.5, voff.z)
-		var mi := MeshInstance3D.new()
-		mi.mesh = cmesh
-		mi.position = p
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		mi.material_override = _crate_mat
-		add_child(mi)
+		crate_xforms.append(Transform3D(Basis(), p))
 		_add_box_col(col_body, Vector3.ZERO, 0.0, p, Vector3.ONE * c_sz)
 	_obstacle_boxes.append({"pos": origin, "yaw": 0.0, "hx": c_sz * 2.1, "hz": c_sz * 2.1})
 
@@ -566,7 +563,7 @@ func _add_wood_ramp(col_body: StaticBody3D, pos: Vector3, yaw: float, sz: Vector
 			cst.set_normal(Vector3(-1, 0, 0)); cst.add_vertex(t_front); cst.add_vertex(t_back); cst.add_vertex(t_top)
 		var cmi := MeshInstance3D.new()
 		cmi.mesh = cst.commit()
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cmi.material_override = cheek_mat
 		rnode.add_child(cmi)
 
@@ -715,7 +712,7 @@ func _build_exterior_dunes(sand_mat: ShaderMaterial) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var radial_steps := 12
 	var segs := 44
-	var r_inner := 142.0
+	var r_inner := 136.0
 	var r_outer := 465.0
 	for ri in radial_steps:
 		var t0 := float(ri) / float(radial_steps)
@@ -862,7 +859,7 @@ func _build_distant_mesas_and_flora() -> void:
 			var gp := p0.lerp(p1, f_step)
 			pole_xforms.append(Transform3D(Basis(Vector3.UP, yaw), Vector3(gp.x, 7.0, gp.y)))
 			arm_xforms.append(Transform3D(Basis(Vector3.UP, yaw + PI * 0.5), Vector3(gp.x, 12.8, gp.y)))
-	_batch(self, "RoadPowerPoles", pole_mesh, pole_mat, pole_xforms, true)
+	_batch(self, "RoadPowerPoles", pole_mesh, pole_mat, pole_xforms, false)
 	_batch(self, "RoadPowerArms", arm_mesh, pole_mat, arm_xforms, false)
 
 	# Outer Saguaro Cacti around the perimeter fence & roadside
@@ -896,14 +893,14 @@ func _build_distant_mesas_and_flora() -> void:
 		var tr := MeshInstance3D.new()
 		tr.mesh = trunk_m
 		tr.position = Vector3(0.0, 3.6, 0.0)
-		tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		tr.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		tr.material_override = cactus_mat
 		cnode.add_child(tr)
 		for arm_side in [-1.0, 1.0]:
 			var arm_v := MeshInstance3D.new()
 			arm_v.mesh = arm_m
 			arm_v.position = Vector3(arm_side * 1.4, 4.4 if arm_side > 0.0 else 3.8, 0.0)
-			arm_v.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			arm_v.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			arm_v.material_override = cactus_mat
 			cnode.add_child(arm_v)
 			var bridge := MeshInstance3D.new()
@@ -1020,7 +1017,7 @@ func _build_watchtowers() -> void:
 				leg.mesh = lbm
 				leg.position = Vector3(sx * 2.1, 8.0, sz * 2.1)
 				leg.rotation = Vector3(sz * 0.08, 0.0, -sx * 0.08)
-				leg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+				leg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				leg.material_override = wood_tower
 				tw.add_child(leg)
 		# Horizontal beams + X cross-braces + guard deck + canopy roof
@@ -1029,7 +1026,7 @@ func _build_watchtowers() -> void:
 				var spread := 4.4 if tier_y < 8.0 else 4.0
 				_add_part(tw, Vector3(0.0, tier_y, b_side * (spread * 0.5)), Vector3(spread, 0.34, 0.34), wood_tower, false)
 				_add_part(tw, Vector3(b_side * (spread * 0.5), tier_y, 0.0), Vector3(0.34, 0.34, spread), wood_tower, false)
-		_add_part(tw, Vector3(0.0, 15.8, 0.0), Vector3(6.4, 0.55, 6.4), wood_tower, true)
+		_add_part(tw, Vector3(0.0, 15.8, 0.0), Vector3(6.4, 0.55, 6.4), wood_tower, false)
 		for rs in [-1.0, 1.0]:
 			_add_part(tw, Vector3(0.0, 17.6, rs * 2.95), Vector3(6.2, 0.35, 0.35), wood_tower, false)
 			_add_part(tw, Vector3(rs * 2.95, 17.6, 0.0), Vector3(0.35, 0.35, 6.2), wood_tower, false)
@@ -1044,7 +1041,7 @@ func _build_watchtowers() -> void:
 		roof.mesh = rcm
 		roof.position = Vector3(0.0, 21.2, 0.0)
 		roof.rotation.y = PI * 0.25
-		roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		roof.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		roof.material_override = roof_tower
 		tw.add_child(roof)
 
@@ -1171,8 +1168,9 @@ func _build_wind() -> void:
 		var pos := Vector3(rng.randf_range(-108.0, 108.0), rng.randf_range(0.45, 3.2), rng.randf_range(-78.0, 78.0))
 		var sc := Vector3(rng.randf_range(0.75, 1.55), rng.randf_range(0.7, 1.35), 1.0)
 		var spd := rng.randf_range(16.0, 32.0)
-		_wind_streaks.append({"pos": pos, "sc": sc, "spd": spd, "yaw": wind_yaw, "phase": rng.randf() * TAU})
-		wmm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, wind_yaw).scaled(sc), pos))
+		var wbasis := Basis(Vector3.UP, wind_yaw).scaled(sc)
+		_wind_streaks.append({"pos": pos, "basis": wbasis, "spd": spd, "phase": rng.randf() * TAU})
+		wmm.set_instance_transform(i, Transform3D(wbasis, pos))
 	_wind_mmi.multimesh = wmm
 	add_child(_wind_mmi)
 
@@ -1190,7 +1188,7 @@ func _process(delta: float) -> void:
 			if p.x > 112.0: p.x = -112.0
 			if p.z < -82.0: p.z = 82.0
 			w["pos"] = p
-			_wind_mmi.multimesh.set_instance_transform(i, Transform3D(Basis(Vector3.UP, float(w["yaw"])).scaled(w["sc"]), p))
+			_wind_mmi.multimesh.set_instance_transform(i, Transform3D(w["basis"] as Basis, p))
 
 
 func check_boost_pads(_k: Node3D, _time_now: float) -> bool:

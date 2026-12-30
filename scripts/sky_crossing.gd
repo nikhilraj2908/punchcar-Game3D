@@ -35,6 +35,10 @@ func _ready() -> void:
 			Art.box(deck,"CeilingLight",Vector3(j*5-10,7.73,s*8),Vector3(3.7,.12,.55),led)
 	for j in 5:
 		Art.box(deck,"Divider",Vector3(0,9.04,j*5-10),Vector3(.32,.06,2.8),blue)
+	for child in find_children("*", "GeometryInstance3D", true, false):
+		var gi := child as GeometryInstance3D
+		if gi.name != "Road" and gi.name != "RampSurface":
+			gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _ramp(s: float) -> void:
 	var ramp := StaticBody3D.new()

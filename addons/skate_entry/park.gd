@@ -43,9 +43,22 @@ func build(arena) -> void:
 	_clean_skate_materials(model)
 	var collision := CollisionShape3D.new()
 	var mesh := ConcavePolygonShape3D.new()
-	mesh.backface_collision = true
+	mesh.backface_collision = false
 	var world_pts: PackedVector3Array = fit * points
-	mesh.set_faces(world_pts)
+	arena.open_spawn_points = Art.collect_flat_open_spawns(world_pts, Rect2(-114.0, -90.0, 228.0, 180.0), -0.35, 3.2, pickups())
+	var col_pts := PackedVector3Array()
+	for i in range(0, world_pts.size() - 2, 3):
+		var a := world_pts[i]; var b := world_pts[i + 1]; var c := world_pts[i + 2]
+		if minf(a.y, minf(b.y, c.y)) > 14.5:
+			continue
+		var cp := (b - a).cross(c - a)
+		if cp.length_squared() < 0.0025:
+			continue
+		# Fix the 30 inverted ground tris on y=0 so single-sided collision is 100% solid.
+		if cp.y > 0.01 and maxf(a.y, maxf(b.y, c.y)) < 1.5:
+			var tmp := b; b = c; c = tmp
+		col_pts.append(a); col_pts.append(b); col_pts.append(c)
+	mesh.set_faces(col_pts)
 	collision.shape = mesh
 	ground.add_child(collision)
 	for s in [-1,1]:
@@ -55,7 +68,6 @@ func build(arena) -> void:
 	arena.gate_positions.clear()
 	arena.gate_yaws.clear()
 	arena.gate_shutters.clear()
-	arena.open_spawn_points = Art.collect_flat_open_spawns(world_pts, Rect2(-114.0, -90.0, 228.0, 180.0), -0.35, 3.2, pickups())
 	# Keep asset credit visible in the environment.
 	for s in [-1,1]:
 		var label := Label3D.new()
@@ -131,14 +143,11 @@ func enter(_kart: Node3D, _index: int, _initial: bool) -> void:
 func _clean_skate_materials(model: Node3D) -> void:
 	var decal_mats: Dictionary = {}
 	var track_materials: Dictionary = {}
-	var track_root := model.find_child("TrackModels", true, false)
 	for mi_n in model.find_children("*", "MeshInstance3D", true, false):
 		var mi := mi_n as MeshInstance3D
 		if mi.mesh == null:
 			continue
-		var in_track: bool = track_root != null and track_root.is_ancestor_of(mi)
-		if not in_track:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		var is_decal_node := ("Decal" in mi.name) or ("Chalk" in mi.name) or (mi.get_parent() != null and "Decal" in mi.get_parent().name)
 		for s in mi.mesh.get_surface_count():
 			var mat := mi.get_active_material(s) as StandardMaterial3D

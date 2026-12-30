@@ -51,10 +51,18 @@ func build(arena) -> void:
 			if mi.mesh != null and "Safety_rail" in mi.name:
 				points.append_array(mi.global_transform * mi.mesh.get_faces())
 
+	var col_pts := PackedVector3Array()
+	for i in range(0, points.size() - 2, 3):
+		var a := points[i]; var b := points[i + 1]; var c := points[i + 2]
+		if minf(a.y, minf(b.y, c.y)) > 10.0:
+			continue
+		if (b - a).cross(c - a).length_squared() < 0.0025:
+			continue
+		col_pts.append(a); col_pts.append(b); col_pts.append(c)
 	var collision := CollisionShape3D.new()
 	var mesh := ConcavePolygonShape3D.new()
 	mesh.backface_collision = true
-	mesh.set_faces(points)
+	mesh.set_faces(col_pts)
 	collision.shape = mesh
 	bowl.add_child(collision)
 
@@ -122,7 +130,7 @@ func _style_antarctica_materials(model: Node3D) -> void:
 					var rough := .32 if frozen else .81
 					snow_tint[mname]=Upgrade.pbr_track(mat,2,tint,rough,.72 if frozen else .46,11.0)
 				mi.set_surface_override_material(s,snow_tint[mname])
-				if mname in ["Ice_pillar","cliff_arctic","snowRock_big_1"]:
+				if mname in ["snowRock_big_1"]:
 					mi.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 

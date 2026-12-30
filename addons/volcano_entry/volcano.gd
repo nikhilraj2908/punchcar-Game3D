@@ -14,6 +14,7 @@ var lanes: Array[Node3D] = []
 var entries: Array[Dictionary] = []
 var elapsed := 0.0
 var _handed_off := false
+static var _cone_shader: Shader = null
 
 
 func build(arena) -> void:
@@ -62,10 +63,18 @@ func build(arena) -> void:
 						points.append(b)
 						points.append(c)
 
+	var col_pts := PackedVector3Array()
+	for i in range(0, points.size() - 2, 3):
+		var a := points[i]; var b := points[i + 1]; var c := points[i + 2]
+		if minf(a.y, minf(b.y, c.y)) > 9.5:
+			continue
+		if (b - a).cross(c - a).length_squared() < 0.0025:
+			continue
+		col_pts.append(a); col_pts.append(b); col_pts.append(c)
 	var collision := CollisionShape3D.new()
 	var mesh := ConcavePolygonShape3D.new()
 	mesh.backface_collision = true
-	mesh.set_faces(points)
+	mesh.set_faces(col_pts)
 	collision.shape = mesh
 	bowl.add_child(collision)
 
@@ -169,8 +178,9 @@ func _build_distant_caldera() -> void:
 		c.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		c.rotation.y = rng.randf_range(0.0, TAU)
 	var cone_mat := ShaderMaterial.new()
-	var cone_sh := Shader.new()
-	cone_sh.code = """
+	if _cone_shader == null:
+		_cone_shader = Shader.new()
+		_cone_shader.code = """
 shader_type spatial;
 varying vec3 lpos;
 void vertex() { lpos = VERTEX; }
@@ -188,7 +198,7 @@ void fragment() {
 	ROUGHNESS = mix(0.94, 0.45, heat);
 }
 """
-	cone_mat.shader = cone_sh
+	cone_mat.shader = _cone_shader
 	var peak := Art.cylinder(sc, "DistantVolcano", Vector3(-115.0, 40.0, -320.0), 96.0, 24.0, 120.0, 20, cone_mat)
 	peak.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var caldera := Art.cylinder(sc, "CalderaGlow", Vector3(-115.0, 100.0, -320.0), 23.0, 23.0, 1.2, 24, lava)

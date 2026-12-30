@@ -22,7 +22,7 @@ float noise2(vec2 p) {
 float fbm(vec2 p) {
 	float v = 0.0;
 	float a = 0.5;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 3; i++) {
 		v += a * noise2(p);
 		p = p * 2.07 + vec2(11.3, 5.7);
 		a *= 0.5;
@@ -47,11 +47,10 @@ void sky() {
 		col = mix(horizon_dust, ground_col, smoothstep(0.0, -0.20, elev));
 	}
 
-	// Wispy wind-sheared desert cirrus clouds high above the mesas
+	// Wispy wind-sheared desert cirrus clouds high above the mesas (static so sky radiance caches once!)
 	if (elev > 0.01) {
 		vec2 cuv = dir.xz / (elev + 0.16);
 		cuv.x *= 0.52;
-		cuv += vec2(TIME * 0.008, TIME * 0.003);
 		float n = fbm(cuv * 1.45);
 		float cloud = smoothstep(0.50, 0.76, n) * smoothstep(0.01, 0.06, elev) * (1.0 - smoothstep(0.65, 0.95, elev));
 		vec3 cloud_col = mix(vec3(0.97, 0.92, 0.85), vec3(1.0, 0.98, 0.96), zenith_t);

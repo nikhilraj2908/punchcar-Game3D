@@ -5,9 +5,9 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap;
 uniform int style_mode = 0; // 0: trim sheet, 1: wall masonry, 2: fence lattice
 uniform float is_dome = 0.0;
 uniform float alpha_cutout = 0.0;
-uniform sampler2D detail_color : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D detail_rough : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_color : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_normal : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D detail_rough : filter_linear_mipmap, repeat_enable;
 varying vec3 wp;
 void vertex(){wp=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;}
 

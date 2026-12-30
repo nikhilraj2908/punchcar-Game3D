@@ -229,7 +229,7 @@ func _process(delta: float) -> void:
 			_power_toast.visible = false
 
 	_radar_timer += delta
-	if _radar_timer >= 0.042:
+	if _radar_timer >= 0.085:
 		_radar_timer = 0.0
 		if is_instance_valid(_radar):
 			_radar.queue_redraw()
@@ -352,18 +352,20 @@ func _process(delta: float) -> void:
 		var has_gun := is_instance_valid(player) and player.has_power(GameConfig.PowerType.MACHINE_GUN)
 		var has_spin := is_instance_valid(player) and player.has_power(GameConfig.PowerType.SPIN_360)
 		var held_p := player.held_power if is_instance_valid(player) else 0
-		var q_charge := int(roundf((player._punch_charge if is_instance_valid(player) else 0.0) * 50.0))
+		var q_charge := int(roundf((player._punch_charge if is_instance_valid(player) else 0.0) * 20.0))
 		var res_vis := is_instance_valid(_results_panel) and _results_panel.visible
-		var sig := "%d|%.1f,%.1f|%d|%d|%d|%d|%d|%d|%d" % [_joy_touch_id, _joy_knob.x, _joy_knob.y, int(punch_held), int(reverse_held), held_p, int(has_gun), int(has_spin), q_charge, int(res_vis)]
+		var jkx := int(roundf(_joy_knob.x * 0.5))
+		var jky := int(roundf(_joy_knob.y * 0.5))
+		var sig := "%d|%d,%d|%d|%d|%d|%d|%d|%d|%d" % [_joy_touch_id, jkx, jky, int(punch_held), int(reverse_held), held_p, int(has_gun), int(has_spin), q_charge, int(res_vis)]
 		if sig != _prev_controls_sig:
 			_prev_controls_sig = sig
 			_controls_layer.queue_redraw()
 	if is_instance_valid(_player_marker) and _player_marker.visible:
 		var cam := get_viewport().get_camera_3d()
 		var p_valid := is_instance_valid(player) and player.is_alive and not player.is_falling
-		var p_pos := (player.global_position * 20.0).round() if p_valid else Vector3.ZERO
-		var c_pos := (cam.global_position * 20.0).round() if cam else Vector3.ZERO
-		var c_fwd := (cam.global_basis.z * 50.0).round() if cam else Vector3.ZERO
+		var p_pos := (player.global_position * 2.0).round() if p_valid else Vector3.ZERO
+		var c_pos := (cam.global_position * 2.0).round() if cam else Vector3.ZERO
+		var c_fwd := (cam.global_basis.z * 12.0).round() if cam else Vector3.ZERO
 		var m_spin := int(p_valid and player.has_power(GameConfig.PowerType.SPIN_360))
 		var m_ext := int(roundf((player._glove_ext if p_valid else 0.0) * 10.0))
 		var m_sig := "%d|%s|%s|%s|%d|%d" % [int(p_valid), str(p_pos), str(c_pos), str(c_fwd), m_spin, m_ext]
@@ -391,23 +393,27 @@ func update_match_hud(time_val: float, alive: int, kos: int, frenzy: bool = fals
 func update_leaderboard(names: Array[String], kills: Array[int], paints: Array[int], local_idx: int = 0) -> void:
 	if not is_instance_valid(_lb_vbox):
 		return
-	for c in _lb_vbox.get_children():
-		c.queue_free()
 	var indices: Array[int] = []
 	for i in names.size():
 		indices.append(i)
 	indices.sort_custom(func(a: int, b: int) -> bool: return kills[a] > kills[b])
 	var shown := mini(4, indices.size())
-	for r in shown:
+	while _lb_vbox.get_child_count() < shown:
+		var nl := Label.new()
+		nl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		SKIN.label_style(nl)
+		nl.add_theme_font_size_override("font_size", 15)
+		_lb_vbox.add_child(nl)
+	for r in _lb_vbox.get_child_count():
+		var l := _lb_vbox.get_child(r) as Label
+		if r >= shown:
+			l.visible = false
+			continue
 		var idx: int = indices[r]
-		var l := Label.new()
+		l.visible = true
 		l.text = "#%d %s  (%d)" % [r + 1, names[idx], kills[idx]]
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		SKIN.label_style(l)
-		l.add_theme_font_size_override("font_size", 15)
 		var col: Color = Color("#00e5ff") if idx == local_idx else GameConfig.PAINTS[paints[idx] % GameConfig.PAINTS.size()]["glow"]
 		l.add_theme_color_override("font_color", col)
-		_lb_vbox.add_child(l)
 
 
 func show_countdown(txt: String) -> void:
@@ -1407,10 +1413,10 @@ class TouchOverlay extends Control:
 		ART.action_rim(self, joy, 105, ART.CYAN)
 		for i in 4:
 			var direction := Vector2.RIGHT.rotated(i*PI/2)
-			draw_line(joy+direction*83,joy+direction*98,ART.CYAN,3,true)
+			draw_line(joy+direction*83,joy+direction*98,ART.CYAN,3,false)
 		draw_circle(joy, 54, Color("#071521"))
-		draw_arc(joy,54,0,TAU,48,Color("#27687b"),1.3,true)
-		draw_line(joy,hud._joy_knob,Color(0.24,0.9,1,0.34),6,true)
+		draw_arc(joy,54,0,TAU,32,Color("#27687b"),1.3,false)
+		draw_line(joy,hud._joy_knob,Color(0.24,0.9,1,0.34),6,false)
 		ART.action_rim(self,hud._joy_knob,37,ART.CYAN,hud._joy_touch_id!=-1)
 		ART.centered(self,"STEER",joy+Vector2(0,130),18)
 
@@ -1427,11 +1433,11 @@ class TouchOverlay extends Control:
 		var charge: float = hud.player._punch_charge if is_instance_valid(hud.player) else 0.0
 		var tone := Color("#34d399") if has_gun else (Color("#fde047") if has_spin else (Color("#ff6b55") if hud.punch_held else Color("#ff4858")))
 		if has_spin and not has_gun:
-			draw_arc(punch, 116.0, 0.0, TAU, 64, Color(0.99, 0.88, 0.28, 0.35), 9.0, true)
+			draw_arc(punch, 116.0, 0.0, TAU, 36, Color(0.99, 0.88, 0.28, 0.35), 9.0, false)
 		ART.action_rim(self,punch,108,tone,hud.punch_held)
 		draw_circle(punch,96,Color(0.03,0.22,0.16,0.75) if has_gun else (Color(0.28,0.19,0.02,0.86) if has_spin else Color(0.28,0.035,0.055,0.8)))
 		if has_spin and not has_gun:
-			draw_arc(punch, 97.0, 0.0, TAU, 64, Color("#fef08a"), 2.6, true)
+			draw_arc(punch, 97.0, 0.0, TAU, 36, Color("#fef08a"), 2.6, false)
 			for i in 4:
 				var d4 := Vector2.RIGHT.rotated(float(i) * PI * 0.5)
 				var p4 := Vector2(-d4.y, d4.x)
@@ -1448,9 +1454,9 @@ class TouchOverlay extends Control:
 					s_base - p4 * 6.0,
 				])
 				draw_colored_polygon(arrow_pts, Color("#fde047"))
-				draw_polyline(arrow_pts + PackedVector2Array([arrow_pts[0]]), Color("#fffbeb"), 1.8, true)
+				draw_polyline(arrow_pts + PackedVector2Array([arrow_pts[0]]), Color("#fffbeb"), 1.8, false)
 		if charge > 0.02 and not has_gun:
-			draw_arc(punch, 102.0, -PI * 0.5, -PI * 0.5 + TAU * charge, 48, Color("#facc15"), 5.0, true)
+			draw_arc(punch, 102.0, -PI * 0.5, -PI * 0.5 + TAU * charge, 32, Color("#facc15"), 5.0, false)
 		ART.icon(self,ART.MACHINE_GUN if has_gun else ART.PUNCH,punch-Vector2(0,18),144 if not hud.punch_held else 132)
 		var p_label := "FIRE GUN" if has_gun else ("CHARGING..." if charge > 0.15 else ("360° PUNCH" if has_spin else "PUNCH"))
 		var p_sub := "HOLD TO FIRE" if has_gun else ("RELEASE TO HIT" if charge > 0.15 else ("4-WAY HIT!" if has_spin else "SPACE"))
@@ -1484,14 +1490,14 @@ class RadarView extends Control:
 		var c := size * 0.5
 		var r := size.x * 0.48
 		draw_circle(c, r, Color(0.04, 0.08, 0.14, 0.88))
-		draw_arc(c, r, 0, TAU, 36, Color("#61f4ff"), 2.2, true)
-		draw_arc(c, r-5, 0, TAU, 36, Color("#28536b"), 1.3, true)
+		draw_arc(c, r, 0, TAU, 28, Color("#61f4ff"), 2.2, false)
+		draw_arc(c, r-5, 0, TAU, 28, Color("#28536b"), 1.3, false)
 		for i in 4:
 			var d := Vector2.RIGHT.rotated(i*PI/2)
-			draw_line(c+d*(r-13),c+d*(r-3),Color("#61f4ff"),2,true)
-		draw_arc(c,r*0.50,0,TAU,28,Color(0.2,0.55,0.7,0.34),1,true)
-		draw_line(c-Vector2(r*0.69,0),c+Vector2(r*0.69,0),Color(0.2,0.55,0.7,0.3),1,true)
-		draw_line(c-Vector2(0,r*0.69),c+Vector2(0,r*0.69),Color(0.2,0.55,0.7,0.3),1,true)
+			draw_line(c+d*(r-13),c+d*(r-3),Color("#61f4ff"),2,false)
+		draw_arc(c,r*0.50,0,TAU,24,Color(0.2,0.55,0.7,0.34),1,false)
+		draw_line(c-Vector2(r*0.69,0),c+Vector2(r*0.69,0),Color(0.2,0.55,0.7,0.3),1,false)
+		draw_line(c-Vector2(0,r*0.69),c+Vector2(0,r*0.69),Color(0.2,0.55,0.7,0.3),1,false)
 		if arena == null:
 			return
 		var sx := r * 0.69 / Arena3D.PILOT.half_w()
@@ -1542,7 +1548,7 @@ class HitFeedbackOverlay extends Control:
 				var dir := Vector2(cos(ang), sin(ang))
 				var r0 := size.length() * (0.34 if hud._hit_is_mega else 0.40)
 				var r1 := size.length() * 0.56
-				draw_line(center + dir * r0, center + dir * r1, ray_col, 4.0 if hud._hit_is_mega else 2.5, true)
+				draw_line(center + dir * r0, center + dir * r1, ray_col, 4.0 if hud._hit_is_mega else 2.5, false)
 		else:
 			draw_rect(Rect2(Vector2.ZERO, size), Color(col.r, col.g, col.b, 0.18 * a))
 
@@ -1559,16 +1565,16 @@ class SmashBannerFX extends Control:
 				var r0 := 28.0
 				var r1 := size.x * 0.48
 				var ray_col := Color(0.99, 0.85, 0.18, 0.10) if i % 2 == 0 else Color(0.14, 0.86, 0.98, 0.08)
-				draw_line(c + Vector2(cos(ang), sin(ang) * 0.28) * r0, c + Vector2(cos(ang), sin(ang) * 0.28) * r1, ray_col, 3.0, true)
+				draw_line(c + Vector2(cos(ang), sin(ang) * 0.28) * r0, c + Vector2(cos(ang), sin(ang) * 0.28) * r1, ray_col, 3.0, false)
 			var sparks := [Vector2(34, 24), Vector2(size.x - 34, 26), Vector2(56, size.y - 22), Vector2(size.x - 56, size.y - 22)]
 			for si in sparks.size():
 				var sp: Vector2 = sparks[si]
 				var pulse := 6.0 + sin(anim_time * 9.0 + float(si) * 1.4) * 2.5
 				var col := Color("#facc15") if si % 2 == 0 else Color("#22d3ee")
-				draw_line(sp - Vector2(pulse, 0), sp + Vector2(pulse, 0), col, 2.2, true)
-				draw_line(sp - Vector2(0, pulse), sp + Vector2(0, pulse), col, 2.2, true)
+				draw_line(sp - Vector2(pulse, 0), sp + Vector2(pulse, 0), col, 2.2, false)
+				draw_line(sp - Vector2(0, pulse), sp + Vector2(0, pulse), col, 2.2, false)
 		else:
 			for i in 9:
 				var x := 44.0 + float(i) * ((size.x - 88.0) / 8.0)
 				var y := fmod(anim_time * 38.0 + float(i) * 19.0, maxf(24.0, size.y - 16.0))
-				draw_line(Vector2(x, y), Vector2(x - 2.0, minf(size.y - 6.0, y + 12.0)), Color(0.55, 0.62, 0.72, 0.20), 1.5, true)
+				draw_line(Vector2(x, y), Vector2(x - 2.0, minf(size.y - 6.0, y + 12.0)), Color(0.55, 0.62, 0.72, 0.20), 1.5, false)

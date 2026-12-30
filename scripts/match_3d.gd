@@ -41,6 +41,7 @@ var alive_karts: Array[Kart3D] = []
 var player_kart: Kart3D = null
 
 var _fx_items: Array[Dictionary] = []
+var _cam_ray_q: PhysicsRayQueryParameters3D = null
 var _cam_shake := 0.0
 var _pilot_look := Vector3.ZERO
 var _last_cam_target := Vector3.ZERO
@@ -76,8 +77,12 @@ var _crown_sticker_timer := 0.0
 var _skid_smoke_mesh: Mesh = null
 var _smoke_mmi: MultiMeshInstance3D = null
 var _smoke_ring_idx: int = 0
-const MAX_SKID_MARKS := 960
-const MAX_SMOKE_PUFFS := 360
+static var _spark_mesh: BoxMesh = null
+static var _ring_mesh: TorusMesh = null
+static var _bullet_mesh: SphereMesh = null
+const MAX_SKID_MARKS := 480
+const MAX_SMOKE_PUFFS := 180
+var _karts_released := false
 
 @onready var arena: Arena3D = $Arena3D
 @onready var karts_root: Node3D = $Karts
@@ -88,6 +93,9 @@ const MAX_SMOKE_PUFFS := 360
 
 func _ready() -> void:
 	_rng.randomize()
+	var vp := get_viewport()
+	if vp != null:
+		vp.mesh_lod_threshold = 4.0
 	arena.pit_entered.connect(_on_pit_entered)
 	arena.mystery_collected.connect(_on_mystery_collected)
 	arena.mystery_blocked.connect(_on_mystery_blocked)
@@ -171,6 +179,7 @@ func _host_start_online_round() -> void:
 
 func start_match() -> void:
 	_round_generation += 1
+	_karts_released = false
 	_last_leaderboard = ""
 	_camera_initialized = false
 	_survival_player_rank = 0
@@ -202,6 +211,7 @@ func start_match() -> void:
 	_skid_mmi = null
 	_smoke_mmi = null
 	_clear_skid_marks()
+	_ensure_skid_pools()
 	_local_crash_wreck = null
 	player_kart = null
 
@@ -416,9 +426,10 @@ func _process(delta: float) -> void:
 			if is_instance_valid(k):
 				k.set_physics_process(false)
 		return
-	else:
+	elif not _karts_released:
+		_karts_released = true
 		for k in alive_karts:
-			if is_instance_valid(k) and not k.is_physics_processing():
+			if is_instance_valid(k):
 				k.input_enabled = true
 				k.set_physics_process(true)
 
@@ -641,10 +652,14 @@ func _update_camera(delta: float) -> void:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
-			var rq := PhysicsRayQueryParameters3D.create(ray_from, desired_cam, 1)
-			rq.hit_from_inside = false
-			rq.hit_back_faces = true
-			var rh := world_3d.direct_space_state.intersect_ray(rq)
+			if _cam_ray_q == null:
+				_cam_ray_q = PhysicsRayQueryParameters3D.new()
+				_cam_ray_q.collision_mask = 1
+				_cam_ray_q.hit_from_inside = false
+				_cam_ray_q.hit_back_faces = true
+			_cam_ray_q.from = ray_from
+			_cam_ray_q.to = desired_cam
+			var rh := world_3d.direct_space_state.intersect_ray(_cam_ray_q)
 			if not rh.is_empty():
 				var hp: Vector3 = rh["position"]
 				var hit_n: Vector3 = rh["normal"]
@@ -871,11 +886,15 @@ func _on_gun_fired(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3) -> v
 
 
 func _spawn_bullet_fx(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3) -> void:
+	if _bullet_mesh == null:
+		_bullet_mesh = SphereMesh.new()
+		_bullet_mesh.radius = 0.28
+		_bullet_mesh.height = 0.56
+		_bullet_mesh.radial_segments = 8
+		_bullet_mesh.rings = 4
 	var b := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.28
-	sm.height = 0.56
-	b.mesh = sm
+	b.mesh = _bullet_mesh
+	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	b.position = muzzle_pos
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color("#34d399")
@@ -1154,6 +1173,9 @@ func _spawn_comic_sticker(pos: Vector3, keys: Array, sc: float = 1.0) -> void:
 
 
 func _spawn_sparks(pos: Vector3, col: Color, count: int) -> void:
+	if _spark_mesh == null:
+		_spark_mesh = BoxMesh.new()
+		_spark_mesh.size = Vector3(0.45, 0.45, 0.45)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col
 	mat.emission_enabled = true
@@ -1161,9 +1183,8 @@ func _spawn_sparks(pos: Vector3, col: Color, count: int) -> void:
 	mat.emission_energy_multiplier = 2.0
 	for _i in count:
 		var m := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.45, 0.45, 0.45)
-		m.mesh = bm
+		m.mesh = _spark_mesh
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		m.position = pos
 		m.material_override = mat
 		fx_root.add_child(m)
@@ -1172,11 +1193,15 @@ func _spawn_sparks(pos: Vector3, col: Color, count: int) -> void:
 
 
 func _spawn_shockwave(pos: Vector3, col: Color, radius: float) -> void:
+	if _ring_mesh == null:
+		_ring_mesh = TorusMesh.new()
+		_ring_mesh.inner_radius = 0.8
+		_ring_mesh.outer_radius = 1.15
+		_ring_mesh.rings = 24
+		_ring_mesh.ring_segments = 6
 	var m := MeshInstance3D.new()
-	var tm := TorusMesh.new()
-	tm.inner_radius = 0.8
-	tm.outer_radius = 1.15
-	m.mesh = tm
+	m.mesh = _ring_mesh
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.position = pos
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = col

@@ -450,23 +450,20 @@ func _build_environment() -> void:
 	sun.light_color = Color("#fffbeb")
 	sun.light_energy = 1.55
 	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if (is_arctic or is_volcano or is_snes or tid == "skatepark") else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 110.0
-	sun.shadow_blur=1.6
+	RenderingServer.directional_shadow_atlas_set_size(1024, false)
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 90.0 if is_desert else 74.0
+	sun.shadow_blur = 0.85
 	sun.directional_shadow_blend_splits = false
 	add_child(sun)
 	if is_desert:
-		RenderingServer.directional_shadow_atlas_set_size(2048, false)
 		sun.rotation_degrees = Vector3(-44.0, 38.0, 0.0)
 		sun.light_color = Color("#fff2d6")
 		sun.light_energy = 1.38
-		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-		sun.directional_shadow_max_distance = 125.0
 		sun.shadow_bias = 0.04
 		sun.shadow_normal_bias = 1.2
 		sun.shadow_blur = 0.70
 		sun.shadow_opacity = 0.78
-		sun.directional_shadow_blend_splits = false
 		return
 	if is_desert:
 		e.ambient_light_color = Color("#f6d2a4")
@@ -725,6 +722,7 @@ func _build_diagonal_bridge() -> void:
 		eb.size = Vector3(0.65, 0.12, deck_len)
 		edge.mesh = eb
 		edge.position = Vector3(sx * (BRIDGE_HALF_W - 0.4), BRIDGE_Y + 0.04, 0.0)
+		edge.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		edge.material_override = edge_mat
 		bridge_root.add_child(edge)
 
@@ -890,13 +888,14 @@ func _build_boost_pads() -> void:
 		var bm := BoxMesh.new()
 		bm.size = Vector3(8.2, 0.1, 12.0)
 		m.mesh = bm
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		m.material_override = VISUALS.material(Color("#0077b5") if GameConfig.arena_index==4 else Color("#14362f"),0.35,0.5)
 		area.add_child(m)
 		for lane in [-1.0,1.0]:
-			VISUALS.box(area,"BoostRail",Vector3(lane*3.6,0.12,0),Vector3(0.42,0.12,11.6),pad_mat)
+			VISUALS.box(area,"BoostRail",Vector3(lane*3.6,0.12,0),Vector3(0.42,0.12,11.6),pad_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for row in 3:
 			for sign_dir in [-1.0,1.0]:
-				VISUALS.box(area,"BoostChevron",Vector3(sign_dir*1.35,0.14,-3.8+row*3.3),Vector3(3.1,0.12,0.58),pad_mat,sign_dir*0.52)
+				VISUALS.box(area,"BoostChevron",Vector3(sign_dir*1.35,0.14,-3.8+row*3.3),Vector3(3.1,0.12,0.58),pad_mat,sign_dir*0.52).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		area.body_entered.connect(func(body: Node3D):
 			if match_active and network_authoritative and body.get("is_alive"):
@@ -953,6 +952,7 @@ func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: fl
 		cm.bottom_radius = 1.35
 		cm.height = 0.36
 		puck.mesh = cm
+		puck.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		puck.material_override = puck_mat
 		root.add_child(puck)
 
@@ -974,6 +974,7 @@ func spawn_tire_jam_elements(origin: Vector3, forward_dir: Vector3, duration: fl
 			spike.mesh = bm
 			spike.position.y = 0.22
 			spike.rotation.y = float(sp) * PI * 0.25
+			spike.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			spike.material_override = ice_mat
 			root.add_child(spike)
 
@@ -1009,6 +1010,7 @@ func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: 
 	cyl.height = 0.16
 	disc.mesh = cyl
 	disc.position = Vector3(0.0, 0.08, 0.0)
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var dmat := StandardMaterial3D.new()
 	dmat.albedo_color = Color("#080917") if not is_trap else Color("#020106")
 	dmat.emission_enabled = not is_trap
@@ -1116,6 +1118,7 @@ func _build_breakable_crates() -> void:
 		var sb := BoxMesh.new()
 		sb.size = Vector3(3.92, 0.55, 3.92)
 		strap.mesh = sb
+		strap.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		strap.material_override = trim_mat
 		body.add_child(strap)
 
@@ -1348,6 +1351,7 @@ func _spawn_cube_burst(entry: Dictionary) -> void:
 		return
 	var burst := MeshInstance3D.new()
 	burst.mesh = cube_ref.mesh
+	burst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var start_xform := cube_ref.global_transform
 	crates_root.add_child(burst)
 	burst.global_transform = start_xform
@@ -1399,14 +1403,15 @@ func _add_sky_jump(at: Vector3, yaw: float) -> void:
 	top.position.y = 1.5
 	top.rotation.x = atan2(3,14)
 	pad.add_child(top)
-	VISUALS.box(top,"BoostBlue",Vector3.ZERO,Vector3(13.8,.09,14.3),face)
-	VISUALS.box(pad,"ReturnSlope",Vector3(0,1.5,-10.5),Vector3(14,.1,7.61),shell).rotation.x = -atan2(3,7)
+	VISUALS.box(top,"BoostBlue",Vector3.ZERO,Vector3(13.8,.09,14.3),face).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	VISUALS.box(pad,"ReturnSlope",Vector3(0,1.5,-10.5),Vector3(14,.1,7.61),shell).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pad.get_node("ReturnSlope").rotation.x = -atan2(3,7)
 	for side in [-1,1]:
-		VISUALS.box(top,"AmberRail",Vector3(side*6.68,.06,0),Vector3(.58,.2,14.3),amber)
-		VISUALS.box(top,"LightRail",Vector3(side*6.14,.10,0),Vector3(.31,.14,14.3),cyan)
+		VISUALS.box(top,"AmberRail",Vector3(side*6.68,.06,0),Vector3(.58,.2,14.3),amber).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		VISUALS.box(top,"LightRail",Vector3(side*6.14,.10,0),Vector3(.31,.14,14.3),cyan).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for row in 3:
-			VISUALS.box(top,"JumpArrow",Vector3(side*2.36,.1,row*3.9-4),Vector3(5.7,.1,1.03),cyan,-side*.51)
-	VISUALS.box(top,"Lip",Vector3(0,.09,-6.9),Vector3(13.7,.16,.48),cyan)
+			VISUALS.box(top,"JumpArrow",Vector3(side*2.36,.1,row*3.9-4),Vector3(5.7,.1,1.03),cyan,-side*.51).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	VISUALS.box(top,"Lip",Vector3(0,.09,-6.9),Vector3(13.7,.16,.48),cyan).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _check_sky_jump(k: Kart3D) -> void:
 	var id := k.get_instance_id()
@@ -1483,12 +1488,15 @@ func _physics_process(delta: float) -> void:
 				pit_entered.emit(k, k.global_position, -1)
 				if k.is_falling:
 					continue
+		var kp := k.global_position
 		for p in pits:
 			if p.get("is_trap", false) and (int(p["owner_id"]) == k.get_instance_id() or (int(p.get("owner_roster", -1)) >= 0 and int(p.get("owner_roster", -1)) == k.roster_idx)):
 				continue
 			var pp: Vector3 = p["pos"]
-			var distance := Vector2(k.global_position.x - pp.x, k.global_position.z - pp.z).length()
-			if distance < float(p["radius"]) - 0.9 and k.global_position.y < 1.8:
+			var pr := float(p["radius"]) - 0.9
+			var pdx := kp.x - pp.x
+			var pdz := kp.z - pp.z
+			if pdx * pdx + pdz * pdz < pr * pr and kp.y < 1.8:
 				pit_entered.emit(k, pp, int(p["owner_id"]))
 				if k.is_falling:
 					break
@@ -1497,8 +1505,9 @@ func _physics_process(delta: float) -> void:
 			if int(h["owner_id"]) == k.get_instance_id():
 				continue
 			var hp: Vector3 = h["pos"]
-			var hd := Vector2(k.global_position.x - hp.x, k.global_position.z - hp.z).length()
-			if hd < 4.2 and k.global_position.y < 2.4:
+			var hdx := kp.x - hp.x
+			var hdz := kp.z - hp.z
+			if hdx * hdx + hdz * hdz < 17.64 and kp.y < 2.4:
 				if is_instance_valid(h["node"]):
 					h["node"].queue_free()
 				tire_jam_hazards.remove_at(hi)
@@ -1510,8 +1519,9 @@ func _physics_process(delta: float) -> void:
 			if not m["active"]:
 				continue
 			var mp: Vector3 = m["pos"]
-			var flat_dist := Vector2(k.global_position.x - mp.x, k.global_position.z - mp.z).length()
-			if flat_dist < 5.0 and absf(k.global_position.y - mp.y) < 3.6:
+			var mdx := kp.x - mp.x
+			var mdz := kp.z - mp.z
+			if mdx * mdx + mdz * mdz < 25.0 and absf(kp.y - mp.y) < 3.6:
 				if k.held_power != GameConfig.PowerType.NONE:
 					if k.is_player:
 						mystery_blocked.emit(k)

@@ -54,6 +54,12 @@ static func material(c: Color, metallic: float = 0.0, roughness: float = 0.6, em
 		m.emission_energy_multiplier = emission
 	return m
 
+static func _disable_shadows(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for c in node.get_children():
+		_disable_shadows(c)
+
 static func box(parent: Node3D, label: String, loc: Vector3, dims: Vector3, mat: Material, yaw: float = 0.0) -> MeshInstance3D:
 	var n := MeshInstance3D.new()
 	n.name = label
@@ -109,6 +115,7 @@ static func batch(parent: Node3D, label: String, dims: Vector3, mat: Material, t
 	for i in transforms.size():
 		multi.set_instance_transform(i, transforms[i])
 	n.multimesh = multi
+	n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(n)
 
 func build(index: int) -> void:
@@ -147,7 +154,7 @@ func build(index: int) -> void:
 			return
 	_floodlights()
 	for child_n in find_children("*", "GeometryInstance3D", true, false):
-		if child_n.name not in ["ArmoredWallPanels","CyberButtress","CyberTerraceRoof","CyberRecessedArmor"]:
+		if child_n.name != "ArmoredWallPanels":
 			(child_n as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _build_perimeter() -> void:
@@ -386,7 +393,8 @@ func _floodlights() -> void:
 			head.look_at(Vector3(0,8,0))
 			for row in 2:
 				for col in 5:
-					box(head,"Lamp",Vector3(-5.5+col*2.75,-1.55+row*3.1,-1.55),Vector3(2.35,2.55,0.55),lamp)
+					box(head,"Lamp",Vector3(-5.5+col*2.75,-1.55+row*3.1,-1.55),Vector3(2.35,2.55,0.55),lamp).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			box(self,"LightTowerBase",p+Vector3(0,2,0),Vector3(10,4,10),armor).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if false else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
 static func dress_pit(area: Node3D, disc: MeshInstance3D, radius: float) -> void:
 	var dark := material(Color("#111923"),0.65,0.5)
@@ -397,11 +405,12 @@ static func dress_pit(area: Node3D, disc: MeshInstance3D, radius: float) -> void
 	disc.position.y = -4.5
 	disc.material_override = core
 	var wall := cylinder(area,"RecessedShaft",Vector3(0,-2.2,0),radius-0.57,radius-0.57,4.4,48,dark)
+	wall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	(wall.mesh as CylinderMesh).cap_top = false
 	(wall.mesh as CylinderMesh).cap_bottom = false
 	dark.cull_mode = BaseMaterial3D.CULL_DISABLED
-	ring(area,"RimArmor",radius+1.0,1.1,0.13,dark)
-	ring(area,"InnerRimLight",radius-0.3,0.33,-0.15,hot)
+	ring(area,"RimArmor",radius+1.0,1.1,0.13,dark).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ring(area,"InnerRimLight",radius-0.3,0.33,-0.15,hot).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var ribs: Array[Transform3D] = []
 	for i in 24:
 		var a := TAU*i/24.0
@@ -420,25 +429,26 @@ static func dress_bridge(root: Node3D) -> void:
 			ramp.position = Vector3(0,3.79,50*direction)
 			ramp.rotation = Vector3(atan2(7.4,24),0 if direction>0 else PI,0)
 			for side in [-1,1]:
-				box(ramp,"GuideLight",Vector3(side*10.9,.03,0),Vector3(.54,.16,25.1),edge)
+				box(ramp,"GuideLight",Vector3(side*10.9,.03,0),Vector3(.54,.16,25.1),edge).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				for n in 3:
-					box(ramp,"Arrow",Vector3(side*3.4,.04,4*n-5),Vector3(7.8,.065,1.35),paint,-side*.46)
-				box(root,"DeckPaint",Vector3(side*10.2,7.44,0),Vector3(.72,.07,76),paint)
+					box(ramp,"Arrow",Vector3(side*3.4,.04,4*n-5),Vector3(7.8,.065,1.35),paint,-side*.46).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				box(root,"DeckPaint",Vector3(side*10.2,7.44,0),Vector3(.72,.07,76),paint).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	if PILOT.enabled():
 		var dark := material(Color("#253447"),.55,.50)
 		var warm_dull := material(Color("#d49340"),.30,.52)
 		for x in [-1.0,1.0]:
 			for j in 12:
 				var rib := box(root,"TrussBrace",Vector3(x*11.36,6.12,-34+j*6.2),Vector3(.32,.65,4.1),dark)
+				rib.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				rib.rotation.x = .16 if j%2==0 else -.16
-			box(root,"BridgeWheelEdge",Vector3(x*10.35,7.43,0),Vector3(.32,.07,75),warm_dull)
+			box(root,"BridgeWheelEdge",Vector3(x*10.35,7.43,0),Vector3(.32,.07,75),warm_dull).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for x in [-1.0,1.0]:
-		box(root,"BridgeSideArmor",Vector3(x*11.35,6.75,0),Vector3(0.4,1.0,76),shell)
-		box(root,"BridgeCyanEdge",Vector3(x*11.4,7.02,0),Vector3(0.46,0.28,76),edge)
+		box(root,"BridgeSideArmor",Vector3(x*11.35,6.75,0),Vector3(0.4,1.0,76),shell).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		box(root,"BridgeCyanEdge",Vector3(x*11.4,7.02,0),Vector3(0.46,0.28,76),edge).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for j in 10:
-			box(root,"BridgeAmberMarker",Vector3(x*11.45,6.48,-34+7.55*j),Vector3(0.45,0.28,2.8),warm)
+			box(root,"BridgeAmberMarker",Vector3(x*11.45,6.48,-34+7.55*j),Vector3(0.45,0.28,2.8),warm).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for z in [-31.0,31.0]:
-			box(root,"BridgePierFoot",Vector3(x*10.2,0.22,z),Vector3(3.3,0.44,3.3),shell)
+			box(root,"BridgePierFoot",Vector3(x*10.2,0.22,z),Vector3(3.3,0.44,3.3),shell).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 func _oval(parent: Node3D, pos: Vector3, radii: Vector3, mat: Material) -> void:
 	var mesh := SphereMesh.new()
@@ -463,6 +473,7 @@ func _sky_deck() -> void:
 	var fins: Array[Transform3D] = []
 	var plants: Array[Transform3D] = []
 	var far_towers: Array[Transform3D] = []
+	var canopy_leaves := material(Color("#78bb32"))
 	for i in 68:
 		var a := TAU*i/68.0
 		var pos := Vector3(312*cos(a),0,260*sin(a))
@@ -473,9 +484,9 @@ func _sky_deck() -> void:
 			h = rng.randf_range(-17,-6)
 		var w := rng.randf_range(24,46)
 		if i%7 == 0:
-			cylinder(self,"PanoramaTower",pos+Vector3.UP*(h-92)*.5,w*.52,w*.52,h+92,28,curved)
+			cylinder(self,"PanoramaTower",pos+Vector3.UP*(h-92)*.5,w*.52,w*.52,h+92,28,curved).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for level in 5:
-				cylinder(self,"SkyTerrace",pos+Vector3.UP*(h-20*level),w*.54,w*.54,1.7,28,white)
+				cylinder(self,"SkyTerrace",pos+Vector3.UP*(h-20*level),w*.54,w*.54,1.7,28,white).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		else:
 			for level in range(-4,2):
 				var size := Vector3(w+1,1.35,w+1)
@@ -492,15 +503,15 @@ func _sky_deck() -> void:
 			add_child(planter)
 			planter.position = pos+Vector3.UP*(h+1)
 			planter.rotation.y = -atan2(pos.z,pos.x)
-			box(planter,"Planter",Vector3(-w*.34,0,0),Vector3(5,2,w*.63),white)
-			var leaves := material(Color("#78bb32"))
+			box(planter,"Planter",Vector3(-w*.34,0,0),Vector3(5,2,w*.63),white).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for k in 4:
-				var tree := cylinder(planter,"Canopy",Vector3(-w*.34,4,(k-1.5)*w*.15),3.6,1.7,rng.randf_range(5,8),7,leaves)
+				var tree := cylinder(planter,"Canopy",Vector3(-w*.34,4,(k-1.5)*w*.15),3.6,1.7,rng.randf_range(5,8),7,canopy_leaves)
 				tree.rotation.y = k*.45
+				tree.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if i%9==0:
 			for t in 3:
-				box(self,"Crown",pos+Vector3.UP*(h+7+t*12),Vector3(w*(.74-.18*t),13,w*(.74-.18*t)),panes)
-			cylinder(self,"Spire",pos+Vector3.UP*(h+49),1.5,.12,25,8,white)
+				box(self,"Crown",pos+Vector3.UP*(h+7+t*12),Vector3(w*(.74-.18*t),13,w*(.74-.18*t)),panes).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			cylinder(self,"Spire",pos+Vector3.UP*(h+49),1.5,.12,25,8,white).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	batch(self,"CurtainWalls",Vector3.ONE,panes,far_towers)
 	batch(self,"SkylineBands",Vector3.ONE,white,bands)
 	batch(self,"FacadeFins",Vector3.ONE,metal,fins)
@@ -509,37 +520,59 @@ func _sky_deck() -> void:
 	var foliage := material(Color("#77b629"))
 	var palm := material(Color("#13a168"))
 	var soil := material(Color("#334f46"))
+	var bush_sph := SphereMesh.new(); bush_sph.radial_segments = 14; bush_sph.rings = 7
+	var frond_cyl := CylinderMesh.new(); frond_cyl.top_radius = 0.04; frond_cyl.bottom_radius = 0.97; frond_cyl.height = 5.4; frond_cyl.radial_segments = 5
+	var bush_f: Array[Transform3D] = []; var bush_p: Array[Transform3D] = []
+	var frond_f: Array[Transform3D] = []; var frond_p: Array[Transform3D] = []
 	for sx in [-1,1]:
 		for sz in [-1,1]:
 			var base := Vector3(160*sx,8.8,125*sz)
-			box(self,"Terrace",base-Vector3.UP*5,Vector3(26,10,9),white)
-			box(self,"Soil",base,Vector3(24,.6,8),soil)
+			box(self,"Terrace",base-Vector3.UP*5,Vector3(26,10,9),white).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			box(self,"Soil",base,Vector3(24,.6,8),soil).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			for n in 7:
-				_oval(self,base+Vector3(3*n-9,1,0),Vector3(2.7,2.3,2.6),foliage if n%2 else palm)
+				var bf := Transform3D(Basis.from_scale(Vector3(5.4,4.6,5.2)), base+Vector3(3*n-9,1,0))
+				if n%2: bush_p.append(bf)
+				else: bush_f.append(bf)
 			for n in [-1,1]:
 				var stem := base+Vector3(7*n,0,0)
-				cylinder(self,"Palm",stem+Vector3.UP*4,.46,.29,8,8,soil)
+				cylinder(self,"Palm",stem+Vector3.UP*4,.46,.29,8,8,soil).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 				for leaf in 7:
 					var a := TAU*leaf/7.0
-					var frond := cylinder(self,"Frond",stem+Vector3(cos(a)*2.1,7.7,sin(a)*2.1),.97,.04,5.4,5,palm if leaf%2 else foliage)
-					frond.rotation = Vector3(0,-a,-1.74)
+					var fb := Basis.from_euler(Vector3(0,-a,-1.74))
+					var fx := Transform3D(fb, stem+Vector3(cos(a)*2.1,7.7,sin(a)*2.1))
+					if leaf%2: frond_p.append(fx)
+					else: frond_f.append(fx)
+	UPGRADE.batch_mesh(self,"PalmBushesA",bush_sph,bush_f); UPGRADE.batch_mesh(self,"PalmBushesB",bush_sph,bush_p)
+	var b_m1 := get_node("PalmBushesA") as MultiMeshInstance3D; if b_m1: b_m1.material_override = foliage
+	var b_m2 := get_node("PalmBushesB") as MultiMeshInstance3D; if b_m2: b_m2.material_override = palm
+	UPGRADE.batch_mesh(self,"PalmFrondsA",frond_cyl,frond_f); UPGRADE.batch_mesh(self,"PalmFrondsB",frond_cyl,frond_p)
+	var f_m1 := get_node("PalmFrondsA") as MultiMeshInstance3D; if f_m1: f_m1.material_override = foliage
+	var f_m2 := get_node("PalmFrondsB") as MultiMeshInstance3D; if f_m2: f_m2.material_override = palm
+	var crane_braces: Array[Transform3D] = []
+	var crane_jibs: Array[Transform3D] = []
 	for side in [-1.0,1.0]:
 		var crane := Node3D.new()
 		add_child(crane)
 		crane.position = Vector3(107*side,0,-195*side)
 		crane.rotation.y = PI if side < 0 else 0.0
+		var cr_b := Basis(Vector3.UP, crane.rotation.y)
 		for x in [-3,3]:
 			box(crane,"Mast",Vector3(x,0,0),Vector3(1.4,164,3),orange)
 		for j in 14:
-			box(crane,"Brace",Vector3(0,j*6,0),Vector3(8.5,1,2),orange).rotation.z = PI/4 if j%2 else -PI/4
+			var lp := Vector3(0,j*6,0)
+			crane_braces.append(Transform3D(cr_b * Basis(Vector3.FORWARD, PI/4 if j%2 else -PI/4), crane.position + cr_b * lp))
 		box(crane,"Jib",Vector3(-23,69,0),Vector3(94,4,5),orange)
 		for n in 22:
-			box(crane,"JibBrace",Vector3(-68+n*4.2,73,0),Vector3(6.2,.7,1),orange).rotation.z = PI/4 if n%2 else -PI/4
+			var jp := Vector3(-68+n*4.2,73,0)
+			crane_jibs.append(Transform3D(cr_b * Basis(Vector3.FORWARD, PI/4 if n%2 else -PI/4), crane.position + cr_b * jp))
 		box(crane,"UpperRail",Vector3(-23,75,0),Vector3(94,.85,2),orange)
 		box(crane,"Ballast",Vector3(18,63,0),Vector3(10,8,6),metal)
 		box(crane,"Cab",Vector3(-6,64,0),Vector3(7,6,6),armor)
 		box(crane,"Cable",Vector3(-55,54,0),Vector3(0.5,26,0.5),metal)
 		box(crane,"Cargo",Vector3(-55,38,0),Vector3(12,6,6),orange)
+		_disable_shadows(crane)
+	batch(self,"CraneTowerBraces",Vector3(8.5,1,2),orange,crane_braces)
+	batch(self,"CraneJibBraces",Vector3(6.2,.7,1),orange,crane_jibs)
 	var ship := Node3D.new()
 	ship.name = "SkyDeckBlimp"
 	add_child(ship)
@@ -556,6 +589,7 @@ func _sky_deck() -> void:
 		hoop.rotation.z=PI*.5
 		hoop.position.x=x
 	box(ship,"Keel",Vector3(0,-19.6,0),Vector3(18,.7,8),orange)
+	_disable_shadows(ship)
 	var drift := ship.create_tween().set_loops()
 	drift.tween_property(ship,"position:x",65.0,35.0).set_trans(Tween.TRANS_SINE)
 	drift.tween_property(ship,"position:x",-50.0,35.0).set_trans(Tween.TRANS_SINE)

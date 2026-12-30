@@ -162,6 +162,16 @@ var _muscle_celebration: Node3D = null
 var _hull_width := 3.45
 var _hull_len := 4.8
 var _steer_base_y := 0.72
+var _ai_decision_cd := 0.0
+var _ai_steer_cached := Vector2.ZERO
+var _ai_sought_box := false
+var _ground_ray_q: PhysicsRayQueryParameters3D = null
+var _skid_ray_q: PhysicsRayQueryParameters3D = null
+var _ai_ray_q: PhysicsRayQueryParameters3D = null
+var _any_power_vis := false
+var _nitro_vis_cd := 0.0
+static var _practice_recolor_shader: Shader = null
+static var _shadow_proxy_mesh: BoxMesh = null
 
 
 func _is_skatepark_arena() -> bool:
@@ -179,7 +189,7 @@ func _is_desert_arena() -> bool:
 func _configure_floor_physics() -> void:
 	var is_skate := _is_skatepark_arena()
 	floor_max_angle = deg_to_rad(84.0 if is_skate else 52.0)
-	floor_snap_length = 1.85 if is_skate else 0.85
+	floor_snap_length = (1.75 if is_player else 1.45) if is_skate else 0.85
 	floor_constant_speed = is_skate
 	floor_stop_on_slope = true
 
@@ -192,9 +202,9 @@ func _ready() -> void:
 
 
 func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p_paint: int, p_wheel: int, p_glove: int, p_trail: int = 0, p_peer_id: int = 0, p_spd: int = -1, p_pnc: int = -1, p_trn: int = -1, p_max_hp: float = -1.0, p_power_bonus: float = -1.0, p_boost_spd: float = -1.0, p_boost_dur: float = -1.0) -> void:
-	_configure_floor_physics()
 	kart_name = p_name
 	is_player = p_is_player
+	_configure_floor_physics()
 	roster_idx = p_roster
 	peer_id = p_peer_id
 	is_human_remote = false
@@ -203,6 +213,9 @@ func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p
 	_rng.seed = int(Time.get_ticks_usec()) ^ (p_roster * 7919 + 13)
 	_ai_flank_sign = -1.0 if (p_roster % 2 == 0) else 1.0
 	_ai_timer = float(p_roster % 5) * 0.22
+	_ai_decision_cd = 0.0
+	_ai_steer_cached = Vector2.ZERO
+	_ai_sought_box = false
 	_ai_roam_timer = 0.0
 	_ai_progress_timer = 0.0
 	_ai_progress_pos = Vector3.ZERO
@@ -320,8 +333,21 @@ func build_visuals() -> void:
 		for idx in 4:
 			var wp: Node3D = [_steer_fl, _steer_fr, rl, rr][idx]
 			var w := _create_wheel_mesh(wheel_cfg, rear_sc if idx >= 2 else 1.0)
+			_disable_shadows_recursive(w)
 			wp.add_child(w)
 			_wheel_meshes.append(w)
+
+	if not is_player and not kart_name.is_empty():
+		_disable_shadows_recursive(_body_root)
+		if _shadow_proxy_mesh == null:
+			_shadow_proxy_mesh = BoxMesh.new()
+		var proxy := MeshInstance3D.new()
+		proxy.name = "BotShadowProxy"
+		proxy.mesh = _shadow_proxy_mesh
+		proxy.scale = Vector3(hull_w * 0.88, 1.35, hull_l * 0.92)
+		proxy.position = Vector3(0.0, 0.95, 0.0)
+		proxy.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		_body_root.add_child(proxy)
 
 	var collider := get_node("CollisionShape3D") as CollisionShape3D
 	# Analytical capsule along Z gives C1-smooth ramp climbing and faster physics than a convex mesh.
@@ -693,6 +719,7 @@ func _add_box(parent: Node3D, pos: Vector3, sz: Vector3, mat: Material) -> MeshI
 	b.size = sz
 	m.mesh = b
 	m.position = pos
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	m.material_override = mat
 	parent.add_child(m)
 	return m
@@ -902,8 +929,9 @@ func _setup_practice_kart(practice_body: Node3D, paint: Dictionary, wheel_cfg: D
 	var custom_paint := not prim_col.is_equal_approx(Color("#0bc9e6"))
 
 	# Keep crisp baked atlas PBR by default; selectively recolor royal blue shell panels when customized.
-	var recolor_shader := Shader.new()
-	recolor_shader.code = """
+	if _practice_recolor_shader == null:
+		_practice_recolor_shader = Shader.new()
+		_practice_recolor_shader.code = """
 shader_type spatial;
 uniform sampler2D albedo_tex : source_color;
 uniform vec4 paint_col : source_color;
@@ -922,7 +950,7 @@ void fragment() {
 }
 """
 	var paint_shader := ShaderMaterial.new()
-	paint_shader.shader = recolor_shader
+	paint_shader.shader = _practice_recolor_shader
 	paint_shader.set_shader_parameter("paint_col", prim_col)
 	paint_shader.set_shader_parameter("rough_val", 0.42)
 	paint_shader.set_shader_parameter("metal_val", 0.28)
@@ -1705,7 +1733,7 @@ func get_celebration_bounds_extent() -> Vector3:
 	return Vector3(_hull_width + 0.9, 2.9, _hull_len + 2.2)
 
 
-func _update_nitro_visuals(preview_mode: bool = false) -> void:
+func _update_nitro_visuals(preview_mode: bool = false, step_accents: bool = true) -> void:
 	if _nitro_flames.is_empty():
 		return
 	var spd := maxf(Vector2(velocity.x, velocity.z).length(), absf(speed))
@@ -1745,7 +1773,8 @@ func _update_nitro_visuals(preview_mode: bool = false) -> void:
 		var root: Node3D = entry["root"]
 		if not is_instance_valid(root):
 			continue
-		root.visible = not hidden
+		if root.visible != (not hidden):
+			root.visible = not hidden
 		if hidden:
 			continue
 		var ph: float = float(entry["phase"])
@@ -1753,13 +1782,20 @@ func _update_nitro_visuals(preview_mode: bool = false) -> void:
 		var r_pulse := 1.0 + 0.045 * sin(_time * 22.0 + ph * 0.9)
 		root.scale = Vector3(rad_scale * r_pulse, rad_scale * r_pulse, len_scale * pulse)
 
-		var mats: Array = entry["mats"]
-		for m in mats:
-			var sm := m as ShaderMaterial
-			if sm != null:
-				sm.set_shader_parameter("boost_amount", boost_param)
-				sm.set_shader_parameter("speed_factor", spd_param)
+		var prev_b := float(entry.get("_lb", -1.0))
+		var prev_s := float(entry.get("_ls", -1.0))
+		if absf(boost_param - prev_b) > 0.02 or absf(spd_param - prev_s) > 0.025:
+			entry["_lb"] = boost_param
+			entry["_ls"] = spd_param
+			var mats: Array = entry["mats"]
+			for m in mats:
+				var sm := m as ShaderMaterial
+				if sm != null:
+					sm.set_shader_parameter("boost_amount", boost_param)
+					sm.set_shader_parameter("speed_factor", spd_param)
 
+		if not step_accents:
+			continue
 		var style: int = int(entry["style"])
 		var p_len: float = float(entry["len"])
 		var accents: Array = entry["accents"]
@@ -1770,9 +1806,11 @@ func _update_nitro_visuals(preview_mode: bool = false) -> void:
 			if not is_instance_valid(anode):
 				continue
 			if reverse:
-				anode.visible = false
+				if anode.visible:
+					anode.visible = false
 				continue
-			anode.visible = true
+			if not anode.visible:
+				anode.visible = true
 			var ap: float = float(acc["phase"])
 			var frac := fposmod(_time * stream_spd + ap, 1.0)
 			var spin_rate := 0.45 if style == 0 else (1.2 if style == 1 else 3.2)
@@ -2024,12 +2062,22 @@ func _update_ground_contact() -> void:
 	if not is_inside_tree() or not is_alive or is_falling:
 		_ground_contact.visible = false
 		return
+	if is_on_floor():
+		var fn := get_floor_normal()
+		if fn.y > 0.99:
+			var bx := Basis(Vector3.UP, global_rotation.y)
+			_ground_contact.global_transform = Transform3D(bx, Vector3(global_position.x, global_position.y + 0.055, global_position.z))
+			_ground_contact.visible = true
+			return
 	var world := get_world_3d()
 	if world == null:
 		return
-	var from_pos := global_position + Vector3(0,1.0,0)
-	var query := PhysicsRayQueryParameters3D.create(from_pos,global_position-Vector3(0,4.0,0),1)
-	var hit := world.direct_space_state.intersect_ray(query)
+	if _ground_ray_q == null:
+		_ground_ray_q = PhysicsRayQueryParameters3D.new()
+		_ground_ray_q.collision_mask = 1
+	_ground_ray_q.from = global_position + Vector3(0.0, 1.0, 0.0)
+	_ground_ray_q.to = global_position - Vector3(0.0, 4.0, 0.0)
+	var hit := world.direct_space_state.intersect_ray(_ground_ray_q)
 	if hit.is_empty():
 		_ground_contact.visible = false
 		return
@@ -2577,8 +2625,9 @@ func _check_and_emit_skid(delta: float, forward: Vector3, prev_speed: float, pre
 	var is_brake := braking_input and prev_speed > 3.5
 	var is_drift := hspd > 4.5 and (yaw_rate > 0.85 or lateral_slip > 0.065 or absf(_steer_visual) > 0.20 or tyre_jam_timer > 0.0)
 	var is_boost := hspd > 2.5 and (boost_timer > 0.0 or (is_player and throttle_input > 1.25) or absf(speed - prev_speed) / delta > 14.0)
+	var is_desert := _is_desert_arena()
 	var is_fast_drive := is_player and hspd > 14.5
-	var desert_drive := _is_desert_arena() and hspd > 2.2
+	var desert_drive := is_desert and (is_player or hspd > 19.5) and hspd > 2.2
 	if not is_brake and not is_drift and not is_boost and not is_fast_drive and not desert_drive:
 		_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 		return
@@ -2590,31 +2639,35 @@ func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, 
 	_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < 0.08:
 		return
-	_skid_emit_timer = 0.024
+	_skid_emit_timer = 0.026 if is_player else 0.095
 	_last_skid_pos = global_position
 	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
 	var rl_raw := to_global(Vector3(-_hull_width * 0.44, 0.35, 1.45))
 	var rr_raw := to_global(Vector3(_hull_width * 0.44, 0.35, 1.45))
-	var rl_pos := Vector3(rl_raw.x, global_position.y + 0.05, rl_raw.z)
-	var rr_pos := Vector3(rr_raw.x, global_position.y + 0.05, rr_raw.z)
-	var space := get_world_3d().direct_space_state
-	if space != null:
-		var self_rid: RID = get_rid()
-		var q_l := PhysicsRayQueryParameters3D.create(rl_raw + Vector3(0.0, 1.2, 0.0), rl_raw - Vector3(0.0, 1.8, 0.0), 1)
-		q_l.exclude = [self_rid]
-		var hit_l := space.intersect_ray(q_l)
-		if not hit_l.is_empty():
-			var hp_l: Vector3 = hit_l["position"] as Vector3
-			if absf(hp_l.y - global_position.y) < 1.5:
-				rl_pos = hp_l
-				norm = (hit_l["normal"] as Vector3).normalized()
-		var q_r := PhysicsRayQueryParameters3D.create(rr_raw + Vector3(0.0, 1.2, 0.0), rr_raw - Vector3(0.0, 1.8, 0.0), 1)
-		q_r.exclude = [self_rid]
-		var hit_r := space.intersect_ray(q_r)
-		if not hit_r.is_empty():
-			var hp_r: Vector3 = hit_r["position"] as Vector3
-			if absf(hp_r.y - global_position.y) < 1.5:
-				rr_pos = hp_r
+	var rl_pos := Vector3(rl_raw.x, global_position.y + 0.03, rl_raw.z)
+	var rr_pos := Vector3(rr_raw.x, global_position.y + 0.03, rr_raw.z)
+	if norm.y <= (0.99 if is_player else 0.85):
+		var space := get_world_3d().direct_space_state
+		if space != null:
+			if _skid_ray_q == null:
+				_skid_ray_q = PhysicsRayQueryParameters3D.new()
+				_skid_ray_q.collision_mask = 1
+			_skid_ray_q.exclude = [get_rid()]
+			_skid_ray_q.from = rl_raw + Vector3(0.0, 1.2, 0.0)
+			_skid_ray_q.to = rl_raw - Vector3(0.0, 1.8, 0.0)
+			var hit_l := space.intersect_ray(_skid_ray_q)
+			if not hit_l.is_empty():
+				var hp_l: Vector3 = hit_l["position"] as Vector3
+				if absf(hp_l.y - global_position.y) < 1.5:
+					rl_pos = hp_l
+					norm = (hit_l["normal"] as Vector3).normalized()
+			_skid_ray_q.from = rr_raw + Vector3(0.0, 1.2, 0.0)
+			_skid_ray_q.to = rr_raw - Vector3(0.0, 1.8, 0.0)
+			var hit_r := space.intersect_ray(_skid_ray_q)
+			if not hit_r.is_empty():
+				var hp_r: Vector3 = hit_r["position"] as Vector3
+				if absf(hp_r.y - global_position.y) < 1.5:
+					rr_pos = hp_r
 	skid_mark_3d.emit(rl_pos, rr_pos, forward, norm, intensity, is_brake)
 
 
@@ -2765,26 +2818,34 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		if is_instance_valid(w):
 			w.rotation.x -= speed * delta / 0.72
 
-	_update_nitro_visuals(false)
+	_nitro_vis_cd -= delta
+	var step_acc := is_player or _nitro_vis_cd <= 0.0
+	if _nitro_vis_cd <= 0.0:
+		_nitro_vis_cd = 0.05
+	_update_nitro_visuals(false, step_acc)
 
 	# Body hover lift & wobble
+	var has_powers := not buff_timers.is_empty()
+	var hover_on := has_powers and has_power(GameConfig.PowerType.PIT_HOVER)
 	if is_instance_valid(_body_root):
-		if has_power(GameConfig.PowerType.PIT_HOVER):
+		if hover_on:
 			_body_root.position.y = 0.65 + sin(_time * 12.0) * 0.14
-		else:
+		elif _body_root.position.y > 0.001:
 			_body_root.position.y = lerpf(_body_root.position.y, 0.0, delta * 10.0)
 		var pitch := 0.0
 		var roll := 0.0
 		if is_on_floor():
-			var normal := transform.basis.inverse() * get_floor_normal()
-			pitch = atan2(normal.z, normal.y)
-			roll = -atan2(normal.x, normal.y)
+			var fn := get_floor_normal()
+			if fn.y <= 0.999:
+				var normal := transform.basis.inverse() * fn
+				pitch = atan2(normal.z, normal.y)
+				roll = -atan2(normal.x, normal.y)
 		if body_idx == 1 or CYBER_PILOT.presentation_enabled():
 			var accel_visual := clampf((speed-_previous_visual_speed)/maxf(delta,0.006),-18,18)
 			_previous_visual_speed = speed
 			pitch += clampf(-accel_visual*.004,-.075,.075)
 			roll += clampf(-_steer_visual*absf(speed)/30.0*.14,-.14,.14)
-		var body_roll := roll + sin(_time * 28.0) * 0.18 * wobble_timer
+		var body_roll := roll + (sin(_time * 28.0) * 0.18 * wobble_timer if wobble_timer > 0.0 else 0.0)
 		_body_root.rotation.x = lerpf(_body_root.rotation.x, pitch, minf(delta * 10.0, 1.0))
 		_body_root.rotation.z = lerpf(_body_root.rotation.z, body_roll, minf(delta * 12.0, 1.0))
 
@@ -2793,30 +2854,39 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		_drone_node.rotation.y += delta * 5.2
 	if is_instance_valid(_spin_ring) and _spin_ring.visible:
 		_spin_ring.rotation.y += delta * 8.0
-	if is_instance_valid(_iron_shield_mesh):
-		_iron_shield_mesh.visible = (has_power(GameConfig.PowerType.IRON_SHIELD))
-		_iron_shield_mesh.rotation.y += delta * 2.5
-	if is_instance_valid(_punch_block_ring):
-		_punch_block_ring.visible = (has_power(GameConfig.PowerType.PUNCH_LOCK))
-		_punch_block_ring.rotation.y -= delta * 4.5
-	if is_instance_valid(_machine_gun_node):
-		_machine_gun_node.visible = (has_power(GameConfig.PowerType.MACHINE_GUN))
+	if has_powers or _any_power_vis:
+		_any_power_vis = has_powers
+		if is_instance_valid(_iron_shield_mesh):
+			var sh_vis := has_powers and has_power(GameConfig.PowerType.IRON_SHIELD)
+			if _iron_shield_mesh.visible != sh_vis: _iron_shield_mesh.visible = sh_vis
+			if sh_vis: _iron_shield_mesh.rotation.y += delta * 2.5
+		if is_instance_valid(_punch_block_ring):
+			var pb_vis := has_powers and has_power(GameConfig.PowerType.PUNCH_LOCK)
+			if _punch_block_ring.visible != pb_vis: _punch_block_ring.visible = pb_vis
+			if pb_vis: _punch_block_ring.rotation.y -= delta * 4.5
+		if is_instance_valid(_machine_gun_node):
+			var mg_vis := has_powers and has_power(GameConfig.PowerType.MACHINE_GUN)
+			if _machine_gun_node.visible != mg_vis: _machine_gun_node.visible = mg_vis
+		if is_instance_valid(_hover_ring):
+			if _hover_ring.visible != hover_on: _hover_ring.visible = hover_on
 	if is_instance_valid(_spawn_halo):
-		_spawn_halo.visible = spawn_shield_timer > 0.0
-		_spawn_halo.rotation.y += delta * 3.0
-	if is_instance_valid(_hover_ring):
-		_hover_ring.visible = (has_power(GameConfig.PowerType.PIT_HOVER))
+		var sp_vis := spawn_shield_timer > 0.0
+		if _spawn_halo.visible != sp_vis: _spawn_halo.visible = sp_vis
+		if sp_vis: _spawn_halo.rotation.y += delta * 3.0
 	if is_instance_valid(_jam_ring):
-		_jam_ring.visible = tyre_jam_timer > 0.0
-		_jam_ring.rotation.y -= delta * 3.5
+		var jm_vis := tyre_jam_timer > 0.0
+		if _jam_ring.visible != jm_vis: _jam_ring.visible = jm_vis
+		if jm_vis: _jam_ring.rotation.y -= delta * 3.5
 	if is_instance_valid(_lock_marker):
-		_lock_marker.visible = punch_lock_timer > 0.0
-		_lock_marker.rotation.y += delta * 4.0
+		var lk_vis := punch_lock_timer > 0.0
+		if _lock_marker.visible != lk_vis: _lock_marker.visible = lk_vis
+		if lk_vis: _lock_marker.rotation.y += delta * 4.0
 	if is_instance_valid(_streak_aura):
-		_streak_aura.visible = streak >= 2
-		_streak_aura.rotation.y += delta * 4.0
+		var st_vis := streak >= 2
+		if _streak_aura.visible != st_vis: _streak_aura.visible = st_vis
+		if st_vis: _streak_aura.rotation.y += delta * 4.0
 	if is_instance_valid(_leader_crown):
-		_leader_crown.visible = is_leader
+		if _leader_crown.visible != is_leader: _leader_crown.visible = is_leader
 		if is_leader:
 			_leader_crown.rotation.y += delta * 2.2
 			_leader_crown.position.y = 5.05 + sin(_time * 3.8) * 0.14
@@ -3082,49 +3152,57 @@ func _update_ai(delta: float) -> void:
 		_ai_timer = _rng.randf_range(0.95, 1.75)
 		_ai_target = _ai_select_target()
 
-	var desired := Vector2.ZERO
-	var goal_dist := 999.0
 	var is_roaming := _ai_roam_timer > 0.0
 	punch_held = false
+	_ai_decision_cd -= delta
+	var goal_dist := 999.0
+	if _ai_decision_cd <= 0.0 or _ai_steer_cached == Vector2.ZERO:
+		var ai_dt := maxf(delta, 0.05 + float(roster_idx % 3) * 0.008) if _ai_decision_cd <= 0.0 else delta
+		_ai_decision_cd = 0.05 + float(roster_idx % 3) * 0.008
+		_ai_sought_box = false
+		var desired := Vector2.ZERO
 
-	# Priority 1: temporary disperse / roam lane after breaking out of a pile or orbit loop.
-	if is_roaming:
-		var to_roam := Vector2(_ai_roam_target.x - global_position.x, _ai_roam_target.z - global_position.z)
-		goal_dist = to_roam.length()
-		if goal_dist < 10.0:
-			_ai_roam_timer = 0.0
-			is_roaming = false
-		else:
-			desired = to_roam.normalized()
-
-	# Priority 2: seek uncrowded nearby Mystery Box if not holding a power.
-	var sought_box := false
-	if not is_roaming and held_power == GameConfig.PowerType.NONE and arena != null:
-		var box_pos := _ai_find_uncrowded_box(arena)
-		if box_pos != Vector3.INF:
-			var to_box := Vector2(box_pos.x - global_position.x, box_pos.z - global_position.z)
-			goal_dist = to_box.length()
-			desired = to_box.normalized()
-			sought_box = true
-
-	# Priority 3: spread engagement & flanking pursuit toward chosen opponent.
-	if not is_roaming and not sought_box:
-		if is_instance_valid(_ai_target):
-			var diff := _ai_target.global_position - global_position
-			var flat := Vector2(diff.x, diff.z)
-			goal_dist = flat.length()
-			var base_dir := flat.normalized() if goal_dist > 0.05 else Vector2(sin(rotation.y), cos(rotation.y))
-			if goal_dist > 14.0:
-				var perp := Vector2(-base_dir.y, base_dir.x) * _ai_flank_sign
-				desired = (base_dir + perp * 0.28).normalized()
+		# Priority 1: temporary disperse / roam lane after breaking out of a pile or orbit loop.
+		if is_roaming:
+			var to_roam := Vector2(_ai_roam_target.x - global_position.x, _ai_roam_target.z - global_position.z)
+			goal_dist = to_roam.length()
+			if goal_dist < 10.0:
+				_ai_roam_timer = 0.0
+				is_roaming = false
 			else:
-				desired = base_dir
-		else:
-			desired = Vector2(-global_position.x, -global_position.z).normalized()
+				desired = to_roam.normalized()
 
-	desired = _ai_apply_separation(delta, arena, desired)
-	desired = _ai_avoid_hazards_and_walls(arena, desired)
-	steer_input = desired.normalized() if desired.length() > 0.01 else Vector2.ZERO
+		# Priority 2: seek uncrowded nearby Mystery Box if not holding a power.
+		if not is_roaming and held_power == GameConfig.PowerType.NONE and arena != null:
+			var box_pos := _ai_find_uncrowded_box(arena)
+			if box_pos != Vector3.INF:
+				var to_box := Vector2(box_pos.x - global_position.x, box_pos.z - global_position.z)
+				goal_dist = to_box.length()
+				desired = to_box.normalized()
+				_ai_sought_box = true
+
+		# Priority 3: spread engagement & flanking pursuit toward chosen opponent.
+		if not is_roaming and not _ai_sought_box:
+			if is_instance_valid(_ai_target):
+				var diff := _ai_target.global_position - global_position
+				var flat := Vector2(diff.x, diff.z)
+				goal_dist = flat.length()
+				var base_dir := flat.normalized() if goal_dist > 0.05 else Vector2(sin(rotation.y), cos(rotation.y))
+				if goal_dist > 14.0:
+					var perp := Vector2(-base_dir.y, base_dir.x) * _ai_flank_sign
+					desired = (base_dir + perp * 0.28).normalized()
+				else:
+					desired = base_dir
+			else:
+				desired = Vector2(-global_position.x, -global_position.z).normalized()
+
+		desired = _ai_apply_separation(ai_dt, arena, desired)
+		desired = _ai_avoid_hazards_and_walls(arena, desired)
+		_ai_steer_cached = desired.normalized() if desired.length() > 0.01 else Vector2.ZERO
+	elif is_instance_valid(_ai_target):
+		goal_dist = Vector2(_ai_target.global_position.x - global_position.x, _ai_target.global_position.z - global_position.z).length()
+	var sought_box := _ai_sought_box
+	steer_input = _ai_steer_cached
 
 	# Angle-modulated throttle + continuous orbit detector prevents fixed-radius circling around targets/boxes.
 	var angle_diff := 0.0
@@ -3389,8 +3467,13 @@ func _ai_avoid_hazards_and_walls(arena: Arena3D, desired: Vector2) -> Vector2:
 
 
 func _cast_wall_ray(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vector3, reach: float) -> float:
-	var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * reach, 1, [get_rid()])
-	var hit := space.intersect_ray(query)
+	if _ai_ray_q == null:
+		_ai_ray_q = PhysicsRayQueryParameters3D.new()
+		_ai_ray_q.collision_mask = 1
+	_ai_ray_q.exclude = [get_rid()]
+	_ai_ray_q.from = origin
+	_ai_ray_q.to = origin + dir * reach
+	var hit := space.intersect_ray(_ai_ray_q)
 	if hit.is_empty():
 		return 0.0
 	var nrm: Vector3 = hit["normal"]

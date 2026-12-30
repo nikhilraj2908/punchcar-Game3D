@@ -19,7 +19,7 @@ static func panel(active: bool = false) -> StyleBoxFlat:
 	s.border_width_bottom = 3
 	s.set_corner_radius_all(9)
 	s.shadow_color = Color(0.0, 0.65, 0.85, 0.23 if active else 0.10)
-	s.shadow_size = 6
+	s.shadow_size = 3
 	return s
 
 static func button(b: Button, selected: bool = false) -> void:
@@ -55,11 +55,11 @@ static func action_rim(canvas: Control, c: Vector2, r: float, tone: Color, activ
 	canvas.draw_circle(c, r + 5, Color(0.0,0.02,0.045,0.88))
 	canvas.draw_circle(c, r, Color("#142a37") if active else Color(0.02,0.065,0.1,0.94))
 	for i in 2:
-		canvas.draw_arc(c, r + i * 2.0, 0, TAU, 36, Color(tone.r, tone.g, tone.b, 0.16 / (i + 1)), 4.0, true)
-	canvas.draw_arc(c, r, 0, TAU, 36, tone, 2.5, true)
-	canvas.draw_arc(c, r - 7, 0, TAU, 32, Color(tone.r, tone.g, tone.b, 0.34), 1.3, true)
-	canvas.draw_arc(c, r - 4, -PI * 0.82, -PI * 0.18, 22, Color(0.9, 1.0, 1.0, 0.85), 2.0, true)
-	canvas.draw_arc(c, r - 4, PI * 0.18, PI * 0.82, 22, Color(tone.r, tone.g, tone.b, 0.7), 2.0, true)
+		canvas.draw_arc(c, r + i * 2.0, 0, TAU, 24, Color(tone.r, tone.g, tone.b, 0.16 / (i + 1)), 4.0, false)
+	canvas.draw_arc(c, r, 0, TAU, 24, tone, 2.5, false)
+	canvas.draw_arc(c, r - 7, 0, TAU, 20, Color(tone.r, tone.g, tone.b, 0.34), 1.3, false)
+	canvas.draw_arc(c, r - 4, -PI * 0.82, -PI * 0.18, 12, Color(0.9, 1.0, 1.0, 0.85), 2.0, false)
+	canvas.draw_arc(c, r - 4, PI * 0.18, PI * 0.82, 12, Color(tone.r, tone.g, tone.b, 0.7), 2.0, false)
 
 static func centered(canvas: Control, txt: String, c: Vector2, pt: int, col: Color = WHITE) -> void:
 	var w := HEADING.get_string_size(txt,HORIZONTAL_ALIGNMENT_LEFT,-1,pt).x
