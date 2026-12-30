@@ -121,7 +121,7 @@ func _ready() -> void:
 				if child is TextureRect and child.texture == lobby.ARENA_CARDS[i]:
 					found = true
 		all_cards = all_cards and found
-	check(all_cards and GameConfig.ARENAS.size() == 7, "all seven arena card artworks")
+	check(all_cards and GameConfig.ARENAS.size() == 8, "all eight arena card artworks")
 	await press(lobby, "ArenaRight")
 	check(lobby._arena_scroll_x > 0.0, "arena carousel scrolls left-to-right")
 	await press(lobby, "ArenaLeft")

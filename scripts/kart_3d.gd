@@ -174,7 +174,8 @@ func _is_skatepark_arena() -> bool:
 func _is_desert_arena() -> bool:
 	if GameConfig.arena_index < 0 or GameConfig.arena_index >= GameConfig.ARENAS.size():
 		return false
-	return String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "desert"
+	var aid := String(GameConfig.ARENAS[GameConfig.arena_index].get("id", ""))
+	return aid == "desert" or aid == "desert_new"
 
 
 func _configure_floor_physics() -> void:

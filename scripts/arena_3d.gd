@@ -57,6 +57,7 @@ var antarctica_entry = null
 var volcano_entry = null
 var snes_entry = null
 var desert_entry = null
+var desert_new_entry = null
 
 func _ready() -> void:
 	_rng.randomize()
@@ -97,6 +98,13 @@ func _ready() -> void:
 		desert_entry = preload("res://addons/desert_entry/desert.gd").new()
 		add_child(desert_entry)
 		desert_entry.build(self)
+		_build_mystery_boxes()
+		_build_survival_ring()
+		return
+	if active_id == "desert_new":
+		desert_new_entry = preload("res://addons/desert_new_entry/desert_new.gd").new()
+		add_child(desert_new_entry)
+		desert_new_entry.build(self)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -346,7 +354,7 @@ func _build_environment() -> void:
 	var is_arctic := (tid == "glacier")
 	var is_volcano := (tid == "volcano")
 	var is_snes := (tid == "snes_battle")
-	var is_desert := (tid == "desert")
+	var is_desert := (tid == "desert" or tid == "desert_new")
 	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes or is_desert)
 	if is_volcano:
 		smat.ground_bottom_color = Color("#240804")
@@ -1254,6 +1262,8 @@ func _build_mystery_boxes() -> void:
 		spawns = snes_entry.pickups()
 	elif desert_entry != null:
 		spawns = desert_entry.pickups()
+	elif desert_new_entry != null:
+		spawns = desert_new_entry.pickups()
 
 	var theme_bundle := VISUALS.cube_theme_spec(GameConfig.arena_index)
 	var ring_col: Color = theme_bundle["ring"]
@@ -1432,6 +1442,7 @@ func reset_round() -> void:
 	if volcano_entry != null: volcano_entry.reset()
 	if snes_entry != null: snes_entry.reset()
 	if desert_entry != null: desert_entry.reset()
+	if desert_new_entry != null: desert_new_entry.reset()
 	if is_instance_valid(crates_root):
 		crates_root.visible = true
 	_jump_lock.clear()

@@ -646,7 +646,7 @@ func _update_camera(delta: float) -> void:
 		offset = Vector3(0,37.0,30.0)
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null or arena.desert_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null or arena.desert_entry != null or arena.desert_new_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
@@ -1472,7 +1472,7 @@ func _on_skid_mark(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floo
 	var z_axis := -fwd
 	var x_axis := norm.cross(z_axis).normalized()
 	var basis_align := Basis(x_axis, norm, z_axis).orthonormalized()
-	var is_desert := is_instance_valid(arena) and arena.desert_entry != null
+	var is_desert := is_instance_valid(arena) and (arena.desert_entry != null or arena.desert_new_entry != null)
 	var base_a := clampf(0.62 + intensity * 0.30, 0.54, 0.92) if not is_desert else clampf(0.52 + intensity * 0.32, 0.48, 0.86)
 	var col := Color(0.28, 0.16, 0.07, base_a) if is_desert else (Color(0.03, 0.035, 0.045, clampf(base_a + 0.06, 0.60, 0.94)) if is_brake else Color(0.07, 0.08, 0.11, base_a * 0.92))
 	var width_scale: float = 1.24 if is_brake else 1.0

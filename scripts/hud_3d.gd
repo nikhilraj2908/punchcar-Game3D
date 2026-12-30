@@ -268,7 +268,8 @@ func _process(delta: float) -> void:
 				_bridge_lbl.text = "HOVERING (PIT SAFE)"
 				_bridge_lbl.add_theme_color_override("font_color", Color("#34d399"))
 			elif zone == 1:
-				var is_desert := GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size() and String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "desert"
+				var aid := String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) if (GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size()) else ""
+				var is_desert := aid == "desert" or aid == "desert_new"
 				_bridge_lbl.text = "AIRBORNE" if is_desert else "ON OVERPASS BRIDGE"
 				_bridge_lbl.add_theme_color_override("font_color", Color("#facc15"))
 			else:

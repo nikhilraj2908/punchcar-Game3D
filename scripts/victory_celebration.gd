@@ -833,8 +833,8 @@ func _find_safe_presentation_transform(arena: Arena3D, kart: Kart3D, surv_radius
 
 
 func _is_spot_hazard_free(arena: Arena3D, pos: Vector3, surv_radius: float) -> bool:
-	var max_x := Arena3D.PILOT.half_w() - 22.0
-	var max_z := Arena3D.PILOT.half_h() - 20.0
+	var max_x := 80.0 if GameConfig.arena_index == 7 else Arena3D.PILOT.half_w() - 22.0
+	var max_z := 92.0 if GameConfig.arena_index == 7 else Arena3D.PILOT.half_h() - 20.0
 	if absf(pos.x) > max_x or absf(pos.z) > max_z:
 		return false
 	if Vector2(pos.x, pos.z).length() > surv_radius - 13.5:
