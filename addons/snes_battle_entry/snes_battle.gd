@@ -122,6 +122,11 @@ func _append_tri_filtered(out: PackedVector3Array, a: Vector3, b: Vector3, c: Ve
 		return
 	if minf(minf(a.y, b.y), c.y) > ROOF_CLIP_Y:
 		return
+	var n := (c - a).cross(b - a)
+	if n.length_squared() <= 1e-8:
+		return
+	if n.normalized().y < -0.15 and minf(minf(a.y, b.y), c.y) < 2.5:
+		return
 	out.append(a)
 	out.append(b)
 	out.append(c)
@@ -182,9 +187,9 @@ func _build_gazebo_pillars(bowl: StaticBody3D) -> void:
 
 func _build_outer_guards(bowl: StaticBody3D) -> void:
 	for s in [-1.0, 1.0]:
-		_add_box_col(bowl, Vector3(0.0, 12.0, s * 120.8), Vector3(260.0, 32.0, 4.0))
-	_add_box_col(bowl, Vector3(-120.8, 12.0, 0.0), Vector3(4.0, 32.0, 250.0))
-	_add_box_col(bowl, Vector3(126.8, 12.0, 0.0), Vector3(4.0, 32.0, 250.0))
+		_add_box_col(bowl, Vector3(0.0, 22.0, s * 123.8), Vector3(272.0, 56.0, 10.0))
+	_add_box_col(bowl, Vector3(-123.8, 22.0, 0.0), Vector3(10.0, 56.0, 260.0))
+	_add_box_col(bowl, Vector3(129.8, 22.0, 0.0), Vector3(10.0, 56.0, 260.0))
 
 
 func _add_box_col(parent: StaticBody3D, at: Vector3, sz: Vector3) -> void:

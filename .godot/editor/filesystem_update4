@@ -1,1 +1,11 @@
 res://scripts/sound_3d.gd
+res://addons/snes_battle_entry/snes_battle.gd
+res://scripts/kart_3d.gd
+res://tests/gameplay_visual_test.gd
+res://addons/antarctica_entry/antarctica.gd
+res://addons/desert_entry/desert.gd
+res://addons/skate_entry/park.gd
+res://addons/volcano_entry/volcano.gd
+res://scripts/arena_3d.gd
+res://scripts/match_3d.gd
+res://scripts/hud_3d.gd

@@ -244,12 +244,13 @@ func _build_perimeter(col_body: StaticBody3D) -> void:
 		var mid := (p0 + p1) * 0.5
 		var is_entrance := (seg_idx == 5) # SW chamfer (P5 -> P6) has open gate
 
-		# Invisible high wall along every octagon side so cars never exit the arena
+		# Invisible tall thick wall along every octagon side so cars never exit the arena
+		var out2 := Vector2(dir2.y, -dir2.x)
 		var wcol := CollisionShape3D.new()
 		var wsh := BoxShape3D.new()
-		wsh.size = Vector3(seg_len + 2.0, 26.0, 2.6)
+		wsh.size = Vector3(seg_len + 8.0, 56.0, 8.0)
 		wcol.shape = wsh
-		wcol.position = Vector3(mid.x, 12.0, mid.y)
+		wcol.position = Vector3(mid.x + out2.x * 2.7, 22.0, mid.y + out2.y * 2.7)
 		wcol.rotation.y = yaw
 		col_body.add_child(wcol)
 
@@ -450,7 +451,7 @@ func _add_shipping_container(col_body: StaticBody3D, pos: Vector3, yaw: float, s
 			var wx: float = s * (hw - wall_t * 0.5)
 			_append_box_to_st(st_ext, Transform3D(Basis(), Vector3(wx, hh * 0.5, 0.0)), Vector3(wall_t, hh, sz.z))
 			_append_box_to_st(st_int, Transform3D(Basis(), Vector3(s * (hw - wall_t - 0.03), hh * 0.5, 0.0)), Vector3(0.08, hh - 0.5, sz.z - 0.4))
-			_add_box_col(col_body, pos, yaw, Vector3(wx, hh * 0.5, 0.0), Vector3(wall_t, hh, sz.z))
+			_add_box_col(col_body, pos, yaw, Vector3(s * (hw - wall_t + 0.55), hh * 0.5, 0.0), Vector3(1.10, hh, sz.z))
 			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(wx, hh - 0.26, 0.0)), Vector3(wall_t + 0.16, 0.52, sz.z + 0.2))
 			_append_box_to_st(st_trim, Transform3D(Basis(), Vector3(wx, 0.24, 0.0)), Vector3(wall_t + 0.16, 0.48, sz.z + 0.2))
 			for ez in [-1.0, 1.0]:

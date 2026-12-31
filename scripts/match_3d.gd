@@ -220,6 +220,7 @@ func start_match() -> void:
 	var mode_cfg: Dictionary = GameConfig.MODES[GameConfig.mode_index]
 	match_time = 0.0
 	time_left = float(mode_cfg["duration"])
+	Sound3D.stop_countdown()
 	countdown_timer = 3.2
 	_last_cd_num = 4
 	_frenzy_announced = false
@@ -414,12 +415,12 @@ func _process(delta: float) -> void:
 		var num := ceili(countdown_timer)
 		if num != _last_cd_num and num >= 1 and num <= 3:
 			_last_cd_num = num
-			Sound3D.play_countdown(false)
+			Sound3D.play_countdown(false, Sound3D.GAIN_PLAYER, num)
 			hud.show_countdown(str(num))
 			if LanManager.is_online() and multiplayer.multiplayer_peer != null:
 				_rpc_countdown_step.rpc(str(num), false)
 		elif countdown_timer <= 0.0:
-			Sound3D.play_countdown(true)
+			Sound3D.play_countdown(true, Sound3D.GAIN_PLAYER, 0)
 			arena.match_active = true
 			hud.show_countdown("FIGHT!")
 			if LanManager.is_online() and multiplayer.multiplayer_peer != null:
@@ -1013,10 +1014,10 @@ func _spawn_bullet_fx(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3) -
 	_fx_items.append({
 		"type": "bullet",
 		"node": b,
-		"vel": fwd * 95.0,
+		"vel": fwd * 175.0,
 		"shooter": shooter,
-		"ttl": 0.85,
-		"max_ttl": 0.85,
+		"ttl": 0.55,
+		"max_ttl": 0.55,
 	})
 
 
@@ -1195,10 +1196,12 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 		Sound3D.play_ko_sad(Sound3D.GAIN_PLAYER)
 
 
-func _on_crash_impact(impact_pos: Vector3) -> void:
+func _on_crash_impact(impact_pos: Vector3, involves_player: bool) -> void:
 	if not playing:
 		return
 	_spawn_sparks(impact_pos + Vector3(0.0, 1.0, 0.0), Color("#fbbf24"), 8)
+	var crash_gain := Sound3D.GAIN_FULL if involves_player else Sound3D.gain_for_crash(impact_pos, false)
+	Sound3D.play_car_crash(crash_gain, false, involves_player)
 
 
 func _spawn_black_fog_burst(pos: Vector3, cloud_count: int, scale_mult: float, warm_mix: float) -> void:
@@ -1283,12 +1286,14 @@ func _spawn_crash_wreck(wreck: Node3D, xform: Transform3D, killer: Kart3D, is_lo
 	var vel := away * _rng.randf_range(10.5, 16.5) + Vector3(0.0, _rng.randf_range(13.0, 17.0), 0.0)
 	var ang_vel := Vector3(_rng.randf_range(6.4, 9.6), _rng.randf_range(-4.8, 4.8), _rng.randf_range(6.8, 10.2))
 	var settle_rot := Vector3(deg_to_rad(_rng.randf_range(-16.0, 16.0)), xform.basis.get_euler().y + _rng.randf_range(-1.4, 1.4), deg_to_rad(180.0 + _rng.randf_range(-18.0, 18.0)))
+	var involves_player := is_local_victim or (is_instance_valid(killer) and (killer == player_kart or killer.roster_idx == local_roster_idx))
 	_fx_items.append({
 		"type": "wreck",
 		"node": wreck,
 		"vel": vel,
 		"ang_vel": ang_vel,
 		"settle_rot": settle_rot,
+		"involves_player": involves_player,
 		"hit_floor": false,
 		"smoke_acc": 0.0,
 		"ttl": 3.0,
@@ -1356,14 +1361,17 @@ func _step_fx(delta: float) -> void:
 			continue
 		if fx["type"] == "bullet":
 			var vel: Vector3 = fx["vel"]
-			node.position += vel * delta
+			var prev_pos := node.position
+			var next_pos := prev_pos + vel * delta
+			node.position = next_pos
 			var shooter: Kart3D = fx["shooter"] if is_instance_valid(fx["shooter"]) else null
 			var hit_target: Kart3D = null
 			var is_client_remote := LanManager.is_online() and not LanManager.is_host()
 			for k in alive_karts:
 				if not is_instance_valid(k) or k == shooter or not k.is_alive or k.is_falling or k.spawn_shield_timer > 0.0:
 					continue
-				if node.global_position.distance_to(k.global_position + Vector3(0.0, 1.0, 0.0)) < 2.8:
+				var target_c := k.global_position + Vector3(0.0, 1.0, 0.0)
+				if Geometry3D.get_closest_point_to_segment(target_c, prev_pos, next_pos).distance_to(target_c) < 2.8:
 					hit_target = k
 					break
 			var out_of_bounds := absf(node.position.x) > Arena3D.PILOT.half_w() or absf(node.position.z) > Arena3D.PILOT.half_h()
@@ -1459,6 +1467,9 @@ func _step_fx(delta: float) -> void:
 					has_hit_floor = true
 					_spawn_black_fog_burst(Vector3(node.position.x, 1.05, node.position.z), 10, 0.96, 0.36)
 					_spawn_sparks(Vector3(node.position.x, 0.95, node.position.z), Color("#f97316"), 14)
+					var involves_w := bool(fx.get("involves_player", false))
+					var land_gain := 0.62 if involves_w else Sound3D.gain_for_crash(node.position, false) * 0.60
+					Sound3D.play_car_land(land_gain)
 				if vel_w.y < -2.4:
 					vel_w.y = absf(vel_w.y) * 0.30
 					vel_w.x *= 0.44
@@ -1977,7 +1988,8 @@ func _rpc_request_use_power() -> void:
 func _rpc_countdown_step(txt: String, is_fight: bool) -> void:
 	if LanManager.is_host():
 		return
-	Sound3D.play_countdown(is_fight)
+	var cd_num := 0 if is_fight else (3 if txt == "3" else (2 if txt == "2" else (1 if txt == "1" else -1)))
+	Sound3D.play_countdown(is_fight, Sound3D.GAIN_PLAYER, cd_num)
 	hud.show_countdown(txt)
 	if is_fight:
 		countdown_timer = 0.0
@@ -2164,10 +2176,10 @@ func _rpc_kart_eliminated(r_idx: int, killer_r: int, k_pos: Vector3) -> void:
 		return
 	var k := _find_kart_by_roster(r_idx)
 	var killer: Kart3D = _find_kart_by_roster(killer_r) if killer_r >= 0 else null
-	var involves := (k == player_kart) or (killer == player_kart)
+	var involves := (is_instance_valid(k) and k == player_kart) or (is_instance_valid(killer) and killer == player_kart) or (r_idx == local_roster_idx) or (killer_r == local_roster_idx)
 	var was_local := (is_instance_valid(k) and k == player_kart) or (r_idx == local_roster_idx)
-	var ko_gain := Sound3D.GAIN_PLAYER if involves else Sound3D.gain_for_car(k, false) if is_instance_valid(k) else 0.3
-	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
+	var ko_gain := Sound3D.GAIN_FULL if involves else Sound3D.gain_for_crash(k_pos, false)
+	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain, involves)
 	if is_instance_valid(k):
 		k.crash_eliminated = true
 	_handle_elimination_common(k, killer, k_pos)

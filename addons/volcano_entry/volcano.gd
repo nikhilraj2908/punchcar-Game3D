@@ -210,10 +210,10 @@ func _merge_static_meshes(model: Node3D) -> void:
 
 
 func _build_outer_guards(bowl: StaticBody3D) -> void:
-	# Invisible safety catch perimeter well behind outer parapet walls.
+	# Tall, thick perimeter barrier flush with outer parapet walls.
 	for s in [-1.0, 1.0]:
-		_add_box_col(bowl, Vector3(0.0, 14.0, s * 124.0), Vector3(310.0, 36.0, 3.0))
-		_add_box_col(bowl, Vector3(s * 150.0, 14.0, 0.0), Vector3(3.0, 36.0, 260.0))
+		_add_box_col(bowl, Vector3(0.0, 18.0, s * 123.5), Vector3(316.0, 60.0, 10.0))
+		_add_box_col(bowl, Vector3(s * 151.2, 18.0, 0.0), Vector3(10.0, 60.0, 260.0))
 
 
 func _add_box_col(parent: StaticBody3D, at: Vector3, sz: Vector3) -> void:

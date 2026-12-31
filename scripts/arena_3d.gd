@@ -610,7 +610,13 @@ func _add_wall(pos: Vector3, sz: Vector3, neon_col: Color) -> void:
 
 	var col := CollisionShape3D.new()
 	var sh := BoxShape3D.new()
-	sh.size = sz
+	# Expand perimeter wall physics tall & thick outward so airborne knockbacks never clear outer walls.
+	if sz.x > sz.z:
+		sh.size = Vector3(sz.x + 14.0, 56.0, 10.0)
+		col.position = Vector3(0.0, 22.0 - pos.y, signf(pos.z) * 3.5)
+	else:
+		sh.size = Vector3(10.0, 56.0, sz.z + 14.0)
+		col.position = Vector3(signf(pos.x) * 3.5, 22.0 - pos.y, 0.0)
 	col.shape = sh
 	body.add_child(col)
 
@@ -1538,5 +1544,73 @@ func _build_survival_ring() -> void:
 	mat.emission_energy_multiplier = 2.0
 	_survival_ring.material_override = mat
 	geometry_root.add_child(_survival_ring)
+
+static func enforce_outer_bounds(kart: CharacterBody3D) -> void:
+	if not is_instance_valid(kart) or kart.get("is_falling"):
+		return
+	var aid := ""
+	if GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size():
+		aid = String(GameConfig.ARENAS[GameConfig.arena_index].get("id", ""))
+	var min_x := -PILOT.half_w() + 1.0
+	var max_x := PILOT.half_w() - 1.0
+	var min_z := -PILOT.half_h() + 1.0
+	var max_z := PILOT.half_h() - 1.0
+	match aid:
+		"snes_battle":
+			min_x = -118.0; max_x = 124.0; min_z = -118.0; max_z = 118.0
+		"glacier":
+			min_x = -164.2; max_x = 164.2; min_z = -112.2; max_z = 120.2
+		"volcano":
+			min_x = -145.6; max_x = 145.6; min_z = -117.8; max_z = 117.8
+		"skatepark":
+			min_x = -150.2; max_x = 150.2; min_z = -126.2; max_z = 126.2
+		"desert":
+			min_x = -114.2; max_x = 114.2; min_z = -84.2; max_z = 84.2
+	var p := kart.global_position
+	var clamped := false
+	var push_n := Vector3.ZERO
+	if p.x < min_x:
+		p.x = min_x; clamped = true; push_n.x += 1.0
+	elif p.x > max_x:
+		p.x = max_x; clamped = true; push_n.x -= 1.0
+	if p.z < min_z:
+		p.z = min_z; clamped = true; push_n.z += 1.0
+	elif p.z > max_z:
+		p.z = max_z; clamped = true; push_n.z -= 1.0
+	if aid == "desert":
+		var sum_xz := absf(p.x) + absf(p.z)
+		if sum_xz > 170.2:
+			var excess := (sum_xz - 170.2) * 0.5
+			var sx := -1.0 if p.x >= 0.0 else 1.0
+			var sz := -1.0 if p.z >= 0.0 else 1.0
+			p.x += sx * excess
+			p.z += sz * excess
+			push_n += Vector3(sx, 0.0, sz).normalized()
+			clamped = true
+	elif aid == "glacier" and p.z < -46.0:
+		var shore_dist := absf(p.x) * 0.556 - p.z * 0.831
+		if shore_dist > 130.0:
+			var over := shore_dist - 130.0
+			var sx := -1.0 if p.x >= 0.0 else 1.0
+			var nx := sx * 0.556
+			var nz := 0.831
+			p.x += nx * over
+			p.z += nz * over
+			push_n += Vector3(nx, 0.0, nz)
+			clamped = true
+	if clamped:
+		kart.global_position = p
+		var hn := Vector3(push_n.x, 0.0, push_n.z)
+		if hn.length_squared() > 0.0001:
+			hn = hn.normalized()
+			var vn := Vector3(kart.velocity.x, 0.0, kart.velocity.z).dot(hn)
+			if vn < 0.0:
+				kart.velocity -= hn * vn
+			var kb = kart.get("knockback_vel")
+			if kb is Vector3:
+				var kbn: float = Vector3(kb.x, 0.0, kb.z).dot(hn)
+				if kbn < 0.0:
+					kart.set("knockback_vel", kb - hn * kbn)
+
 
 # Skate Park integration

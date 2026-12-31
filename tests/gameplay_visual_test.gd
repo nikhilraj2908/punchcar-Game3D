@@ -110,11 +110,58 @@ func _ready() -> void:
 	check(found_rpg and not player._drone_missile.visible, "drone launches attached RPG missile and enters reload state")
 	var mg_clip := load(Sound3D.MG_SFX_PATH) as AudioStream
 	check(mg_clip != null and mg_clip.get_length() > 1.0, "machine gun burst MP3 audio asset loaded")
+	var cd_clip := load(Sound3D.COUNTDOWN_SFX_PATH) as AudioStream
+	check(cd_clip != null and cd_clip is AudioStreamMP3 and cd_clip.get_length() > 3.5, "starting 3-2-1 fight MP3 audio asset loaded")
+	var crash_clip := load(Sound3D.CRASH_SFX_PATH) as AudioStream
+	check(crash_clip != null and crash_clip is AudioStreamMP3 and crash_clip.get_length() > 0.9, "car crash MP3 audio asset loaded")
+	Sound3D.set_listener(Vector3.ZERO, true)
+	check(is_equal_approx(Sound3D.gain_for_crash(Vector3(60, 0, 0), true), 1.0), "player kill/victim crash gain stays at 100%")
+	check(Sound3D.gain_for_crash(Vector3(5, 0, 0), false) <= 0.201 and Sound3D.gain_for_crash(Vector3(90, 0, 0), false) == 0.0, "non-player kart crash gain capped at 20% and silent when distant")
+	Sound3D.play_countdown(false, Sound3D.GAIN_PLAYER, 3)
+	Sound3D.play_countdown(true, Sound3D.GAIN_PLAYER, 0)
+	Sound3D.stop_countdown()
+	Sound3D.play_car_crash(Sound3D.GAIN_FULL, false, true)
+	Sound3D.play_car_crash(Sound3D.GAIN_FULL, true, true)
+	Sound3D.play_car_crash(0.20, true, false)
 	var b_mesh: Mesh = match_node._get_bullet_mesh()
 	check(b_mesh is ArrayMesh and b_mesh.get_surface_count() == 3, "machine gun bullet renders 3D copper-brass-tracer multi-surface ArrayMesh")
 	match_node._spawn_bullet_fx(player, Vector3(0.0, 2.0, 0.0), Vector3(1.0, 0.0, -1.0).normalized())
 	var spawned_b: Node3D = match_node._fx_items[match_node._fx_items.size() - 1]["node"]
 	check(is_instance_valid(spawned_b) and (-spawned_b.global_transform.basis.z).dot(Vector3(1.0, 0.0, -1.0).normalized()) > 0.99, "machine gun bullet points nose-first along firing direction")
+	# New minigun turret GLB replacement & muzzle/spin check
+	var mg_fa := FileAccess.open("res://assets/models/minigun_turret.glb", FileAccess.READ)
+	check(mg_fa != null and mg_fa.get_length() > 10000 and mg_fa.get_length() < 450000, "compressed minigun_turret.glb exists and stays compact")
+	check(is_instance_valid(player._machine_gun_node) and is_instance_valid(player._gun_barrels) and player._gun_barrels.name == "Barrel bone_03" and is_instance_valid(player._gun_muzzle), "minigun GLB assembled with Barrel bone_03 spin node and muzzle marker")
+	player.buff_timers.clear()
+	player.held_power = GameConfig.PowerType.MACHINE_GUN
+	player.use_power_3d()
+	player._process(0.016)
+	var bar_node: MeshInstance3D = player._gun_barrels.find_child("Barrels_Textures_0", true, false) as MeshInstance3D
+	var body_node: MeshInstance3D = player._machine_gun_node.find_child("Main_body_Textures_0", true, false) as MeshInstance3D
+	check(player._machine_gun_node.visible and player._gun_top_y > 3.4 and player._hp_bar_bg.position.y > player._gun_top_y and bar_node != null and body_node != null and bar_node.material_override != body_node.material_override, "colorful scaled minigun turret visible with distinct part materials and HP bar clearing top")
+	match_node._fx_items.clear()
+	var barrel_before := player._gun_barrels.rotation
+	player.punch_held = true
+	player._step_machine_gun(0.05)
+	player.punch_held = false
+	var bullet_from_muzzle := false
+	var fast_bullet := false
+	for fx_i in match_node._fx_items:
+		if fx_i.get("type") == "bullet":
+			var bpos: Vector3 = (fx_i["node"] as Node3D).global_position
+			bullet_from_muzzle = bpos.distance_to(player._gun_muzzle.global_position) < 0.05
+			fast_bullet = (fx_i["vel"] as Vector3).length() >= 170.0
+			break
+	check(absf(player._gun_barrels.rotation.y - barrel_before.y) > 0.5 and bullet_from_muzzle and fast_bullet, "minigun barrels spin around barrel axis and emit faster bullets from GLB muzzle")
+	player.buff_timers.clear()
+	player._update_buff_meshes()
+	# Multi-ring spring coil check: unstretched MultiMesh rings space cleanly without Z-scaling pipe distortion
+	var spring_mmi: MultiMeshInstance3D = player._spring_coils[0] if not player._spring_coils.is_empty() else null
+	player._glove_ext = 3.2
+	player._apply_glove_visual_pose()
+	check(spring_mmi != null and spring_mmi.multimesh != null and spring_mmi.multimesh.instance_count == Kart3D.SPRING_COIL_COUNT and is_equal_approx(spring_mmi.scale.z, 1.0) and is_equal_approx(player._front_coil_ext, 3.2) and player._glove_mesh.position.z < -4.0, "car spring renders 7 unstretched MultiMesh coil rings spanning extended glove reach")
+	player._glove_ext = 0.0
+	player._apply_glove_visual_pose()
 	# Immunity dome visual & full combat protection (except pits/black holes)
 	var bot: Kart3D = match_node.alive_karts[1] if match_node.alive_karts.size() > 1 else null
 	player.buff_timers.clear()
@@ -136,5 +183,101 @@ func _ready() -> void:
 	check(player.is_falling, "immunity still vulnerable to sink holes and black holes")
 	match_node.queue_free()
 	await get_tree().process_frame
+	# Battle Course 1 red ramp/corner anti-stick regression check
+	GameConfig.arena_index = 1
+	GameConfig.bot_count = 1
+	var bc_match: Node = load("res://scenes/Match3D.tscn").instantiate()
+	add_child(bc_match)
+	await get_tree().process_frame
+	bc_match.countdown_timer = 0.0
+	bc_match.playing = true
+	bc_match.arena.match_active = true
+	var bc_player: Kart3D = bc_match.player_kart
+	bc_player.spawn_shield_timer = 0.0
+	bc_player.input_enabled = true
+	bc_player.global_position = Vector3(-74.0, 0.2, -14.0)
+	bc_player.rotation.y = PI * 0.5
+	bc_player.speed = 25.0
+	bc_player._drive_vel = Vector3(-25.0, 0.0, 0.0)
+	bc_match.hud._controls_layer._on_down(7, bc_match.hud._joy_center + Vector2(0, -80))
+	for _s in 40:
+		await get_tree().physics_frame
+	bc_match.hud._controls_layer._on_up(7)
+	check(bc_player.global_position.x < -86.0 and not bc_player.is_on_ceiling(), "Battle Course 1 crosses x=-82 lane beside red corner without ceiling pinch")
+	bc_player.global_position = Vector3(-78.0, 0.2, -4.0)
+	bc_player.rotation.y = PI * 0.5
+	bc_player.speed = 25.0
+	bc_player._drive_vel = Vector3(-25.0, 0.0, 0.0)
+	for _s in 20:
+		await get_tree().physics_frame
+	var hit_p := bc_player.global_position
+	bc_match.hud._controls_layer._on_down(7, bc_match.hud._joy_center + Vector2(-80, -30))
+	for _s in 55:
+		await get_tree().physics_frame
+	bc_match.hud._controls_layer._on_up(7)
+	check(bc_player.global_position.distance_to(hit_p) > 8.0 and not bc_player.is_on_ceiling(), "Battle Course 1 slides cleanly off red corner wall when steering")
+	bc_match.queue_free()
+	await get_tree().process_frame
+
+	# Regression: Skate Park curved walls block wall-entry above y=14.5 and behind curves.
+	GameConfig.arena_index = 5
+	var sp_arena := (load("res://scenes/Arena3D.tscn") as PackedScene).instantiate() as Arena3D
+	add_child(sp_arena)
+	await get_tree().process_frame
+	var sp_bowl := sp_arena.skate_entry.find_child("Bowl", true, false) as StaticBody3D
+	var sp_concave: ConcavePolygonShape3D = null
+	for ch in sp_bowl.get_children():
+		if ch is CollisionShape3D and (ch as CollisionShape3D).shape is ConcavePolygonShape3D:
+			sp_concave = (ch as CollisionShape3D).shape as ConcavePolygonShape3D
+	check(sp_concave != null and sp_concave.backface_collision and sp_concave.get_faces().size() / 3 > 5000, "Skate Park keeps upper track faces and solid backface collision")
+	var sp_kart: Kart3D = load("res://scenes/Kart3D.tscn").instantiate() as Kart3D
+	sp_arena.add_child(sp_kart)
+	sp_kart.setup_kart("Probe", false, 0, 3, 0, 0, 0, 0)
+	sp_kart.is_human_remote = true
+	sp_kart.input_enabled = true
+	sp_kart.global_position = Vector3(38.0, 0.5, 76.0)
+	sp_kart.rotation = Vector3(0.0, PI, 0.0)
+	sp_kart.speed = 30.0
+	sp_kart._drive_vel = Vector3(0.0, 0.0, 30.0)
+	sp_kart._drive_vel_ready = true
+	sp_kart.apply_remote_input(1.5, 0.0, false, false, Vector2.ZERO, false)
+	for _s in 95:
+		await get_tree().physics_frame
+	var sp_space := sp_arena.get_world_3d().direct_space_state
+	var sp_up := sp_space.intersect_ray(PhysicsRayQueryParameters3D.create(sp_kart.global_position + Vector3(0, 0.8, 0), sp_kart.global_position + Vector3(0, 25.0, 0), 1))
+	check(sp_kart.global_position.y > 14.5 and sp_up.is_empty() and absf(sp_kart.global_position.x) <= 150.5 and absf(sp_kart.global_position.z) <= 126.5, "Skate Park kart climbs graffiti wall without entering underneath or outside")
+	sp_arena.queue_free()
+	await get_tree().process_frame
+
+	# Regression: All 7 arenas contain high-speed airborne knockbacks inside outer boundaries.
+	var outer_limits := [Vector2(138.0, 100.0), Vector2(126.0, 120.0), Vector2(166.0, 122.0), Vector2(148.0, 122.0), Vector2(175.0, 120.0), Vector2(152.0, 128.0), Vector2(116.0, 86.0)]
+	for ai in 7:
+		GameConfig.arena_index = ai
+		var ar := (load("res://scenes/Arena3D.tscn") as PackedScene).instantiate() as Arena3D
+		add_child(ar)
+		await get_tree().process_frame
+		var tk: Kart3D = load("res://scenes/Kart3D.tscn").instantiate() as Kart3D
+		ar.add_child(tk)
+		tk.setup_kart("BoundProbe", false, 0, 0, 0, 0, 0, 0)
+		tk.is_human_remote = true
+		tk.input_enabled = true
+		var lim: Vector2 = outer_limits[ai]
+		var contained := true
+		for dir in [Vector3(1, 0, 0), Vector3(0.707, 0, 0.707), Vector3(0, 0, -1)]:
+			tk.global_position = Vector3(dir.x * (lim.x * 0.72), 6.0, dir.z * (lim.y * 0.72))
+			tk.velocity = Vector3.ZERO
+			tk.knockback_vel = dir * 90.0 + Vector3(0.0, 18.0, 0.0)
+			tk.speed = 28.0
+			tk._drive_vel = dir * 28.0
+			tk._drive_vel_ready = true
+			for _s in 36:
+				await get_tree().physics_frame
+			var kp := tk.global_position
+			if absf(kp.x) > lim.x or absf(kp.z) > lim.y or (ai == 6 and absf(kp.x) + absf(kp.z) > 171.5):
+				contained = false
+		check(contained, GameConfig.ARENAS[ai]["name"] + ": airborne knockback stays within outer boundary")
+		ar.queue_free()
+		await get_tree().process_frame
+
 	print("GAMEPLAY VISUAL TEST COMPLETE: ",checked," checks, ",failures," failures")
 	get_tree().quit(0 if failures==0 else 1)

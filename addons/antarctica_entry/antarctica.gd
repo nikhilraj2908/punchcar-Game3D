@@ -158,13 +158,13 @@ func _add_box_col(parent: StaticBody3D, at: Vector3, sz: Vector3, yaw: float = 0
 
 
 func _build_sea_guards(bowl: StaticBody3D) -> void:
-	# Gentle low perimeter guards behind North ice shore & open NW/NE lake curves.
-	_add_box_col(bowl, Vector3(0.0, 2.5, -114.0), Vector3(132.0, 5.5, 2.5))
-	_add_box_col(bowl, Vector3(-86.0, 2.5, -76.0), Vector3(54.0, 5.5, 2.5), 0.72)
-	_add_box_col(bowl, Vector3(86.0, 2.5, -76.0), Vector3(54.0, 5.5, 2.5), -0.72)
-	_add_box_col(bowl, Vector3(0.0, 2.5, 122.0), Vector3(210.0, 5.5, 2.5))
+	# Tall, thick seamless perimeter sea/cliff guards preventing airborne or diagonal escapes.
+	_add_box_col(bowl, Vector3(0.0, 20.0, -117.0), Vector3(160.0, 56.0, 8.0))
+	_add_box_col(bowl, Vector3(-117.6, 20.0, -82.7), Vector3(136.0, 56.0, 8.0), 0.595)
+	_add_box_col(bowl, Vector3(117.6, 20.0, -82.7), Vector3(136.0, 56.0, 8.0), -0.595)
+	_add_box_col(bowl, Vector3(0.0, 20.0, 125.0), Vector3(350.0, 56.0, 8.0))
 	for s in [-1.0, 1.0]:
-		_add_box_col(bowl, Vector3(s * 166.0, 3.0, 26.0), Vector3(2.5, 7.0, 150.0))
+		_add_box_col(bowl, Vector3(s * 169.0, 20.0, 42.0), Vector3(8.0, 56.0, 186.0))
 
 
 func _frame(lane: Node3D, number: int) -> void:

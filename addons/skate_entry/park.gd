@@ -43,18 +43,16 @@ func build(arena) -> void:
 	_clean_skate_materials(model)
 	var collision := CollisionShape3D.new()
 	var mesh := ConcavePolygonShape3D.new()
-	mesh.backface_collision = false
+	mesh.backface_collision = true
 	var world_pts: PackedVector3Array = fit * points
 	arena.open_spawn_points = Art.collect_flat_open_spawns(world_pts, Rect2(-114.0, -90.0, 228.0, 180.0), -0.35, 3.2, pickups())
 	var col_pts := PackedVector3Array()
 	for i in range(0, world_pts.size() - 2, 3):
 		var a := world_pts[i]; var b := world_pts[i + 1]; var c := world_pts[i + 2]
-		if minf(a.y, minf(b.y, c.y)) > 14.5:
-			continue
 		var cp := (b - a).cross(c - a)
 		if cp.length_squared() < 0.0025:
 			continue
-		# Fix the 30 inverted ground tris on y=0 so single-sided collision is 100% solid.
+		# Fix inverted ground tris on y=0 and keep upper quarter-pipe decks, walls & fences solid.
 		if cp.y > 0.01 and maxf(a.y, maxf(b.y, c.y)) < 1.5:
 			var tmp := b; b = c; c = tmp
 		col_pts.append(a); col_pts.append(b); col_pts.append(c)
@@ -62,9 +60,9 @@ func build(arena) -> void:
 	collision.shape = mesh
 	ground.add_child(collision)
 	for s in [-1,1]:
-		_guard(ground,Vector3(s*154,36,0),Vector3(2,88,266))
-		_guard(ground,Vector3(0,36,s*129.5),Vector3(312,88,2))
-	_guard(ground,Vector3(0,-1.25,0),Vector3(307,1.5,254))
+		_guard(ground,Vector3(s*156.5,36,0),Vector3(10,96,280))
+		_guard(ground,Vector3(0,36,s*133.0),Vector3(330,96,10))
+	_guard(ground,Vector3(0,-1.52,0),Vector3(316,3.0,264))
 	arena.gate_positions.clear()
 	arena.gate_yaws.clear()
 	arena.gate_shutters.clear()

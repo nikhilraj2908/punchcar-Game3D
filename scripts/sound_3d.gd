@@ -2,6 +2,8 @@ extends Node
 ## Procedural 3D game sound synthesizer using AudioStreamWAV (tones, arpeggios, and noise bursts).
 
 const MG_SFX_PATH := "res://audio/weapons/machine_gun_burst.mp3"
+const COUNTDOWN_SFX_PATH := "res://audio/match/starting_countdown_321.mp3"
+const CRASH_SFX_PATH := "res://audio/sfx/car_crash.mp3"
 var _players: Array[AudioStreamPlayer] = []
 var _next_idx := 0
 var _wav_cache: Dictionary = {}
@@ -10,13 +12,20 @@ var _mg_hold_timer := 0.0
 var _mg_high_timer := 0.0
 var _mg_clip_len := 1.44
 var _mg_target_gain := 0.0
+var _cd_player: AudioStreamPlayer = null
+var _crash_clip: AudioStream = null
+var _last_crash_ms := -1000
+var _last_fatal_crash_ms := -1000
 var listener_pos := Vector3.ZERO
 var listener_valid := false
 const SAMPLE_RATE := 22050
 const GAIN_PLAYER := 0.80
+const GAIN_FULL := 1.00
 const GAIN_ARENA := 0.20
 const GAIN_OTHER_MIN := 0.06
 const GAIN_OTHER_MAX := 0.50
+var _crash_player: AudioStreamPlayer = null
+var _last_player_crash_ms := -1000
 
 
 func set_listener(pos: Vector3, valid: bool = true) -> void:
@@ -56,13 +65,75 @@ func _ready() -> void:
 		_players.append(p)
 
 
-func play_countdown(is_fight: bool = false, gain: float = GAIN_ARENA) -> void:
-	if gain <= 0.005:
+func gain_for_crash(pos: Vector3, involves_player: bool = false) -> float:
+	if involves_player:
+		return GAIN_FULL
+	if listener_valid:
+		var d := listener_pos.distance_to(pos)
+		if d >= 85.0:
+			return 0.0
+		var t := 1.0 - clampf((d - 14.0) / 71.0, 0.0, 1.0)
+		return lerpf(0.05, 0.20, t)
+	return 0.20
+
+
+func play_countdown(is_fight: bool = false, gain: float = GAIN_PLAYER, count_num: int = -1) -> void:
+	if gain <= 0.005 or GameConfig.muted or DisplayServer.get_name() == "headless":
+		return
+	if count_num == 3:
+		if not is_instance_valid(_cd_player):
+			var clip := load(COUNTDOWN_SFX_PATH) as AudioStream
+			if clip != null:
+				_cd_player = AudioStreamPlayer.new()
+				_cd_player.stream = clip
+				add_child(_cd_player)
+		if is_instance_valid(_cd_player):
+			_cd_player.stop()
+			_cd_player.volume_db = linear_to_db(clampf(1.80 * clampf(gain, 0.45, 1.0), 0.04, 2.0))
+			_cd_player.play(0.0)
+			return
+	elif count_num >= 0 and is_instance_valid(_cd_player) and _cd_player.playing:
+		# Let the single 3-2-1-Fight countdown clip play smoothly across steps 2, 1, and FIGHT!.
 		return
 	if is_fight:
 		_play_arpeggio([523.25, 659.25, 783.99, 1046.5], 0.055, 0.14, 0.25 * gain)
 	else:
 		_play_tone(440.0, 420.0, 0.12, 0.22 * gain)
+
+
+func stop_countdown() -> void:
+	if is_instance_valid(_cd_player) and _cd_player.playing:
+		_cd_player.stop()
+
+
+func play_car_crash(gain: float = GAIN_FULL, is_fatal: bool = false, is_player_event: bool = true) -> void:
+	if gain <= 0.005 or GameConfig.muted or DisplayServer.get_name() == "headless":
+		return
+	var now_ms := Time.get_ticks_msec()
+	if is_player_event:
+		if now_ms - _last_player_crash_ms < 120:
+			return
+		_last_player_crash_ms = now_ms
+	else:
+		if now_ms - _last_crash_ms < 420:
+			return
+		_last_crash_ms = now_ms
+	if _crash_clip == null:
+		_crash_clip = load(CRASH_SFX_PATH) as AudioStream
+	if _crash_clip != null:
+		if is_player_event:
+			if not is_instance_valid(_crash_player):
+				_crash_player = AudioStreamPlayer.new()
+				add_child(_crash_player)
+			_crash_player.stream = _crash_clip
+			_crash_player.volume_db = linear_to_db(clampf((1.15 if is_fatal else 0.90) * gain, 0.02, 1.4))
+			_crash_player.play(0.0)
+		else:
+			var other_gain := clampf(gain, 0.01, 0.20)
+			_dispatch_stream(_crash_clip, linear_to_db(other_gain))
+		return
+	_play_noise(0.24, 0.34 * gain)
+	_play_tone(190.0, 42.0, 0.36, 0.36 * gain)
 
 
 func play_punch(is_mega: bool = false, gain: float = GAIN_PLAYER) -> void:
@@ -174,26 +245,26 @@ func play_pit_fall(gain: float = GAIN_ARENA) -> void:
 	_play_tone(480.0, 75.0, 0.42, 0.30 * gain)
 
 
-func play_ko(streak: int = 1, gain: float = GAIN_PLAYER) -> void:
+func play_ko(streak: int = 1, gain: float = GAIN_FULL, is_player_event: bool = true) -> void:
 	var _unused := streak
 	if gain <= 0.005:
 		return
-	_play_tone(190.0, 42.0, 0.36, 0.36 * gain)
+	play_car_crash(gain, true, is_player_event)
 
 
 func play_smash_happy(streak: int = 1, gain: float = GAIN_PLAYER) -> void:
 	if gain <= 0.005:
 		return
 	if streak >= 3:
-		_play_arpeggio([587.33, 739.99, 880.0, 1174.66, 1479.98], 0.045, 0.16, 0.28 * gain)
+		_play_arpeggio([587.33, 739.99, 880.0, 1174.66, 1479.98], 0.045, 0.16, 0.18 * gain)
 	else:
-		_play_arpeggio([523.25, 659.25, 783.99, 1046.5], 0.05, 0.15, 0.26 * gain)
+		_play_arpeggio([523.25, 659.25, 783.99, 1046.5], 0.05, 0.15, 0.16 * gain)
 
 
 func play_ko_sad(gain: float = GAIN_PLAYER) -> void:
 	if gain <= 0.005:
 		return
-	_play_arpeggio([311.13, 277.18, 220.0], 0.11, 0.24, 0.22 * gain)
+	_play_arpeggio([311.13, 277.18, 220.0], 0.11, 0.24, 0.14 * gain)
 
 
 func play_victory(gain: float = GAIN_PLAYER) -> void:
@@ -409,6 +480,11 @@ func _process(delta: float) -> void:
 	_mix_bg_music(delta)
 	_mix_drive(scene, delta)
 	_mix_mg(scene, delta)
+	if is_instance_valid(_cd_player) and _cd_player.playing:
+		var in_match := is_instance_valid(scene) and scene.scene_file_path == "res://scenes/Match3D.tscn"
+		var match_paused := in_match and not bool(scene.get("playing"))
+		if GameConfig.muted or not in_match or match_paused:
+			_cd_player.stop()
 
 
 func _mix_mg(scene: Node, delta: float) -> void:

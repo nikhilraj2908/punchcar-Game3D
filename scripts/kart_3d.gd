@@ -11,7 +11,7 @@ signal shockwave_3d(pos: Vector3, color: Color, radius: float)
 signal gun_fired_3d(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3)
 signal drone_bomb_requested(shooter: Kart3D)
 signal punch_fired_3d(kart: Kart3D, is_mega: bool, charge: float, front_pos: Vector3)
-signal crash_impact_3d(impact_pos: Vector3)
+signal crash_impact_3d(impact_pos: Vector3, involves_player: bool)
 signal power_use_requested
 signal skid_mark_3d(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool)
 
@@ -25,6 +25,7 @@ const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
 const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
 const GLOVE_MODEL := preload("res://assets/models/boxing_glove.glb")
 const FPV_DRONE_MODEL := preload("res://assets/models/fpv_strike_drone.glb")
+const MINIGUN_MODEL := preload("res://assets/models/minigun_turret.glb")
 const CYBER_PILOT := preload("res://scripts/cyber_pilot.gd")
 var _ground_contact: MeshInstance3D
 var _previous_visual_speed := 0.0
@@ -138,7 +139,8 @@ var _wheel_meshes: Array[Node3D] = []
 var _nitro_flames: Array[Dictionary] = []
 var _glove_pivot: Node3D
 var _glove_mesh: Node3D
-var _spring_coils: Array[MeshInstance3D] = []
+var _spring_coils: Array[MultiMeshInstance3D] = []
+var _front_coil_ext := -999.0
 var _spin_gloves: Array[Dictionary] = []
 var _jcb_blade: Node3D
 var _drone_node: Node3D
@@ -148,6 +150,8 @@ var _drone_base_y := 2.95
 var _drone_reload_timer := 0.0
 var _machine_gun_node: Node3D
 var _gun_barrels: Node3D
+var _gun_muzzle: Marker3D
+var _gun_top_y := 3.6
 var _spin_ring: Node3D
 var _iron_shield_mesh: MeshInstance3D
 var _punch_block_ring: MeshInstance3D
@@ -184,11 +188,12 @@ static var _cached_hp_bg_mesh: QuadMesh = null
 static var _cached_hp_fill_mesh: QuadMesh = null
 static var _cached_hp_bg_mat: StandardMaterial3D = null
 static var _cached_nitro_meshes: Dictionary = {}
-static var _cached_coil_stack: ArrayMesh = null
+const SPRING_COIL_COUNT := 7
 static var _addon_mesh_cache: Dictionary = {}
 static var _glove_decor_cache: Dictionary = {}
 static var _cached_shield_mesh: SphereMesh = null
 static var _cached_shield_mat: ShaderMaterial = null
+static var _mg_palette_mats: Dictionary = {}
 
 
 func _is_skatepark_arena() -> bool:
@@ -209,6 +214,7 @@ func _configure_floor_physics() -> void:
 	floor_snap_length = (1.75 if is_player else 1.45) if is_skate else 0.85
 	floor_constant_speed = is_skate
 	floor_stop_on_slope = true
+	wall_min_slide_angle = deg_to_rad(2.0)
 
 
 func _ready() -> void:
@@ -267,9 +273,13 @@ func build_visuals() -> void:
 	_wheel_meshes.clear()
 	_nitro_flames.clear()
 	_spring_coils.clear()
+	_front_coil_ext = -999.0
 	_spin_gloves.clear()
 	_headlight_mats.clear()
 	_muscle_celebration = null
+	_machine_gun_node = null
+	_gun_barrels = null
+	_gun_muzzle = null
 
 	var chassis: Dictionary = GameConfig.CHASSIS[clampi(body_idx, 0, GameConfig.CHASSIS.size() - 1)]
 	var paint: Dictionary = GameConfig.PAINTS[clampi(paint_idx, 0, GameConfig.PAINTS.size() - 1)]
@@ -384,11 +394,7 @@ func build_visuals() -> void:
 		_glove_pivot.scale = Vector3.ONE * 1.18
 	_body_root.add_child(_glove_pivot)
 
-	var coil_mi := MeshInstance3D.new()
-	coil_mi.mesh = _get_coil_stack_mesh()
-	coil_mi.position = Vector3(0.0, 0.0, -0.12)
-	coil_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	coil_mi.material_override = chrome_mat
+	var coil_mi := _create_spring_multimesh(chrome_mat)
 	_glove_pivot.add_child(coil_mi)
 	_spring_coils.append(coil_mi)
 
@@ -493,45 +499,24 @@ void fragment() {
 	_punch_block_ring.visible = false
 	add_child(_punch_block_ring)
 
-	# Roof-mounted Machine Gun turret
+	# Roof-mounted Machine Gun turret (GLB turntable centered at base pivot, facing -Z)
 	_machine_gun_node = Node3D.new()
-	_machine_gun_node.position = Vector3(0.0, 2.92 if is_muscle else 2.25, -0.15)
+	var mount_cfg := _get_minigun_mount(String(chassis.get("id", "sports")))
+	_machine_gun_node.position = mount_cfg["pos"]
 	_machine_gun_node.visible = false
-	var gun_metal := StandardMaterial3D.new()
-	gun_metal.albedo_color = Color("#1e293b")
-	gun_metal.metallic = 0.85
-	gun_metal.roughness = 0.25
-	var gun_glow := StandardMaterial3D.new()
-	gun_glow.albedo_color = Color("#10b981")
-	gun_glow.emission_enabled = true
-	gun_glow.emission = Color("#10b981")
-	gun_glow.emission_energy_multiplier = 2.0
-	_add_box(_machine_gun_node, Vector3(0.0, 0.0, 0.0), Vector3(0.95, 0.48, 1.25), gun_metal)
-	_add_box(_machine_gun_node, Vector3(0.58, 0.0, 0.15), Vector3(0.36, 0.42, 0.65), gun_glow)
-	_gun_barrels = Node3D.new()
-	_gun_barrels.position = Vector3(0.0, 0.04, -1.05)
-	for bx in [-0.22, 0.22]:
-		var barrel := MeshInstance3D.new()
-		var bmesh := CylinderMesh.new()
-		bmesh.top_radius = 0.10
-		bmesh.bottom_radius = 0.12
-		bmesh.height = 1.65
-		barrel.mesh = bmesh
-		barrel.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		barrel.position = Vector3(bx, 0.0, 0.0)
-		barrel.material_override = gun_metal
-		_gun_barrels.add_child(barrel)
-		var tip := MeshInstance3D.new()
-		var tmesh := CylinderMesh.new()
-		tmesh.top_radius = 0.14
-		tmesh.bottom_radius = 0.14
-		tmesh.height = 0.18
-		tip.mesh = tmesh
-		tip.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		tip.position = Vector3(bx, 0.0, -0.82)
-		tip.material_override = gun_glow
-		_gun_barrels.add_child(tip)
-	_machine_gun_node.add_child(_gun_barrels)
+	var gun_scale: float = float(mount_cfg["scale"])
+	var gun_model := MINIGUN_MODEL.instantiate() as Node3D
+	gun_model.rotation.y = PI
+	gun_model.scale = Vector3.ONE * gun_scale
+	# Original turret turntable base sits at (0.0, 0.8563, -1.3149) with barrel pointing +Z.
+	gun_model.position = Vector3(0.0, -0.8563, -1.3149) * gun_scale
+	_machine_gun_node.add_child(gun_model)
+	_gun_barrels = gun_model.find_child("Barrel bone_03", true, false) as Node3D
+	_gun_muzzle = Marker3D.new()
+	_gun_muzzle.position = Vector3(0.0, 0.5721 * gun_scale, -2.2205 * gun_scale)
+	_machine_gun_node.add_child(_gun_muzzle)
+	_gun_top_y = _machine_gun_node.position.y + 0.98 * gun_scale
+	_apply_minigun_palette(gun_model)
 	_disable_shadows_recursive(_machine_gun_node)
 	add_child(_machine_gun_node)
 
@@ -1413,23 +1398,39 @@ func update_nitro_preview(delta: float) -> void:
 	_update_nitro_visuals(true)
 
 
-func _get_coil_stack_mesh() -> ArrayMesh:
-	if _cached_coil_stack != null:
-		return _cached_coil_stack
+func _get_coil_ring_mesh() -> TorusMesh:
 	if _cached_coil_mesh == null:
 		_cached_coil_mesh = TorusMesh.new()
 		_cached_coil_mesh.inner_radius = 0.24
 		_cached_coil_mesh.outer_radius = 0.38
-		_cached_coil_mesh.rings = 12
+		_cached_coil_mesh.rings = 14
 		_cached_coil_mesh.ring_segments = 6
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	return _cached_coil_mesh
+
+
+func _create_spring_multimesh(chrome_mat: StandardMaterial3D) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.instance_count = SPRING_COIL_COUNT
+	mm.mesh = _get_coil_ring_mesh()
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.custom_aabb = AABB(Vector3(-0.6, -0.6, -7.2), Vector3(1.2, 1.2, 7.5))
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mmi.material_override = chrome_mat
+	_update_spring_multimesh(mmi, 0.0)
+	return mmi
+
+
+static func _update_spring_multimesh(mmi: MultiMeshInstance3D, ext: float) -> void:
+	var mm := mmi.multimesh
+	if mm == null:
+		return
 	var b_rot := Basis(Vector3.RIGHT, PI * 0.5)
-	for i in 7:
-		var z_off := -float(i) * 0.095
-		st.append_from(_cached_coil_mesh, 0, Transform3D(b_rot, Vector3(0.0, 0.0, z_off)))
-	_cached_coil_stack = st.commit()
-	return _cached_coil_stack
+	var span := 0.68 + ext
+	for i in mm.instance_count:
+		var frac := float(i + 1) / float(mm.instance_count + 1)
+		mm.set_instance_transform(i, Transform3D(b_rot, Vector3(0.0, 0.0, -0.12 - span * frac)))
 
 
 static func _bake_node_meshes(src_root: Node3D) -> ArrayMesh:
@@ -1475,7 +1476,6 @@ static func _bake_node_meshes(src_root: Node3D) -> ArrayMesh:
 func _ensure_spin_gloves() -> void:
 	if not _spin_gloves.is_empty() or not is_instance_valid(_body_root):
 		return
-	var coil_stack := _get_coil_stack_mesh()
 	var chrome_mat := _cached_chrome_mat
 	var glove_cfg: Dictionary = _cached_glove_cfg if not _cached_glove_cfg.is_empty() else GameConfig.GLOVES[clampi(glove_idx, 0, GameConfig.GLOVES.size() - 1)]
 	var side_y := 1.00 if _cached_is_muscle else 1.18
@@ -1494,11 +1494,7 @@ func _ensure_spin_gloves() -> void:
 			spivot.scale = Vector3.ONE * 1.14
 		spivot.visible = false
 		_body_root.add_child(spivot)
-		var scoil := MeshInstance3D.new()
-		scoil.mesh = coil_stack
-		scoil.position = Vector3(0.0, 0.0, -0.12)
-		scoil.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		scoil.material_override = chrome_mat
+		var scoil := _create_spring_multimesh(chrome_mat)
 		spivot.add_child(scoil)
 		var sglove := Node3D.new()
 		spivot.add_child(sglove)
@@ -1506,7 +1502,7 @@ func _ensure_spin_gloves() -> void:
 		_disable_shadows_recursive(svis)
 		sglove.add_child(svis)
 		sglove.position = Vector3(0, 0, -0.97)
-		_spin_gloves.append({"pivot": spivot, "glove": sglove, "coil_stack": scoil})
+		_spin_gloves.append({"pivot": spivot, "glove": sglove, "coil_mmi": scoil, "last_ext": -999.0})
 
 
 func prepare_for_victory_celebration() -> void:
@@ -2463,10 +2459,22 @@ func _update_movement(delta: float) -> void:
 		velocity.x = horiz.x
 		velocity.z = horiz.z
 		velocity.y -= GRAVITY * delta
+	var pre_horiz := Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()
+	Arena3D.enforce_outer_bounds(self)
 	if is_on_wall():
 		var post_drive := Vector3(velocity.x - knockback_vel.x, 0.0, velocity.z - knockback_vel.z)
-		_drive_vel = _drive_vel.lerp(post_drive, 0.65)
+		_drive_vel = _drive_vel.lerp(post_drive, 0.88)
+		var wn := get_wall_normal()
+		wn.y = 0.0
+		if wn.length_squared() > 0.01:
+			var wn_norm := wn.normalized()
+			if is_player and _crash_fx_cooldown <= 0.0 and (-wn_norm).dot(pre_horiz) > 20.5:
+				_crash_fx_cooldown = 0.75
+				crash_impact_3d.emit(global_position - wn_norm * 1.1, true)
+			if speed > 0.0 and (-wn_norm).dot(forward) > 0.45:
+				var slide_fwd := maxf(0.0, Vector2(post_drive.x, post_drive.z).dot(Vector2(forward.x, forward.z)))
+				speed = lerpf(speed, maxf(slide_fwd, 4.5), minf(delta * 10.0, 1.0))
 	_check_and_emit_skid(delta, forward, prev_speed, prev_yaw, (reverse_held or throttle_input < -0.1))
 
 	if _crash_fx_cooldown > 0.0:
@@ -2489,7 +2497,7 @@ func _update_movement(delta: float) -> void:
 					var rel_spd := Vector2(_drive_vel.x - victim._drive_vel.x, _drive_vel.z - victim._drive_vel.z).length()
 					if rel_spd > 19.0 and _crash_fx_cooldown <= 0.0:
 						_crash_fx_cooldown = 0.65
-						crash_impact_3d.emit((global_position + victim.global_position) * 0.5)
+						crash_impact_3d.emit((global_position + victim.global_position) * 0.5, is_player or victim.is_player)
 					if not victim.has_power(GameConfig.PowerType.IRON_SHIELD):
 						victim.knockback_vel += push * 14.0
 	if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
@@ -2664,10 +2672,11 @@ func _apply_glove_visual_pose(override_scale: float = -1.0) -> void:
 	if is_instance_valid(_glove_mesh):
 		_glove_mesh.scale = Vector3.ONE * gscale
 		_glove_mesh.position = gpos
-	var coil_scale := maxf(0.15, (0.68 + _glove_ext) / 0.68)
-	for coil in _spring_coils:
-		if is_instance_valid(coil):
-			coil.scale.z = coil_scale
+	if not is_equal_approx(_front_coil_ext, _glove_ext):
+		_front_coil_ext = _glove_ext
+		for coil in _spring_coils:
+			if is_instance_valid(coil):
+				_update_spring_multimesh(coil, _glove_ext)
 	for sg in _spin_gloves:
 		var spivot: Node3D = sg["pivot"]
 		if not is_instance_valid(spivot) or not spivot.visible:
@@ -2676,9 +2685,11 @@ func _apply_glove_visual_pose(override_scale: float = -1.0) -> void:
 		if is_instance_valid(sglove):
 			sglove.scale = Vector3.ONE * gscale
 			sglove.position = gpos
-		var scoil_stack: MeshInstance3D = sg.get("coil_stack")
-		if is_instance_valid(scoil_stack):
-			scoil_stack.scale.z = coil_scale
+		if not is_equal_approx(float(sg.get("last_ext", -999.0)), _glove_ext):
+			sg["last_ext"] = _glove_ext
+			var scoil_mmi: MultiMeshInstance3D = sg.get("coil_mmi")
+			if is_instance_valid(scoil_mmi):
+				_update_spring_multimesh(scoil_mmi, _glove_ext)
 
 
 func _trigger_punch_targets(is_giant: bool, is_spin: bool, charge: float = 0.0) -> void:
@@ -2803,18 +2814,20 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		if _jam_ring.visible != jm_vis: _jam_ring.visible = jm_vis
 		if jm_vis: _jam_ring.rotation.y -= delta * 3.5
 	var drone_lift := (2.40 if _cached_is_muscle else 1.85) if drone_on else 0.0
+	var gun_on := is_instance_valid(_machine_gun_node) and _machine_gun_node.visible
+	var hud_lift := maxf(drone_lift, maxf(0.0, (_gun_top_y + 0.55) - 3.42) if gun_on else 0.0)
 	if is_instance_valid(_hp_bar_bg):
-		_hp_bar_bg.position.y = 3.42 + drone_lift
+		_hp_bar_bg.position.y = 3.42 + hud_lift
 	if is_instance_valid(_hp_bar_fill):
-		_hp_bar_fill.position.y = 3.42 + drone_lift
+		_hp_bar_fill.position.y = 3.42 + hud_lift
 	if is_instance_valid(_lock_marker):
 		var lk_vis := punch_lock_timer > 0.0
 		if _lock_marker.visible != lk_vis: _lock_marker.visible = lk_vis
 		if lk_vis:
 			_lock_marker.rotation.y += delta * 4.0
-			_lock_marker.position.y = (5.05 if _cached_is_muscle else 4.4) + drone_lift
+			_lock_marker.position.y = (5.05 if _cached_is_muscle else 4.4) + hud_lift
 	if is_instance_valid(_name_label) and _name_label.visible:
-		_name_label.position.y = (4.75 if _cached_is_muscle else 4.1) + drone_lift
+		_name_label.position.y = (4.75 if _cached_is_muscle else 4.1) + hud_lift
 	if is_instance_valid(_streak_aura):
 		var st_vis := streak >= 2
 		if _streak_aura.visible != st_vis: _streak_aura.visible = st_vis
@@ -2823,7 +2836,7 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		if _leader_crown.visible != is_leader: _leader_crown.visible = is_leader
 		if is_leader:
 			_leader_crown.rotation.y += delta * 2.2
-			_leader_crown.position.y = (5.65 if _cached_is_muscle else 5.05) + drone_lift + sin(_time * 3.8) * 0.14
+			_leader_crown.position.y = (5.65 if _cached_is_muscle else 5.05) + hud_lift + sin(_time * 3.8) * 0.14
 			if is_instance_valid(_leader_crown_halo):
 				var hpulse := 1.0 + 0.11 * sin(_time * 5.2)
 				_leader_crown_halo.scale = Vector3(hpulse, 1.0, hpulse)
@@ -2947,6 +2960,101 @@ func _get_drone_aim_local_yaw() -> float:
 	return atan2(-local_dir.x, -local_dir.z)
 
 
+const MINIGUN_MOUNT_TABLE := {
+	"sports": {"pos": Vector3(0.0, 2.00, -0.04), "scale": 1.52},
+	"aero_gt": {"pos": Vector3(0.0, 2.19, -0.04), "scale": 1.52},
+	"bulky": {"pos": Vector3(0.0, 2.68, 0.03), "scale": 1.62},
+	"buggy": {"pos": Vector3(0.0, 2.42, 0.10), "scale": 1.50},
+	"baja_striker": {"pos": Vector3(0.0, 2.60, 0.10), "scale": 1.52},
+	"tank": {"pos": Vector3(0.0, 2.85, 0.03), "scale": 1.68},
+	"apex_horizon": {"pos": Vector3(0.0, 2.85, 0.03), "scale": 1.68},
+	"punch_muscle": {"pos": Vector3(0.0, 2.57, 0.14), "scale": 1.78},
+}
+
+
+const MINIGUN_PART_PALETTE := {
+	"Barrels": "chrome",
+	"Mount": "chrome",
+	"Mounting_piece": "chrome",
+	"Frame_peice": "chrome",
+	"Main_body": "crimson",
+	"Main_frame": "cobalt",
+	"Base_frame": "cobalt",
+	"Stationary_assembly": "cobalt",
+	"Rotary_assembly": "gold",
+	"Bracket": "gold",
+	"Plug": "gold",
+	"Case": "orange",
+	"Belt_reciever": "orange",
+	"Ejector": "orange",
+	"Cable": "emerald",
+	"Piston": "emerald",
+	"Assembly_piece": "cyan_glow",
+	"Camera": "cyan_glow",
+}
+
+
+static func _make_mg_mat(albedo: Color, metallic: float, roughness: float, normal_tex: Texture2D, emit: Color = Color.BLACK, emit_energy: float = 0.0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = albedo
+	mat.metallic = metallic
+	mat.roughness = roughness
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if normal_tex != null:
+		mat.normal_enabled = true
+		mat.normal_texture = normal_tex
+	if emit_energy > 0.0:
+		mat.emission_enabled = true
+		mat.emission = emit
+		mat.emission_energy_multiplier = emit_energy
+	return mat
+
+
+static func _ensure_minigun_palette_mats(gun_root: Node3D) -> void:
+	if not _mg_palette_mats.is_empty():
+		return
+	var norm_tex: Texture2D = null
+	var stack: Array[Node] = [gun_root]
+	while not stack.is_empty() and norm_tex == null:
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var m: Material = (n as MeshInstance3D).get_active_material(0)
+			if m is BaseMaterial3D:
+				norm_tex = (m as BaseMaterial3D).normal_texture
+		for ch in n.get_children():
+			stack.append(ch)
+	_mg_palette_mats = {
+		"chrome": _make_mg_mat(Color("#e2e8f0"), 0.88, 0.20, norm_tex),
+		"cobalt": _make_mg_mat(Color("#2563eb"), 0.55, 0.28, norm_tex),
+		"crimson": _make_mg_mat(Color("#ef4444"), 0.45, 0.28, norm_tex),
+		"gold": _make_mg_mat(Color("#facc15"), 0.78, 0.22, norm_tex),
+		"orange": _make_mg_mat(Color("#f97316"), 0.48, 0.28, norm_tex),
+		"emerald": _make_mg_mat(Color("#10b981"), 0.45, 0.30, norm_tex, Color("#10b981"), 0.35),
+		"cyan_glow": _make_mg_mat(Color("#22d3ee"), 0.50, 0.20, norm_tex, Color("#06b6d4"), 1.35),
+	}
+
+
+static func _apply_minigun_palette(gun_root: Node3D) -> void:
+	_ensure_minigun_palette_mats(gun_root)
+	var stack: Array[Node] = [gun_root]
+	while not stack.is_empty():
+		var n: Node = stack.pop_back()
+		if n is MeshInstance3D:
+			var mi := n as MeshInstance3D
+			var mat_key := "cobalt"
+			for prefix in MINIGUN_PART_PALETTE.keys():
+				if mi.name.begins_with(String(prefix)):
+					mat_key = String(MINIGUN_PART_PALETTE[prefix])
+					break
+			mi.material_override = _mg_palette_mats[mat_key]
+		for ch in n.get_children():
+			stack.append(ch)
+
+
+func _get_minigun_mount(chassis_id: String) -> Dictionary:
+	return MINIGUN_MOUNT_TABLE.get(chassis_id, {"pos": Vector3(0.0, 2.35, 0.03), "scale": 1.58})
+
+
 func _step_machine_gun(delta: float) -> void:
 	_gun_cooldown = maxf(0.0, _gun_cooldown - delta)
 	var target_dir := -global_transform.basis.z
@@ -2972,19 +3080,19 @@ func _step_machine_gun(delta: float) -> void:
 				best_score = score
 				best = other
 		if is_instance_valid(best):
-			var d := (best.global_position + Vector3(0.0, 0.9, 0.0)) - (_machine_gun_node.global_position if is_instance_valid(_machine_gun_node) else global_position)
+			var barrel_origin := (_machine_gun_node.global_position + Vector3(0.0, 0.58, 0.0)) if is_instance_valid(_machine_gun_node) else global_position
+			var d := (best.global_position + Vector3(0.0, 0.9, 0.0)) - barrel_origin
 			if d.length() > 0.1:
 				target_dir = d.normalized()
 	if is_instance_valid(_machine_gun_node):
 		var local_dir := global_transform.basis.inverse() * target_dir
 		_machine_gun_node.rotation.y = atan2(-local_dir.x, -local_dir.z)
 		if punch_held and is_instance_valid(_gun_barrels):
-			_gun_barrels.rotation.z += delta * 24.0
+			_gun_barrels.rotate_object_local(Vector3.UP, delta * 28.0)
 	if punch_held and punch_lock_timer <= 0.0 and _gun_cooldown <= 0.0:
 		_gun_cooldown = 0.12
 		_gun_shot_parity = not _gun_shot_parity
-		var side_off := (_machine_gun_node.global_transform.basis.x * (0.22 if _gun_shot_parity else -0.22)) if is_instance_valid(_machine_gun_node) else Vector3.ZERO
-		var muzzle := (_machine_gun_node.global_position if is_instance_valid(_machine_gun_node) else global_position + Vector3(0.0, 2.2, 0.0)) + side_off + target_dir * 1.9
+		var muzzle := _gun_muzzle.global_position if is_instance_valid(_gun_muzzle) else (global_position + Vector3(0.0, 2.6, 0.0) + target_dir * 2.1)
 		Sound3D.play_gun_shot(Sound3D.gain_for_car(self, is_player))
 		gun_fired_3d.emit(self, muzzle, target_dir)
 
@@ -3099,8 +3207,8 @@ func _trigger_elimination(killer: Kart3D) -> void:
 	set_deferred("collision_layer", 0)
 	set_deferred("collision_mask", 0)
 	var involves_player := is_player or (is_instance_valid(killer) and killer.is_player)
-	var ko_gain := Sound3D.GAIN_PLAYER if involves_player else Sound3D.gain_for_car(self, false)
-	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain)
+	var ko_gain := Sound3D.GAIN_FULL if involves_player else Sound3D.gain_for_crash(global_position, false)
+	Sound3D.play_ko(killer.streak + 1 if is_instance_valid(killer) else 1, ko_gain, involves_player)
 	is_alive = false
 	eliminated_3d.emit(self, killer)
 	queue_free()
@@ -3350,6 +3458,9 @@ func _ai_select_target() -> Kart3D:
 
 func _ai_find_uncrowded_box(arena: Arena3D) -> Vector3:
 	var parent := get_parent()
+	var world := get_world_3d()
+	var space := world.direct_space_state if world != null else null
+	var ray_orig := global_position + Vector3(0.0, 1.05, 0.0)
 	var best_pos := Vector3.INF
 	var best_d := 26.0
 	for m in arena.mystery_boxes:
@@ -3358,9 +3469,14 @@ func _ai_find_uncrowded_box(arena: Arena3D) -> Vector3:
 		var mp: Vector3 = m["pos"]
 		if absf(mp.y - global_position.y) > 4.5:
 			continue
-		var d := Vector2(mp.x - global_position.x, mp.z - global_position.z).length()
+		var flat := Vector2(mp.x - global_position.x, mp.z - global_position.z)
+		var d := flat.length()
 		if d >= best_d:
 			continue
+		if space != null and d > 3.5:
+			var ray_dir := Vector3(flat.x, 0.0, flat.y) / d
+			if _cast_wall_ray(space, ray_orig, ray_dir, minf(d - 1.5, 22.0)) > 0.0:
+				continue
 		var contested := false
 		var near_box := 0
 		if parent != null:
