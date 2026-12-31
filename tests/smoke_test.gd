@@ -39,6 +39,8 @@ func _ready() -> void:
 		car.queue_free()
 		await get_tree().process_frame
 	root3d.queue_free()
+	check(String(GameConfig.ARENAS[GameConfig.arena_index]["id"]) == "skatepark", "default arena starts on Skate Park")
+	GameConfig.arena_index = 0
 	GameConfig.select_fleet(0)
 	GameConfig.bot_count = 1
 	GameConfig.mode_index = GameConfig.GameMode.BLITZ_3MIN

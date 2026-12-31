@@ -191,6 +191,15 @@ const ARENAS := [
 	{"id":"skatepark","name":"Skate Park","sky_top":Color("#2889ed"),"sky_hor":Color("#cdefff"),"floor":Color("#bbbfc4"),"accent":Color("#13d4ff"),"pit":Color("#ff7628")},
 	{"id":"desert","name":"Desert","sky_top":Color("#3e92e4"),"sky_hor":Color("#f0d3aa"),"floor":Color("#dfaa70"),"accent":Color("#f59e0b"),"pit":Color("#9333ea")},
 ]
+const DEFAULT_ARENA_INDEX := 5
+const ARENA_DISPLAY_ORDER := [5, 0, 1, 2, 3, 4, 6]
+
+
+static func cycle_arena_index(cur_idx: int, step: int) -> int:
+	var pos := ARENA_DISPLAY_ORDER.find(cur_idx)
+	if pos < 0:
+		return DEFAULT_ARENA_INDEX
+	return int(ARENA_DISPLAY_ORDER[posmod(pos + step, ARENA_DISPLAY_ORDER.size())])
 
 var loading_target: String = "res://scenes/Lobby3D.tscn"
 
@@ -252,7 +261,7 @@ const PERK_DEFS := {
 const PERK_ORDER := ["armor", "power", "nitro", "tuning", "bounty"]
 
 var mode_index: int = 0
-var arena_index: int = 0
+var arena_index: int = DEFAULT_ARENA_INDEX
 var fleet_index: int = 0
 var bot_count: int = 11
 var camera_style: int = CameraStyle.SMASH_3D
@@ -726,7 +735,7 @@ func save_progress() -> void:
 	cfg.set_value("shop", "purchased_paints", purchased_paints)
 	cfg.set_value("shop", "purchased_gloves", purchased_gloves)
 
-	cfg.set_value("settings", "settings_version", 1)
+	cfg.set_value("settings", "settings_version", 2)
 	cfg.set_value("settings", "mode_index", mode_index)
 	cfg.set_value("settings", "arena_index", arena_index)
 	cfg.set_value("settings", "bot_count", bot_count)
@@ -794,10 +803,13 @@ func load_progress() -> void:
 			purchased_gloves.append(int(g))
 
 	mode_index = int(cfg.get_value("settings", "mode_index", mode_index))
-	arena_index = int(cfg.get_value("settings", "arena_index", arena_index))
+	var settings_ver := int(cfg.get_value("settings", "settings_version", 0))
+	if settings_ver < 2:
+		arena_index = DEFAULT_ARENA_INDEX
+	else:
+		arena_index = int(cfg.get_value("settings", "arena_index", DEFAULT_ARENA_INDEX))
 	bot_count = int(cfg.get_value("settings", "bot_count", bot_count))
 	camera_style = int(cfg.get_value("settings", "camera_style", camera_style))
-	var settings_ver := int(cfg.get_value("settings", "settings_version", 0))
 	if settings_ver < 1:
 		auto_accelerate = true
 	else:

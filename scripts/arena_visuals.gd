@@ -691,6 +691,103 @@ static func _sample_flat_floor_y(px: float, pz: float, grid: Dictionary, cell: f
 	return best_y
 
 
+static var _neon_cube_mesh: ArrayMesh = null
+static var _neon_shadow_tex: ImageTexture = null
+
+
+static func neon_turbo_cube_mesh() -> ArrayMesh:
+	if _neon_cube_mesh != null:
+		return _neon_cube_mesh
+	var bolt_tex := _build_neon_cube_face_texture(true)
+	var qmark_tex := _build_neon_cube_face_texture(false)
+	var bolt_mat := _make_neon_face_material(bolt_tex)
+	var qmark_mat := _make_neon_face_material(qmark_tex)
+	var h := 1.375
+	var mesh := ArrayMesh.new()
+	# Surface 0: Front (+Z), Back (-Z), Top (+Y), Bottom (-Y) with orange lightning bolt
+	var st_bolt := SurfaceTool.new()
+	st_bolt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in [
+		[Vector3(-h, h, h), Vector3(h, h, h), Vector3(h, -h, h), Vector3(-h, -h, h), Vector3(0, 0, 1)],
+		[Vector3(h, h, -h), Vector3(-h, h, -h), Vector3(-h, -h, -h), Vector3(h, -h, -h), Vector3(0, 0, -1)],
+		[Vector3(-h, h, -h), Vector3(h, h, -h), Vector3(h, h, h), Vector3(-h, h, h), Vector3(0, 1, 0)],
+		[Vector3(-h, -h, h), Vector3(h, -h, h), Vector3(h, -h, -h), Vector3(-h, -h, -h), Vector3(0, -1, 0)],
+	]:
+		_add_uv_quad(st_bolt, q[0], q[1], q[2], q[3], q[4])
+	st_bolt.commit(mesh)
+	mesh.surface_set_material(0, bolt_mat)
+
+	# Surface 1: Right (+X), Left (-X) with white question mark
+	var st_q := SurfaceTool.new()
+	st_q.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for q in [
+		[Vector3(h, h, h), Vector3(h, h, -h), Vector3(h, -h, -h), Vector3(h, -h, h), Vector3(1, 0, 0)],
+		[Vector3(-h, h, -h), Vector3(-h, h, h), Vector3(-h, -h, h), Vector3(-h, -h, -h), Vector3(-1, 0, 0)],
+	]:
+		_add_uv_quad(st_q, q[0], q[1], q[2], q[3], q[4])
+	st_q.commit(mesh)
+	mesh.surface_set_material(1, qmark_mat)
+	_neon_cube_mesh = mesh
+	return _neon_cube_mesh
+
+
+static func neon_cube_shadow_texture() -> ImageTexture:
+	if _neon_shadow_tex != null:
+		return _neon_shadow_tex
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">'
+	svg += '<defs><radialGradient id="sh" cx="50%" cy="50%" r="50%">'
+	svg += '<stop offset="0%" stop-color="#04101e" stop-opacity="0.72"/>'
+	svg += '<stop offset="42%" stop-color="#0ea5e9" stop-opacity="0.52"/>'
+	svg += '<stop offset="72%" stop-color="#38bdf8" stop-opacity="0.18"/>'
+	svg += '<stop offset="100%" stop-color="#0f172a" stop-opacity="0.0"/>'
+	svg += '</radialGradient></defs>'
+	svg += '<circle cx="128" cy="128" r="124" fill="url(#sh)"/></svg>'
+	var img := Image.new()
+	img.load_svg_from_string(svg, 1.0)
+	img.generate_mipmaps()
+	_neon_shadow_tex = ImageTexture.create_from_image(img)
+	return _neon_shadow_tex
+
+
+static func _make_neon_face_material(tex: Texture2D) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.albedo_color = Color(0.66, 0.66, 0.66)
+	m.roughness = 0.36
+	m.metallic = 0.04
+	m.emission_enabled = true
+	m.emission = Color(0.45, 0.36, 0.52)
+	m.emission_texture = tex
+	m.emission_energy_multiplier = 0.22
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	return m
+
+
+static func _build_neon_cube_face_texture(is_bolt: bool) -> ImageTexture:
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">'
+	svg += '<defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">'
+	svg += '<stop offset="0%" stop-color="#7e22ce"/><stop offset="52%" stop-color="#a21caf"/><stop offset="100%" stop-color="#db2777"/>'
+	svg += '</linearGradient>'
+	svg += '<linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">'
+	svg += '<stop offset="0%" stop-color="#fde047"/><stop offset="50%" stop-color="#fb923c"/><stop offset="100%" stop-color="#ea580c"/>'
+	svg += '</linearGradient></defs>'
+	svg += '<rect x="0" y="0" width="256" height="256" fill="url(#bg)"/>'
+	svg += '<rect x="14" y="14" width="228" height="18" fill="#ffffff" opacity="0.22"/>'
+	svg += '<rect x="14" y="222" width="228" height="20" fill="#000000" opacity="0.28"/>'
+	svg += '<rect x="9" y="9" width="238" height="238" fill="none" stroke="#ffffff" stroke-width="20"/>'
+	if is_bolt:
+		svg += '<path d="M144 48 L84 134 L126 134 L110 208 L174 116 L132 116 Z" fill="#000000" opacity="0.38" transform="translate(3,8)"/>'
+		svg += '<path d="M144 48 L84 134 L126 134 L110 208 L174 116 L132 116 Z" fill="url(#bolt)" stroke="#fef08a" stroke-width="3" stroke-linejoin="round"/>'
+	else:
+		svg += '<g transform="translate(2,8)" opacity="0.40"><path d="M90 92 C90 54 166 54 166 96 C166 123 128 128 128 153" fill="none" stroke="#000000" stroke-width="30" stroke-linecap="round"/><circle cx="128" cy="193" r="17" fill="#000000"/></g>'
+		svg += '<path d="M90 92 C90 54 166 54 166 96 C166 123 128 128 128 153" fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round"/><circle cx="128" cy="193" r="17" fill="#ffffff"/>'
+	svg += '</svg>'
+	var img := Image.new()
+	img.load_svg_from_string(svg, 1.0)
+	img.generate_mipmaps()
+	return ImageTexture.create_from_image(img)
+
+
 static var _cube_asset_cache := {}
 
 

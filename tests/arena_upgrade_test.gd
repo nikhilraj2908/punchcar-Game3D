@@ -34,37 +34,22 @@ func _ready()->void:
 			seen.append(sp)
 		check(unique,tag+": twelve spaced spawn positions")
 		var crate:MeshInstance3D=a.mystery_boxes[0]["cube"]
-		check(crate.mesh==U.crate_mesh(i) and crate.mesh.get_surface_count()==5,tag+": detailed mystery crate GLB")
+		check(crate.mesh==U.crate_mesh(i) and crate.mesh.get_surface_count()==2,tag+": colorful Neon Turbo Cube pickup mesh")
 		if i==0:
 			check(a.find_child("CyberRecessedArmor",true,false)!=null and P.half_w()==138,tag+": approved Cyber artwork and dimensions unchanged")
 		elif i==1:
 			check(a.snes_entry!=null and a.snes_entry.find_child("SnesBowl",true,false)!=null,tag+": SNES Battle Course 1 GLB arena loaded")
 			check(a.find_child("PremiumArenaScenery",true,false)==null,tag+": no stray rooftop skyscraper scenery")
-			var tint_ok:=false
-			for k in crate.mesh.get_surface_count():
-				var cm:=crate.mesh.surface_get_material(k) as StandardMaterial3D
-				if cm!=null and cm.albedo_color.is_equal_approx(U.COLOR[i]):
-					tint_ok=true
-			check(tint_ok,tag+": arena-specific crate color")
+			check(crate.mesh.surface_get_material(0) is StandardMaterial3D and crate.mesh.surface_get_material(1) is StandardMaterial3D,tag+": Neon Turbo Cube bolt and question materials")
 		elif i==6:
 			check(a.desert_entry!=null and a.desert_entry.find_child("DesertCompoundBody",true,false)!=null,tag+": Desert scrapyard arena loaded")
-			var tint_ok:=false
-			for k in crate.mesh.get_surface_count():
-				var cm:=crate.mesh.surface_get_material(k) as StandardMaterial3D
-				if cm!=null and cm.albedo_color.is_equal_approx(U.COLOR[i]):
-					tint_ok=true
-			check(tint_ok,tag+": arena-specific crate color")
+			check(crate.mesh.surface_get_material(0) is StandardMaterial3D and crate.mesh.surface_get_material(1) is StandardMaterial3D,tag+": Neon Turbo Cube bolt and question materials")
 		else:
 			var root:=a.find_child("PremiumArenaScenery",true,false)
 			var stage:=root.get_child(0) as MultiMeshInstance3D if root!=null and root.get_child_count()>0 else null
 			check(stage!=null and stage.multimesh.mesh!=null and stage.multimesh.instance_count>=16,tag+": new batched GLB scenery")
 			check(root!=null and root.find_children("*","CollisionShape3D",true,false).is_empty(),tag+": decorative scenery creates no collisions")
-			var tint_ok:=false
-			for k in crate.mesh.get_surface_count():
-				var cm:=crate.mesh.surface_get_material(k) as StandardMaterial3D
-				if cm!=null and cm.albedo_color.is_equal_approx(U.COLOR[i]):
-					tint_ok=true
-			check(tint_ok,tag+": arena-specific crate color")
+			check(crate.mesh.surface_get_material(0) is StandardMaterial3D and crate.mesh.surface_get_material(1) is StandardMaterial3D,tag+": Neon Turbo Cube bolt and question materials")
 			if i==4:
 				var floor_mat:ShaderMaterial=a.geometry_root.get_node("TexturedArenaFloor").material_override
 				check(floor_mat.get_shader_parameter("premium_surface") and floor_mat.get_shader_parameter("detail_normal")!=null,tag+": new PBR floor maps installed")

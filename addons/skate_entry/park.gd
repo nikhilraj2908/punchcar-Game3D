@@ -2,6 +2,8 @@ extends Node3D
 const Art = preload("res://scripts/arena_visuals.gd")
 const Upgrade=preload("res://scripts/arena_upgrade.gd")
 const DECAL_SHADER := preload("res://assets/skate/skate_decal.gdshader")
+const GRAFFITI_PUNCH_CAR := preload("res://assets/skate/graffiti_punch_car.png")
+const GRAFFITI_ALOGICDATA := preload("res://assets/skate/graffiti_alogicdata.png")
 const SCALE := 0.78
 var doors: Array[Node3D] = []
 var door_timers: Array[float] = []
@@ -161,13 +163,21 @@ func _clean_skate_materials(model: Node3D) -> void:
 				continue
 			if is_decal_node or ("Graffiti" in mname) or ("DonutsDecal" in mname) or ("DriftDecal" in mname) or ("Chalk" in mname):
 				var tex: Texture2D = mat.albedo_texture
-				if tex == null:
-					mi.visible = false
-					break
 				var use_key := 0.0
-				if ("Graffiti" in mname) and mname != "Graffiti2":
-					use_key = 1.0
-				var key := "%s_%.1f" % [str(tex.get_rid().get_id()), use_key]
+				var uv_flip := Vector2(1.0, 1.0)
+				if mname == "Graffiti9" or mname == "GraffitiSkatepark2":
+					tex = GRAFFITI_PUNCH_CAR
+					uv_flip = Vector2(1.0, -1.0)
+				elif mname == "Graffiti8" or mname == "GraffitiSkatepark30":
+					tex = GRAFFITI_ALOGICDATA
+					uv_flip = Vector2(1.0, -1.0)
+				else:
+					if tex == null:
+						mi.visible = false
+						break
+					if ("Graffiti" in mname) and mname != "Graffiti2":
+						use_key = 1.0
+				var key := "%s_%.1f_%.0f_%.0f" % [str(tex.get_rid().get_id()), use_key, uv_flip.x, uv_flip.y]
 				var sm: ShaderMaterial
 				if decal_mats.has(key):
 					sm = decal_mats[key] as ShaderMaterial
@@ -176,6 +186,7 @@ func _clean_skate_materials(model: Node3D) -> void:
 					sm.shader = DECAL_SHADER
 					sm.set_shader_parameter("decal_tex", tex)
 					sm.set_shader_parameter("key_black", use_key)
+					sm.set_shader_parameter("uv_flip", uv_flip)
 					sm.set_shader_parameter("push_dist", 0.14 if ("Graffiti" in mname) else 0.06)
 					decal_mats[key] = sm
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

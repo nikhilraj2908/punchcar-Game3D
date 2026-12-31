@@ -9,3 +9,9 @@ res://addons/volcano_entry/volcano.gd
 res://scripts/arena_3d.gd
 res://scripts/match_3d.gd
 res://scripts/hud_3d.gd
+res://scripts/arena_upgrade.gd
+res://scripts/arena_visuals.gd
+res://scripts/cyber_pilot.gd
+res://scripts/game_config.gd
+res://scripts/lobby_3d.gd
+res://assets/skate/skate_decal.gdshader

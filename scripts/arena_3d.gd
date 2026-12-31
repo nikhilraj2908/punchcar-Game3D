@@ -125,23 +125,29 @@ func _process(delta: float) -> void:
 	if is_instance_valid(_cloud_group):
 		_cloud_group.rotation.y += delta * 0.012
 
-	# Animate & respawn Smash-Style Mystery Cubes
+	# Animate & respawn floating Neon Turbo Cubes (2.2s hover + 4.5s tilted spin + pulsing floor shadow)
+	var shadow_space := get_world_3d().direct_space_state if not mystery_boxes.is_empty() else null
 	for mi in mystery_boxes.size():
 		var m: Dictionary = mystery_boxes[mi]
 		var node: Node3D = m["node"]
 		if m["active"]:
 			if is_instance_valid(node):
 				node.visible = true
-				var bob := sin(_time * 3.4 + float(m["phase"]))
+				var float_t := 0.5 + 0.5 * sin(_time * (TAU / 2.2) + float(m["phase"]))
 				var visual: Node3D = m["visual"]
-				visual.position.y = bob * 0.42 + 0.25
+				visual.position.y = 0.52 + float_t * 0.78
 				var cube: MeshInstance3D = m["cube"]
 				if is_instance_valid(cube):
-					cube.rotation.y += delta * 1.45
+					cube.rotation.y += delta * (TAU / 4.5)
 				var ring: Node3D = m["ring"]
 				if is_instance_valid(ring):
-					ring.rotation.y += delta * 2.1
-					var ring_sc := 1.0 - 0.14 * (bob * 0.5 + 0.5)
+					if not m.get("shadow_snapped", false) and shadow_space != null:
+						m["shadow_snapped"] = true
+						var ray := PhysicsRayQueryParameters3D.create(node.global_position + Vector3(0.0, 1.5, 0.0), node.global_position - Vector3(0.0, 6.0, 0.0), 1)
+						var hit := shadow_space.intersect_ray(ray)
+						if not hit.is_empty():
+							ring.global_position.y = float(hit["position"].y) + 0.05
+					var ring_sc := lerpf(1.0, 0.72, float_t)
 					ring.scale = Vector3(ring_sc, 1.0, ring_sc)
 		else:
 			if is_instance_valid(node):
@@ -1245,22 +1251,20 @@ func _build_mystery_boxes() -> void:
 	elif desert_entry != null:
 		spawns = desert_entry.pickups()
 
-	var theme_bundle := VISUALS.cube_theme_spec(GameConfig.arena_index)
-	var ring_col: Color = theme_bundle["ring"]
-	var cube_mesh: Mesh = UPGRADE.crate_mesh(GameConfig.arena_index)
+	var cube_mesh: Mesh = VISUALS.neon_turbo_cube_mesh()
+	var ring_col := Color("#38bdf8")
 
-	var ring_mat := StandardMaterial3D.new()
-	ring_mat.albedo_color = ring_col
-	ring_mat.emission_enabled = true
-	ring_mat.emission = ring_col
-	ring_mat.emission_energy_multiplier = 1.45
-
+	var shadow_tex := VISUALS.neon_cube_shadow_texture()
 	var shadow_mat := StandardMaterial3D.new()
-	shadow_mat.albedo_color = Color(ring_col.r, ring_col.g, ring_col.b, 0.28)
-	shadow_mat.emission_enabled = true
-	shadow_mat.emission = ring_col
-	shadow_mat.emission_energy_multiplier = 0.65
+	shadow_mat.albedo_texture = shadow_tex
+	shadow_mat.albedo_color = Color.WHITE
+	shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shadow_mat.no_depth_test = false
+	shadow_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+
+	var shadow_quad := QuadMesh.new()
+	shadow_quad.size = Vector2(5.2, 5.2)
 
 	for pos in spawns:
 		var area := Area3D.new()
@@ -1276,10 +1280,11 @@ func _build_mystery_boxes() -> void:
 		area.add_child(cs)
 
 		var visual := Node3D.new()
+		visual.position.y = 0.52
 		area.add_child(visual)
 
 		var tilt := Node3D.new()
-		tilt.rotation.x = -0.13
+		tilt.rotation.x = deg_to_rad(-20.0)
 		visual.add_child(tilt)
 
 		var cube := MeshInstance3D.new()
@@ -1290,27 +1295,12 @@ func _build_mystery_boxes() -> void:
 		tilt.add_child(cube)
 
 		var ring_root := Node3D.new()
-		ring_root.position = Vector3(0.0, -2.12, 0.0)
+		ring_root.position = Vector3(0.0, -1.96, 0.0)
 		area.add_child(ring_root)
 
-		var ring := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = 1.92
-		tm.outer_radius = 2.24
-		tm.rings = 20
-		tm.ring_segments = 8
-		ring.mesh = tm
-		ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		ring.material_override = ring_mat
-		ring_root.add_child(ring)
-
 		var disc := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 1.90
-		cm.bottom_radius = 1.90
-		cm.height = 0.04
-		cm.radial_segments = 18
-		disc.mesh = cm
+		disc.mesh = shadow_quad
+		disc.rotation.x = -PI * 0.5
 		disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		disc.material_override = shadow_mat
 		ring_root.add_child(disc)

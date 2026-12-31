@@ -53,11 +53,13 @@ func _ready() -> void:
 			arena.spawn_trap_circle(Vector3(50,0,50),10)
 			check(arena.pits.size()==6 and arena.pits[5]["disc"].position.y>0, "theme %d tactical trap remains a temporary surface effect" % i)
 		var first_cube := arena.mystery_boxes[0]["cube"] as MeshInstance3D if not arena.mystery_boxes.is_empty() else null
+		var first_visual := arena.mystery_boxes[0]["visual"] as Node3D if not arena.mystery_boxes.is_empty() else null
+		var first_ring := arena.mystery_boxes[0]["ring"] as Node3D if not arena.mystery_boxes.is_empty() else null
 		var has_spoiler := false
 		for ch in arena.mystery_boxes[0]["node"].find_children("*", "", true, false):
 			if ch is Label3D or ch is Sprite3D:
 				has_spoiler = true
-		check(first_cube != null and first_cube.name == "SmashCube" and not has_spoiler, "theme %d mystery boxes are spoiler-free 3D Smash cubes" % i)
+		check(first_cube != null and first_cube.name == "SmashCube" and not has_spoiler and first_cube.mesh.get_surface_count() == 2 and first_visual.position.y >= 0.5 and first_ring != null and first_ring.get_child_count() == 1, "theme %d mystery boxes are floating Neon Turbo Cubes with floor shadow" % i)
 		arena.queue_free()
 		await get_tree().process_frame
 	GameConfig.arena_index=0
@@ -246,6 +248,22 @@ func _ready() -> void:
 	var sp_space := sp_arena.get_world_3d().direct_space_state
 	var sp_up := sp_space.intersect_ray(PhysicsRayQueryParameters3D.create(sp_kart.global_position + Vector3(0, 0.8, 0), sp_kart.global_position + Vector3(0, 25.0, 0), 1))
 	check(sp_kart.global_position.y > 14.5 and sp_up.is_empty() and absf(sp_kart.global_position.x) <= 150.5 and absf(sp_kart.global_position.z) <= 126.5, "Skate Park kart climbs graffiti wall without entering underneath or outside")
+	var has_punch_car_tag := false
+	var has_alogic_tag := false
+	for g_n in sp_arena.skate_entry.find_children("*", "MeshInstance3D", true, false):
+		var g_mi := g_n as MeshInstance3D
+		if g_mi.mesh == null:
+			continue
+		for s in g_mi.mesh.get_surface_count():
+			var sm := g_mi.get_surface_override_material(s) as ShaderMaterial
+			if sm == null:
+				continue
+			var dt: Texture2D = sm.get_shader_parameter("decal_tex") as Texture2D
+			if dt == sp_arena.skate_entry.GRAFFITI_PUNCH_CAR and sm.get_shader_parameter("uv_flip") == Vector2(1.0, -1.0):
+				has_punch_car_tag = true
+			elif dt == sp_arena.skate_entry.GRAFFITI_ALOGICDATA and sm.get_shader_parameter("uv_flip") == Vector2(1.0, -1.0):
+				has_alogic_tag = true
+	check(has_punch_car_tag and has_alogic_tag, "Skate Park curved walls display PUNCH CAR and A LOGIC DATA graffiti decals")
 	sp_arena.queue_free()
 	await get_tree().process_frame
 

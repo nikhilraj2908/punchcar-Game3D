@@ -126,22 +126,5 @@ static func scenery(parent: Node3D,idx: int) -> void:
 			label.rotation.y=0.0 if side<0.0 else PI
 			root.add_child(label)
 
-static func crate_mesh(idx: int) -> Mesh:
-	if idx==0: return PILOT.gift_mesh()
-	if not _crates.has(idx):
-		var source:=PILOT.gift_mesh()
-		var mesh:=source.duplicate() as ArrayMesh
-		var accent:Color=COLOR[idx]
-		for i in mesh.get_surface_count():
-			var m:=mesh.surface_get_material(i) as StandardMaterial3D
-			if m==null: continue
-			var newmat:=m.duplicate() as StandardMaterial3D
-			var nam:=String(m.resource_name)
-			if nam in ["CrateRibbon","CrateGlow","CrateAmber"]:
-				newmat.albedo_color=accent
-				if newmat.emission_enabled: newmat.emission=accent
-			elif nam=="CratePrimary":
-				newmat.albedo_color=Color("#23394a").lerp(accent,.30)
-			mesh.surface_set_material(i,newmat)
-		_crates[idx]=mesh
-	return _crates[idx]
+static func crate_mesh(_idx: int) -> Mesh:
+	return PILOT.gift_mesh()

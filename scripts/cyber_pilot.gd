@@ -9,7 +9,7 @@ const BODY := preload("res://assets/pilot/models/CyberRaptor_Body.glb")
 const WHEEL := preload("res://assets/pilot/models/CyberRaptor_OffroadWheel.glb")
 const GLOVE := preload("res://assets/pilot/models/CyberRaptor_BoxingGlove.glb")
 const WALL := preload("res://assets/pilot/models/CyberWallPanel.glb")
-const GIFT := preload("res://assets/pilot/models/CyberMysteryCrate.glb")
+const VISUALS := preload("res://scripts/arena_visuals.gd")
 const CYBER_W := 138.0
 const CYBER_H := 100.0
 static var cached_gift: Mesh
@@ -32,13 +32,7 @@ static func layout(p: Vector3) -> Vector3:
 
 static func gift_mesh() -> Mesh:
 	if cached_gift == null:
-		var source := GIFT.instantiate()
-		var meshes := source.find_children("*","MeshInstance3D",true,false)
-		if source is MeshInstance3D:
-			meshes.push_front(source)
-		if not meshes.is_empty():
-			cached_gift = (meshes[0] as MeshInstance3D).mesh
-		source.free()
+		cached_gift = VISUALS.neon_turbo_cube_mesh()
 	return cached_gift
 
 static func wall_mesh() -> Mesh:

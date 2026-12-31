@@ -1265,11 +1265,11 @@ func _build_lan_modal(w: float, h: float) -> void:
 	UI.label(_ui_root, "ARENA: " + cur_arena, Rect2(rx_box + 12.0, my + 124.0, rw_box - 24.0, 24), 14, Color.WHITE, true)
 	if is_host:
 		BUTTONS.slate_button(_ui_root, "LanPrevArena", "‹ PREV", Rect2(rx_box + 12.0, my + 150.0, 108.0, 30.0), func():
-			GameConfig.arena_index = posmod(GameConfig.arena_index - 1, GameConfig.ARENAS.size())
+			GameConfig.arena_index = GameConfig.cycle_arena_index(GameConfig.arena_index, -1)
 			LanManager.sync_room_match_settings()
 		, 12)
 		BUTTONS.slate_button(_ui_root, "LanNextArena", "NEXT ›", Rect2(rx_box + rw_box - 120.0, my + 150.0, 108.0, 30.0), func():
-			GameConfig.arena_index = (GameConfig.arena_index + 1) % GameConfig.ARENAS.size()
+			GameConfig.arena_index = GameConfig.cycle_arena_index(GameConfig.arena_index, 1)
 			LanManager.sync_room_match_settings()
 		, 12)
 	UI.label(_ui_root, "MODE: " + cur_mode, Rect2(rx_box + 12.0, my + 194.0, rw_box - 24.0, 24), 14, Color.WHITE, true)
@@ -1867,7 +1867,7 @@ func _build_match_setup_page() -> void:
 	var ag := 8.0
 	var aw := 132.0
 	var arena_row := _make_h_carousel("Arena", Rect2(lx, y + 484.0, lw, 112.0), GameConfig.ARENAS.size(), aw, ag, "_arena_scroll_x", true)
-	for i in GameConfig.ARENAS.size():
+	for i: int in GameConfig.ARENA_DISPLAY_ORDER:
 		var arena: Dictionary = GameConfig.ARENAS[i]
 		var ac_ref: Array = []
 		var card := MATCH_SKIN.arena_card(arena_row, "Arena%d" % i, String(arena["name"]), ARENA_CARDS[i], Rect2(0.0, 0.0, aw, 108.0), GameConfig.arena_index == i, func():

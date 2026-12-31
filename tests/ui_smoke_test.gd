@@ -113,6 +113,9 @@ func _ready() -> void:
 		dds_ok = dds_ok and (lobby._ui_root.get_node_or_null(dn) is Button)
 	check(dds_ok and lobby._match_dropdown == "", "match setup dropdowns and powers link built")
 	var all_cards := true
+	var first_card := lobby._ui_root.find_child("Arena5", true, false) as Button
+	var first_in_row := first_card != null and first_card.get_index() == 0
+	check(GameConfig.arena_index == GameConfig.DEFAULT_ARENA_INDEX and String(GameConfig.ARENAS[GameConfig.arena_index]["id"]) == "skatepark" and first_in_row, "Skate Park is default arena and first in carousel")
 	for i in GameConfig.ARENAS.size():
 		var card := lobby._ui_root.find_child("Arena%d" % i, true, false) as Button
 		var found := false

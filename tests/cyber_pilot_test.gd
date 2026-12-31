@@ -31,7 +31,7 @@ func _ready() -> void:
 	var p: Vector3 = a.pits[4]["pos"]
 	check(is_equal_approx(absf(p.x),corner.x) and is_equal_approx(absf(p.z),corner.y),"floor openings and hazard positions agree")
 	var crate: MeshInstance3D = a.mystery_boxes[0]["cube"]
-	check(crate.mesh==P.gift_mesh() and crate.mesh.get_surface_count()>=4,"pickup uses actual new armored gift GLB")
+	check(crate.mesh==P.gift_mesh() and crate.mesh.get_surface_count()==2,"pickup uses colorful Neon Turbo Cube mesh")
 	var fixed: Array[Vector3] = []
 	var valid := true
 	for i in 12:
