@@ -1,9 +1,15 @@
 extends Node
 ## Procedural 3D game sound synthesizer using AudioStreamWAV (tones, arpeggios, and noise bursts).
 
+const MG_SFX_PATH := "res://audio/weapons/machine_gun_burst.mp3"
 var _players: Array[AudioStreamPlayer] = []
 var _next_idx := 0
 var _wav_cache: Dictionary = {}
+var _mg_player: AudioStreamPlayer = null
+var _mg_hold_timer := 0.0
+var _mg_high_timer := 0.0
+var _mg_clip_len := 1.44
+var _mg_target_gain := 0.0
 var listener_pos := Vector3.ZERO
 var listener_valid := false
 const SAMPLE_RATE := 22050
@@ -132,10 +138,27 @@ func play_power(power_type: int, gain: float = GAIN_PLAYER) -> void:
 
 
 func play_gun_shot(gain: float = GAIN_PLAYER) -> void:
-	if gain <= 0.005:
+	if gain <= 0.005 or GameConfig.muted or DisplayServer.get_name() == "headless":
 		return
-	_play_noise(0.055, 0.20 * gain)
-	_play_tone(520.0, 140.0, 0.06, 0.18 * gain)
+	if not is_instance_valid(_mg_player):
+		var clip := load(MG_SFX_PATH) as AudioStream
+		if clip == null:
+			_play_noise(0.055, 0.20 * gain)
+			_play_tone(520.0, 140.0, 0.06, 0.18 * gain)
+			return
+		if clip.get_length() > 0.1:
+			_mg_clip_len = clip.get_length()
+		_mg_player = AudioStreamPlayer.new()
+		_mg_player.stream = clip
+		_mg_player.volume_db = -80.0
+		add_child(_mg_player)
+	_mg_hold_timer = 0.22
+	if gain >= _mg_target_gain or _mg_high_timer <= 0.0:
+		_mg_target_gain = gain
+		_mg_high_timer = 0.16
+	_mg_player.volume_db = linear_to_db(maxf(0.02, 0.72 * _mg_target_gain))
+	if not _mg_player.playing or _mg_player.get_playback_position() >= _mg_clip_len - 0.12:
+		_mg_player.play(0.0)
 
 
 func play_explosion(gain: float = GAIN_PLAYER) -> void:
@@ -379,8 +402,27 @@ var _rev := 0.0
 func _process(delta: float) -> void:
 	if DisplayServer.get_name() == "headless":
 		return
+	var scene := get_tree().current_scene
 	_mix_bg_music(delta)
-	_mix_drive(get_tree().current_scene, delta)
+	_mix_drive(scene, delta)
+	_mix_mg(scene, delta)
+
+
+func _mix_mg(scene: Node, delta: float) -> void:
+	if _mg_hold_timer > 0.0:
+		_mg_hold_timer = maxf(0.0, _mg_hold_timer - delta)
+	if _mg_high_timer > 0.0:
+		_mg_high_timer = maxf(0.0, _mg_high_timer - delta)
+	var in_match := is_instance_valid(scene) and scene.scene_file_path == "res://scenes/Match3D.tscn"
+	var match_paused := in_match and not bool(scene.get("playing"))
+	if GameConfig.muted or match_paused or _mg_hold_timer <= 0.0:
+		_mg_target_gain = 0.0
+		_mg_high_timer = 0.0
+		if is_instance_valid(_mg_player) and _mg_player.playing:
+			_mg_player.stop()
+		return
+	if is_instance_valid(_mg_player):
+		_mg_player.volume_db = linear_to_db(maxf(0.02, 0.72 * maxf(_mg_target_gain, 0.06)))
 
 
 func _configure_loop_stream(stream: AudioStream) -> void:

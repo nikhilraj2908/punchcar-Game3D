@@ -1259,7 +1259,10 @@ class PlayerMarker extends Control:
 		var camera := get_viewport().get_camera_3d()
 		if camera == null:
 			return
-		var pos: Vector3 = hud.player.global_position + Vector3(0, 3.5, 0)
+		var marker_y := 3.5
+		if hud.player.has_power(GameConfig.PowerType.DRONE_PUNCH):
+			marker_y = 6.25 if hud.player._cached_is_muscle else 5.55
+		var pos: Vector3 = hud.player.global_position + Vector3(0, marker_y, 0)
 		var screen := camera.unproject_position(pos)
 		if camera.is_position_behind(pos):
 			screen = size - screen

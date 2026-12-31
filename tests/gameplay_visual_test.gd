@@ -94,6 +94,22 @@ func _ready() -> void:
 	hud._controls_layer._on_down(6,hud._power_center)
 	check(player.held_power==GameConfig.PowerType.NONE and player.has_power(GameConfig.PowerType.BULLDOZER),"power button activates actual tactical power")
 	check(hud._player_marker != null and is_instance_valid(player._locator_ring), "local player screen marker and world ring retained")
+	check(is_instance_valid(player._drone_node) and is_instance_valid(player._drone_missile) and player._drone_rotors.size() == 4, "FPV strike drone assembled with detachable missile and 4 rotors")
+	check(is_zero_approx(player._drone_node.position.x) and player._drone_node.position.y >= 2.5, "FPV drone mounted centered upon car roof")
+	player.buff_timers.clear()
+	player.held_power = GameConfig.PowerType.DRONE_PUNCH
+	player.use_power_3d()
+	check(player._drone_node.visible and player._drone_missile.visible, "drone hovers upon car with missile armed before launch")
+	match_node._fx_items.clear()
+	player._tick_powers(0.25)
+	var found_rpg := false
+	for fx_i in match_node._fx_items:
+		if fx_i.get("type") == "drone_bomb":
+			found_rpg = true
+			break
+	check(found_rpg and not player._drone_missile.visible, "drone launches attached RPG missile and enters reload state")
+	var mg_clip := load(Sound3D.MG_SFX_PATH) as AudioStream
+	check(mg_clip != null and mg_clip.get_length() > 1.0, "machine gun burst MP3 audio asset loaded")
 	match_node.queue_free()
 	await get_tree().process_frame
 	print("GAMEPLAY VISUAL TEST COMPLETE: ",checked," checks, ",failures," failures")

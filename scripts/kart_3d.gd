@@ -24,6 +24,7 @@ const MUSCLE_MODEL := preload("res://assets/models/punch_car_muscle.glb")
 const OFFROAD_WHEEL := preload("res://assets/models/offroad_wheel.glb")
 const SLICK_WHEEL := preload("res://assets/models/slick_wheel.glb")
 const GLOVE_MODEL := preload("res://assets/models/boxing_glove.glb")
+const FPV_DRONE_MODEL := preload("res://assets/models/fpv_strike_drone.glb")
 const CYBER_PILOT := preload("res://scripts/cyber_pilot.gd")
 var _ground_contact: MeshInstance3D
 var _previous_visual_speed := 0.0
@@ -140,6 +141,10 @@ var _spring_coils: Array[MeshInstance3D] = []
 var _spin_gloves: Array[Dictionary] = []
 var _jcb_blade: Node3D
 var _drone_node: Node3D
+var _drone_missile: Node3D
+var _drone_rotors: Array[Node3D] = []
+var _drone_base_y := 2.95
+var _drone_reload_timer := 0.0
 var _machine_gun_node: Node3D
 var _gun_barrels: Node3D
 var _spin_ring: Node3D
@@ -403,25 +408,18 @@ func build_visuals() -> void:
 	_disable_shadows_recursive(_jcb_blade)
 	add_child(_jcb_blade)
 
-	_drone_node = Node3D.new()
+	# Roof-mounted FPV Strike Drone carrying an attached RPG warhead
+	_drone_node = FPV_DRONE_MODEL.instantiate()
+	_drone_base_y = 3.95 if is_muscle else 3.35
+	_drone_node.position = Vector3(0.0, _drone_base_y, 0.05)
+	_drone_node.scale = Vector3.ONE * (2.02 if is_muscle else 1.86)
 	_drone_node.visible = false
-	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color("#6366f1")
-	dmat.emission_enabled = true
-	dmat.emission = Color("#818cf8")
-	dmat.emission_energy_multiplier = 1.6
-	_add_box(_drone_node, Vector3(3.4, 3.8, 0.0), Vector3(1.25, 0.45, 1.25), dmat)
-	var dglove := MeshInstance3D.new()
-	var dgs := SphereMesh.new()
-	dgs.radius = 0.48
-	dgs.radial_segments = 10
-	dgs.rings = 5
-	dglove.mesh = dgs
-	dglove.position = Vector3(3.4, 3.35, -0.7)
-	var dgmat := StandardMaterial3D.new()
-	dgmat.albedo_color = Color("#fb923c")
-	dglove.material_override = dgmat
-	_drone_node.add_child(dglove)
+	_drone_missile = _drone_node.find_child("Missile", true, false) as Node3D
+	_drone_rotors.clear()
+	for r_idx in 4:
+		var rn := _drone_node.find_child("Rotor%d" % r_idx, true, false) as Node3D
+		if rn != null:
+			_drone_rotors.append(rn)
 	_disable_shadows_recursive(_drone_node)
 	add_child(_drone_node)
 
@@ -1501,6 +1499,9 @@ func prepare_for_victory_celebration() -> void:
 	held_power = GameConfig.PowerType.NONE
 	active_power = GameConfig.PowerType.NONE
 	power_timer = 0.0
+	_drone_reload_timer = 0.0
+	if is_instance_valid(_drone_missile):
+		_drone_missile.visible = true
 	buff_timers.clear()
 	_update_buff_meshes()
 	for sg in _spin_gloves:
@@ -2725,8 +2726,16 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		_body_root.rotation.z = lerpf(_body_root.rotation.z, body_roll, minf(delta * 12.0, 1.0))
 
 	# Power & Status Visuals
-	if is_instance_valid(_drone_node) and _drone_node.visible:
-		_drone_node.rotation.y += delta * 5.2
+	var drone_on := is_instance_valid(_drone_node) and _drone_node.visible
+	if drone_on:
+		_drone_node.position.y = _drone_base_y + sin(_time * 6.5) * 0.13
+		_drone_node.rotation.z = sin(_time * 3.1) * 0.055 - clampf(_smooth_turn, -1.0, 1.0) * 0.12
+		_drone_node.rotation.x = -0.08 + cos(_time * 4.2) * 0.04
+		_drone_node.rotation.y = lerp_angle(_drone_node.rotation.y, _get_drone_aim_local_yaw(), minf(1.0, delta * 9.0))
+		for r_i in _drone_rotors.size():
+			var rnode := _drone_rotors[r_i]
+			if is_instance_valid(rnode):
+				rnode.rotation.y += delta * (42.0 if (r_i % 2 == 0) else -42.0)
 	if is_instance_valid(_spin_ring) and _spin_ring.visible:
 		_spin_ring.rotation.y += delta * 8.0
 	if has_powers or _any_power_vis:
@@ -2752,10 +2761,19 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		var jm_vis := tyre_jam_timer > 0.0
 		if _jam_ring.visible != jm_vis: _jam_ring.visible = jm_vis
 		if jm_vis: _jam_ring.rotation.y -= delta * 3.5
+	var drone_lift := (2.40 if _cached_is_muscle else 1.85) if drone_on else 0.0
+	if is_instance_valid(_hp_bar_bg):
+		_hp_bar_bg.position.y = 3.42 + drone_lift
+	if is_instance_valid(_hp_bar_fill):
+		_hp_bar_fill.position.y = 3.42 + drone_lift
 	if is_instance_valid(_lock_marker):
 		var lk_vis := punch_lock_timer > 0.0
 		if _lock_marker.visible != lk_vis: _lock_marker.visible = lk_vis
-		if lk_vis: _lock_marker.rotation.y += delta * 4.0
+		if lk_vis:
+			_lock_marker.rotation.y += delta * 4.0
+			_lock_marker.position.y = (5.05 if _cached_is_muscle else 4.4) + drone_lift
+	if is_instance_valid(_name_label) and _name_label.visible:
+		_name_label.position.y = (4.75 if _cached_is_muscle else 4.1) + drone_lift
 	if is_instance_valid(_streak_aura):
 		var st_vis := streak >= 2
 		if _streak_aura.visible != st_vis: _streak_aura.visible = st_vis
@@ -2764,7 +2782,7 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		if _leader_crown.visible != is_leader: _leader_crown.visible = is_leader
 		if is_leader:
 			_leader_crown.rotation.y += delta * 2.2
-			_leader_crown.position.y = 5.05 + sin(_time * 3.8) * 0.14
+			_leader_crown.position.y = (5.65 if _cached_is_muscle else 5.05) + drone_lift + sin(_time * 3.8) * 0.14
 			if is_instance_valid(_leader_crown_halo):
 				var hpulse := 1.0 + 0.11 * sin(_time * 5.2)
 				_leader_crown_halo.scale = Vector3(hpulse, 1.0, hpulse)
@@ -2788,7 +2806,10 @@ func use_power_3d() -> void:
 	active_power = p
 	power_timer = dur
 	if p == GameConfig.PowerType.DRONE_PUNCH:
-		_drone_tick = 0.05
+		_drone_tick = 0.25
+		_drone_reload_timer = 0.0
+		if is_instance_valid(_drone_missile):
+			_drone_missile.visible = true
 	elif p == GameConfig.PowerType.SPIN_360:
 		_spin_tick = 0.08
 	elif p == GameConfig.PowerType.MACHINE_GUN:
@@ -2824,15 +2845,60 @@ func _tick_powers(delta: float) -> void:
 		buff_timers[p] = maxf(0.0, float(buff_timers[p]) - delta)
 		if float(buff_timers[p]) <= 0.0:
 			buff_timers.erase(p)
+	if _drone_reload_timer > 0.0:
+		_drone_reload_timer = maxf(0.0, _drone_reload_timer - delta)
+		if _drone_reload_timer <= 0.0 and is_instance_valid(_drone_missile):
+			_drone_missile.visible = true
 	if has_power(GameConfig.PowerType.DRONE_PUNCH):
 		_drone_tick -= delta
 		if _drone_tick <= 0.0:
 			_drone_tick = 1.35
+			on_drone_missile_launched()
 			drone_bomb_requested.emit(self)
 	if not has_power(active_power):
 		active_power = GameConfig.PowerType.NONE if buff_timers.is_empty() else int(buff_timers.keys().back())
 	power_timer = float(buff_timers.get(active_power, 0.0))
 	_update_buff_meshes()
+
+
+func on_drone_missile_launched() -> void:
+	_drone_reload_timer = 0.42
+	if is_instance_valid(_drone_missile):
+		_drone_missile.visible = false
+
+
+func get_drone_missile_launch_pos() -> Vector3:
+	if is_instance_valid(_drone_missile) and _drone_missile.is_inside_tree():
+		return _drone_missile.global_position
+	if is_instance_valid(_drone_node) and _drone_node.is_inside_tree():
+		return _drone_node.global_position + Vector3(0.0, 0.25, 0.0)
+	return global_position + Vector3(0.0, _drone_base_y + 0.25, 0.0)
+
+
+func _get_drone_aim_local_yaw() -> float:
+	var parent := get_parent()
+	if parent == null:
+		return 0.0
+	var best: Kart3D = null
+	var best_d := 72.0
+	for n in parent.get_children():
+		if n == self or not (n is Kart3D):
+			continue
+		var other := n as Kart3D
+		if not other.is_alive or other.is_falling or other.spawn_shield_timer > 0.0:
+			continue
+		var d := global_position.distance_to(other.global_position)
+		if d < best_d:
+			best_d = d
+			best = other
+	if not is_instance_valid(best):
+		return 0.0
+	var world_dir := best.global_position - global_position
+	world_dir.y = 0.0
+	if world_dir.length_squared() < 0.01:
+		return 0.0
+	var local_dir := global_transform.basis.inverse() * world_dir.normalized()
+	return atan2(-local_dir.x, -local_dir.z)
 
 
 func _step_machine_gun(delta: float) -> void:

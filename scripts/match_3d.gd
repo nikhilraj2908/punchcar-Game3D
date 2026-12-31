@@ -5,6 +5,7 @@ extends Node3D
 const KART_SCENE := preload("res://scenes/Kart3D.tscn")
 const LOBBY_PATH := "res://scenes/Lobby3D.tscn"
 const VICTORY_SCENE := preload("res://scenes/VictoryCelebration.tscn")
+const FPV_DRONE_MODEL := preload("res://assets/models/fpv_strike_drone.glb")
 
 enum MatchState {
 	PLAYING,
@@ -80,6 +81,7 @@ var _smoke_ring_idx: int = 0
 static var _spark_mesh: BoxMesh = null
 static var _ring_mesh: TorusMesh = null
 static var _bullet_mesh: SphereMesh = null
+static var _rpg_missile_mesh: Mesh = null
 const MAX_SKID_MARKS := 480
 const MAX_SMOKE_PUFFS := 180
 var _karts_released := false
@@ -931,45 +933,70 @@ func _on_drone_bomb_requested(shooter: Kart3D) -> void:
 		_rpc_drone_fx.rpc(shooter.roster_idx, target.roster_idx if is_instance_valid(target) else -1, fallback)
 
 
+func _get_rpg_missile_mesh() -> Mesh:
+	if _rpg_missile_mesh != null:
+		return _rpg_missile_mesh
+	var inst := FPV_DRONE_MODEL.instantiate()
+	var mi := inst.find_child("Missile", true, false) as MeshInstance3D
+	if mi != null and mi.mesh != null:
+		_rpg_missile_mesh = mi.mesh
+	inst.queue_free()
+	return _rpg_missile_mesh
+
+
 func _spawn_drone_bomb_fx(shooter: Kart3D, target: Kart3D, fallback: Vector3) -> void:
 	if not is_instance_valid(shooter):
 		return
-	var drone := Node3D.new()
-	drone.position = shooter.global_position + Vector3(0.0, 4.4, 0.0)
-	var dmat := StandardMaterial3D.new()
-	dmat.albedo_color = Color("#ec4899")
-	dmat.emission_enabled = true
-	dmat.emission = Color("#ec4899")
-	dmat.emission_energy_multiplier = 1.9
-	var body := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(1.5, 0.45, 1.5)
-	body.mesh = bm
-	body.material_override = dmat
-	drone.add_child(body)
-	var bomb := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.55
-	sm.height = 1.1
-	bomb.mesh = sm
-	bomb.position.y = -0.55
-	var bmat := StandardMaterial3D.new()
-	bmat.albedo_color = Color("#facc15")
-	bmat.emission_enabled = true
-	bmat.emission = Color("#fb923c")
-	bmat.emission_energy_multiplier = 2.4
-	bomb.material_override = bmat
-	drone.add_child(bomb)
-	fx_root.add_child(drone)
+	var missile := Node3D.new()
+	missile.position = shooter.get_drone_missile_launch_pos()
+	var m_mi := MeshInstance3D.new()
+	var m_mesh := _get_rpg_missile_mesh()
+	var m_scale := 2.75 if shooter._cached_is_muscle else 2.50
+	if m_mesh != null:
+		m_mi.mesh = m_mesh
+		m_mi.scale = Vector3.ONE * m_scale
+	else:
+		var fallback_mesh := SphereMesh.new()
+		fallback_mesh.radius = 0.55
+		fallback_mesh.height = 1.6
+		m_mi.mesh = fallback_mesh
+	m_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	missile.add_child(m_mi)
+	var flame := MeshInstance3D.new()
+	var fm := CylinderMesh.new()
+	fm.top_radius = 0.08
+	fm.bottom_radius = 0.48
+	fm.height = 1.75
+	fm.radial_segments = 10
+	flame.mesh = fm
+	flame.rotation.x = PI * 0.5
+	flame.position = Vector3(0.0, 0.0, 0.60 * m_scale + 0.72)
+	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var fmat := StandardMaterial3D.new()
+	fmat.albedo_color = Color("#ff5500")
+	fmat.emission_enabled = true
+	fmat.emission = Color("#ff7b00")
+	fmat.emission_energy_multiplier = 3.6
+	flame.material_override = fmat
+	missile.add_child(flame)
+	fx_root.add_child(missile)
+	var init_dest: Vector3 = (target.global_position + Vector3(0.0, 1.4, 0.0)) if (is_instance_valid(target) and target.is_alive and not target.is_falling) else (fallback + Vector3(0.0, 1.2, 0.0))
+	var init_aim := missile.position.lerp(init_dest, 0.08) + Vector3(0.0, 0.18, 0.0)
+	var init_dir := init_aim - missile.position
+	if init_dir.length_squared() > 0.001 and absf(init_dir.normalized().dot(Vector3.UP)) < 0.995:
+		missile.look_at(init_aim, Vector3.UP)
 	_fx_items.append({
 		"type": "drone_bomb",
-		"node": drone,
-		"start": drone.position,
+		"node": missile,
+		"spin_mesh": m_mi,
+		"flame": flame,
+		"start": missile.position,
 		"target": target,
 		"fallback": fallback,
 		"shooter": shooter,
-		"ttl": 0.48,
-		"max_ttl": 0.48,
+		"ttl": 0.42,
+		"max_ttl": 0.42,
+		"trail_cd": 0.0,
 	})
 
 
@@ -1255,12 +1282,29 @@ func _step_fx(delta: float) -> void:
 		if fx["type"] == "drone_bomb":
 			var frac_d := clampf(1.0 - float(fx["ttl"]) / float(fx["max_ttl"]), 0.0, 1.0)
 			var tgt: Kart3D = fx["target"] if is_instance_valid(fx["target"]) else null
-			var dest: Vector3 = (tgt.global_position + Vector3(0.0, 2.2, 0.0)) if (tgt != null and tgt.is_alive and not tgt.is_falling) else (fx["fallback"] + Vector3(0.0, 1.8, 0.0))
+			var dest: Vector3 = (tgt.global_position + Vector3(0.0, 1.4, 0.0)) if (tgt != null and tgt.is_alive and not tgt.is_falling) else (fx["fallback"] + Vector3(0.0, 1.2, 0.0))
 			var start_d: Vector3 = fx["start"]
 			var cur_pos := start_d.lerp(dest, frac_d)
-			cur_pos.y += sin(frac_d * PI) * 5.0
+			cur_pos.y += sin(frac_d * PI) * 2.2
+			var next_frac := minf(1.0, frac_d + 0.05)
+			var next_pos := start_d.lerp(dest, next_frac)
+			next_pos.y += sin(next_frac * PI) * 2.2
 			node.position = cur_pos
-			node.rotation.y += delta * 9.0
+			var fwd_d := next_pos - cur_pos
+			if fwd_d.length_squared() > 0.0001 and absf(fwd_d.normalized().dot(Vector3.UP)) < 0.995:
+				node.look_at(next_pos, Vector3.UP)
+			var spin_mi: Node3D = fx.get("spin_mesh") as Node3D
+			if is_instance_valid(spin_mi):
+				spin_mi.rotation.z += delta * 14.0
+			var flame_n: Node3D = fx.get("flame") as Node3D
+			if is_instance_valid(flame_n):
+				var p := 0.88 + 0.28 * sin(frac_d * 48.0)
+				flame_n.scale = Vector3(p, 1.15 * p, p)
+			var tcd := float(fx.get("trail_cd", 0.0)) - delta
+			if tcd <= 0.0:
+				tcd = 0.055
+				_spawn_sparks(cur_pos, Color("#fb923c"), 1)
+			fx["trail_cd"] = tcd
 			if float(fx["ttl"]) <= 0.0 or cur_pos.distance_to(dest) < 2.4:
 				if not (LanManager.is_online() and not LanManager.is_host()):
 					_detonate_drone_bomb(dest, fx["shooter"] if is_instance_valid(fx["shooter"]) else null)
@@ -1975,6 +2019,8 @@ func _rpc_drone_fx(shooter_r: int, target_r: int, fallback: Vector3) -> void:
 		return
 	var shooter := _find_kart_by_roster(shooter_r)
 	var target: Kart3D = _find_kart_by_roster(target_r) if target_r >= 0 else null
+	if is_instance_valid(shooter):
+		shooter.on_drone_missile_launched()
 	_spawn_drone_bomb_fx(shooter, target, fallback)
 
 
