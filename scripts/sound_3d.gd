@@ -384,13 +384,16 @@ func _dispatch_stream(stream: AudioStream, db_vol: float = 0.0) -> void:
 
 
 # Recorded driving mix and continuous background music. All levels in dB.
-const MOTOR_DB := -10.5
+const MOTOR_DB := -14.0 # engine loudness: lower number = quieter
+const ENGINE_CUTOFF_HZ := 3500.0 # lower = softer, higher = sharper
+const GEARS := 4
+var _gear := 0
 const TYRES_DB := -17.0
 const BG_MUSIC_DB := -27.0
 const DRIVE_LOOPS := [
-	"res://audio/drive/porsche_low.wav",
-	"res://audio/drive/porsche_mid.wav",
-	"res://audio/drive/porsche_high.wav",
+	"res://audio/drive/engine_low.wav",
+	"res://audio/drive/engine_mid.wav",
+	"res://audio/drive/engine_high.wav",
 	"res://audio/drive/skid.ogg",
 ]
 const BG_MUSIC_PATH := "res://audio/drive/roadway.ogg"
@@ -432,10 +435,9 @@ func _configure_loop_stream(stream: AudioStream) -> void:
 		var wav := stream as AudioStreamWAV
 		wav.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		if wav.loop_end <= 0:
-			var bytes_per_sample := 2 if wav.format == AudioStreamWAV.FORMAT_16_BITS else 1
-			var channels := 2 if wav.stereo else 1
 			wav.loop_begin = 0
-			wav.loop_end = int(wav.data.size() / maxi(1, bytes_per_sample * channels))
+			# From the length, so it is also right for compressed imports.
+			wav.loop_end = int(round(wav.get_length() * wav.mix_rate))
 
 
 func _mix_bg_music(delta: float) -> void:
@@ -471,7 +473,17 @@ func _compute_drive_mix(kart: Node, delta: float) -> Dictionary:
 			accel_drive = maxf(accel_drive, clampf(throttle, 0.0, 1.0))
 		if boosting:
 			accel_drive = 1.0
-		rev_target = clampf(speed_norm * 0.62 + accel_drive * 0.38, 0.0, 1.0) + (0.14 if boosting else 0.0)
+		# Virtual gearbox: revs climb in each gear and dip on the shift.
+		if speed_norm * GEARS > _gear + 1.08 and _gear < GEARS - 1:
+			_gear += 1
+		elif speed_norm * GEARS < _gear - 0.2 and _gear > 0:
+			_gear -= 1
+		var in_gear := clampf(speed_norm * GEARS - _gear, 0.0, 1.0)
+		rev_target = 0.08
+		if speed_norm > 0.03:
+			rev_target = clampf(0.18 + 0.52 * in_gear + 0.07 * _gear + 0.10 * accel_drive, 0.0, 1.0)
+		if boosting:
+			rev_target = minf(rev_target + 0.14, 1.0)
 		var motor_gain := 0.25 + 0.30 * speed_norm + 0.45 * accel_drive + (0.10 if boosting else 0.0)
 		if throttle < -0.1:
 			rev_target = clampf(speed_norm * 0.55 + 0.12, 0.0, 0.65)
@@ -481,7 +493,7 @@ func _compute_drive_mix(kart: Node, delta: float) -> Dictionary:
 			scrub = smoothstep(0.20, 0.75, speed_norm) * smoothstep(0.28, 0.95, absf(float(kart._steer_visual)))
 		elif speed_norm > 0.05:
 			motor *= 0.58
-	_rev = lerpf(_rev, rev_target, 1.0 - exp(-7.5 * delta))
+	_rev = lerpf(_rev, rev_target, 1.0 - exp(-(6.0 if rev_target > _rev else 4.0) * delta))
 	return {"motor": motor, "scrub": scrub, "rev": _rev}
 
 
@@ -508,6 +520,8 @@ func _mix_drive(scene: Node, delta: float) -> void:
 			var player := AudioStreamPlayer.new()
 			player.stream = clip
 			player.volume_db = -80.0
+			if path != DRIVE_LOOPS[3]:
+				player.bus = _engine_bus()
 			add_child(player)
 			_drive.append(player)
 	if _drive.size() < 4:
@@ -518,15 +532,27 @@ func _mix_drive(scene: Node, delta: float) -> void:
 	# Equal-power fades across Porsche 911 loops, pitched to matching RPM fundamentals.
 	var first := smoothstep(0.26, 0.54, _rev) * PI * 0.5
 	var second := smoothstep(0.58, 0.86, _rev) * PI * 0.5
-	var hz := 100.0 + 92.0 * _rev
-	_drive[0].pitch_scale = clampf(hz / 120.0, 0.78, 1.38)
-	_drive[1].pitch_scale = clampf(hz / 144.0, 0.78, 1.38)
-	_drive[2].pitch_scale = clampf(hz / 164.0, 0.78, 1.38)
+	var hz := 90.0 + 170.0 * _rev # wider sweep than before
+	_drive[0].pitch_scale = clampf(hz / 120.0, 0.7, 1.45)
+	_drive[1].pitch_scale = clampf(hz / 180.0, 0.7, 1.45)
+	_drive[2].pitch_scale = clampf(hz / 240.0, 0.7, 1.45)
 	_drive[3].pitch_scale = 0.86 + _rev * 0.18
 	_fade_player(_drive[0], motor * maxf(0.0, cos(first)), delta, 18.0)
 	_fade_player(_drive[1], motor * maxf(0.0, sin(first) * cos(second)), delta, 18.0)
 	_fade_player(_drive[2], motor * sin(second), delta, 18.0)
 	_fade_player(_drive[3], scrub * db_to_linear(TYRES_DB), delta, 14.0)
+
+
+# A separate audio bus that trims the harsh high frequencies off the engine.
+func _engine_bus() -> StringName:
+	if AudioServer.get_bus_index("Engine") == -1:
+		AudioServer.add_bus()
+		var i := AudioServer.bus_count - 1
+		AudioServer.set_bus_name(i, "Engine")
+		var low_pass := AudioEffectLowPassFilter.new()
+		low_pass.cutoff_hz = ENGINE_CUTOFF_HZ
+		AudioServer.add_bus_effect(i, low_pass)
+	return &"Engine"
 
 
 func _fade_player(p: AudioStreamPlayer, target: float, dt: float, rate: float) -> void:

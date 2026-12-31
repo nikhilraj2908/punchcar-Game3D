@@ -4,10 +4,4 @@ res://scenes/Kart3D.tscn::66af13906f99ff74bb8a4887b64b5af8::1797480230::res://.g
 res://scenes/Loading3D.tscn::cb1fdf7434cd41119963e960e428b5be::1797480230::res://.godot/exported/133200997/export-afaa9a72dbd0d769cbf2dba1a918fabc-Loading3D.scn
 res://scenes/Lobby3D.tscn::5f5a0f7733fbad455984de184f25a61c::1797480230::res://.godot/exported/133200997/export-f329095bdf0ec8e5adce64de5ab8b5da-Lobby3D.scn
 res://scenes/Match3D.tscn::bb3302e4136e337889069045c0f0d8eb::1797480230::res://.godot/exported/133200997/export-a00d328ea4ab5c5ee2dd7a768222c2e4-Match3D.scn
-res://tests/SmokeTest.tscn::f332b80b87db03c211a9a8a74b7d461a::1797480230::res://.godot/exported/133200997/export-b8920d5e0bb40de92e30bf6364d171b6-SmokeTest.scn
-res://tests/UISmokeTest.tscn::9c2110cb22b81fe0b933d3de1a9eaaf1::1797480230::res://.godot/exported/133200997/export-8fff5501fcd4b121cf3bbf495ed646be-UISmokeTest.scn
-res://tests/GameplayVisualTest.tscn::4b89639b1de614ccf7203e445fe671d8::1797488134::res://.godot/exported/133200997/export-5e722e6cab04bbee3277d78d9fd9c3ae-GameplayVisualTest.scn
 res://scenes/VictoryCelebration.tscn::c5ffb0ce7666b06600d32c6f88e3aef7::1798205291::res://.godot/exported/133200997/export-e94511286ba99ffda891d92ad3a7f74a-VictoryCelebration.scn
-res://tests/VictoryCelebrationTest.tscn::31e19af46609ee753fd87f0396866e0c::1798205291::res://.godot/exported/133200997/export-65e9bb53f289b0ced23c39a9737c52c8-VictoryCelebrationTest.scn
-res://tests/ArenaUpgradeTest.tscn::0bdae1c70d19c795c1ba5b50d0e0836d::1798547236::res://.godot/exported/133200997/export-00595615ee326bbc000b2986ce179448-ArenaUpgradeTest.scn
-res://tests/CyberPilotTest.tscn::d99e8aeafd13b863859785e09cfe5491::1798547236::res://.godot/exported/133200997/export-1caebf4b96d08c727f1c63350abfb1ec-CyberPilotTest.scn
