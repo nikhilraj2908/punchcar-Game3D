@@ -1960,7 +1960,9 @@ func _update_ground_contact() -> void:
 func _process(delta: float) -> void:
 	if is_instance_valid(_ground_contact):
 		_update_ground_contact()
-	if remote_controlled or (is_alive and not is_falling and input_enabled):
+	if kart_name.is_empty():
+		return
+	if (is_physics_processing() or remote_controlled) and (remote_controlled or (is_alive and not is_falling and input_enabled)):
 		_apply_glove_visual_pose()
 		_update_wheels_and_visuals(delta)
 
@@ -2681,11 +2683,11 @@ func _update_wheels_and_visuals(delta: float) -> void:
 	if is_instance_valid(_steer_fr):
 		_steer_fr.rotation.y = lerpf(_steer_fr.rotation.y, steer_vis, delta * 12.0)
 
-	if is_instance_valid(_locator_pulse):
+	if is_instance_valid(_locator_pulse) and is_player and not kart_name.is_empty():
 		_locator_pulse.visible = true
 		var pulse_scale := 1.0 + 0.10 * (0.5 + 0.5 * sin(_time * 5.0))
 		_locator_pulse.scale = Vector3(pulse_scale, 1.0, pulse_scale)
-	if is_instance_valid(_locator_ring):
+	if is_instance_valid(_locator_ring) and is_player and not kart_name.is_empty():
 		_locator_ring.visible = true
 	for w in _wheel_meshes:
 		if is_instance_valid(w):
@@ -2743,7 +2745,7 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		if is_instance_valid(_hover_ring):
 			if _hover_ring.visible != hover_on: _hover_ring.visible = hover_on
 	if is_instance_valid(_spawn_halo):
-		var sp_vis := spawn_shield_timer > 0.0
+		var sp_vis := spawn_shield_timer > 0.0 and not kart_name.is_empty()
 		if _spawn_halo.visible != sp_vis: _spawn_halo.visible = sp_vis
 		if sp_vis: _spawn_halo.rotation.y += delta * 3.0
 	if is_instance_valid(_jam_ring):

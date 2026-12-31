@@ -69,7 +69,7 @@ func build(arena) -> void:
 
 		for i in range(0, points.size() - 2, 3):
 			var a := points[i]; var b := points[i + 1]; var c := points[i + 2]
-			if minf(a.y, minf(b.y, c.y)) > 9.5:
+			if minf(a.y, minf(b.y, c.y)) > 22.0:
 				continue
 			if (b - a).cross(c - a).length_squared() < 0.0025:
 				continue

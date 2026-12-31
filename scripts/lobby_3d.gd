@@ -300,6 +300,8 @@ func _build_3d_stage() -> void:
 	_preview_kart = KART_SCENE.instantiate() as Kart3D
 	world.add_child(_preview_kart)
 	_preview_kart.set_physics_process(false)
+	_preview_kart.set_process(false)
+	_preview_kart.spawn_shield_timer = 0.0
 	_preview_kart.collision_layer = 0
 	_preview_kart.collision_mask = 0
 	_refresh_preview_kart()
@@ -376,6 +378,8 @@ func _sync_stage_camera() -> void:
 func _refresh_preview_kart() -> void:
 	_preview_kart.setup_kart("", false, 0, GameConfig.body_index, GameConfig.paint_index, GameConfig.wheel_index, GameConfig.glove_index, GameConfig.trail_index)
 	_preview_kart.set_physics_process(false)
+	_preview_kart.set_process(false)
+	_preview_kart.spawn_shield_timer = 0.0
 	_preview_kart.position = Vector3.ZERO
 	_preview_kart.rotation.y = _turntable_yaw
 	_sync_stage_camera()

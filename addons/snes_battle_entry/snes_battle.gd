@@ -182,8 +182,9 @@ func _build_gazebo_pillars(bowl: StaticBody3D) -> void:
 
 func _build_outer_guards(bowl: StaticBody3D) -> void:
 	for s in [-1.0, 1.0]:
-		_add_box_col(bowl, Vector3(0.0, 12.0, s * 130.0), Vector3(268.0, 32.0, 4.0))
-		_add_box_col(bowl, Vector3(s * 130.0, 12.0, 0.0), Vector3(4.0, 32.0, 268.0))
+		_add_box_col(bowl, Vector3(0.0, 12.0, s * 120.8), Vector3(260.0, 32.0, 4.0))
+	_add_box_col(bowl, Vector3(-120.8, 12.0, 0.0), Vector3(4.0, 32.0, 250.0))
+	_add_box_col(bowl, Vector3(126.8, 12.0, 0.0), Vector3(4.0, 32.0, 250.0))
 
 
 func _add_box_col(parent: StaticBody3D, at: Vector3, sz: Vector3) -> void:
