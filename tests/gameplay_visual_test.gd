@@ -110,6 +110,30 @@ func _ready() -> void:
 	check(found_rpg and not player._drone_missile.visible, "drone launches attached RPG missile and enters reload state")
 	var mg_clip := load(Sound3D.MG_SFX_PATH) as AudioStream
 	check(mg_clip != null and mg_clip.get_length() > 1.0, "machine gun burst MP3 audio asset loaded")
+	var b_mesh: Mesh = match_node._get_bullet_mesh()
+	check(b_mesh is ArrayMesh and b_mesh.get_surface_count() == 3, "machine gun bullet renders 3D copper-brass-tracer multi-surface ArrayMesh")
+	match_node._spawn_bullet_fx(player, Vector3(0.0, 2.0, 0.0), Vector3(1.0, 0.0, -1.0).normalized())
+	var spawned_b: Node3D = match_node._fx_items[match_node._fx_items.size() - 1]["node"]
+	check(is_instance_valid(spawned_b) and (-spawned_b.global_transform.basis.z).dot(Vector3(1.0, 0.0, -1.0).normalized()) > 0.99, "machine gun bullet points nose-first along firing direction")
+	# Immunity dome visual & full combat protection (except pits/black holes)
+	var bot: Kart3D = match_node.alive_karts[1] if match_node.alive_karts.size() > 1 else null
+	player.buff_timers.clear()
+	player.hp = 100.0
+	player.knockback_vel = Vector3.ZERO
+	player.spawn_shield_timer = 0.0
+	player.tyre_jam_timer = 2.0
+	player.punch_lock_timer = 2.0
+	player.held_power = GameConfig.PowerType.IRON_SHIELD
+	player.use_power_3d()
+	check(is_instance_valid(player._iron_shield_mesh) and player._iron_shield_mesh.visible and player._iron_shield_mesh.material_override is ShaderMaterial, "immunity renders lightweight hex ShaderMaterial energy dome")
+	check(player.tyre_jam_timer == 0.0 and player.punch_lock_timer == 0.0, "activating immunity clears active debuffs")
+	player.apply_hit_3d(bot, Vector3(45, 8, 0), 25.0, true, true)
+	player.apply_hit_3d(bot, Vector3(18, 3, 0), 8.0, false, false)
+	player.apply_hit_3d(bot, Vector3(64, 13, 0), 19.0, true, false)
+	match_node._on_tire_jam_triggered(player, player.global_position)
+	check(player.hp == 100.0 and player.knockback_vel == Vector3.ZERO and player.tyre_jam_timer == 0.0, "immunity blocks punches, machine gun bullets, drone bombs, and tire jam")
+	player.fall_into_pit_3d(Vector3.ZERO)
+	check(player.is_falling, "immunity still vulnerable to sink holes and black holes")
 	match_node.queue_free()
 	await get_tree().process_frame
 	print("GAMEPLAY VISUAL TEST COMPLETE: ",checked," checks, ",failures," failures")

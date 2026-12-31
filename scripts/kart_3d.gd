@@ -106,6 +106,7 @@ var _drive_vel_ready := false
 var _drone_tick := 0.0
 var _spin_tick := 0.0
 var _gun_cooldown := 0.0
+var _gun_shot_parity := false
 var _ai_timer := 0.0
 var _ai_target: Kart3D = null
 var _ai_stuck_timer := 0.0
@@ -186,6 +187,8 @@ static var _cached_nitro_meshes: Dictionary = {}
 static var _cached_coil_stack: ArrayMesh = null
 static var _addon_mesh_cache: Dictionary = {}
 static var _glove_decor_cache: Dictionary = {}
+static var _cached_shield_mesh: SphereMesh = null
+static var _cached_shield_mat: ShaderMaterial = null
 
 
 func _is_skatepark_arena() -> bool:
@@ -429,25 +432,61 @@ func build_visuals() -> void:
 	_spin_ring.add_child(_make_torus(5.55, 5.95, 0.28, Color("#fb923c"), 28, 8))
 	add_child(_spin_ring)
 
-	# Sky-blue Immunity Cover over our car
+	# Electric-cyan hex energy dome covering the car
+	if _cached_shield_mesh == null:
+		_cached_shield_mesh = SphereMesh.new()
+		_cached_shield_mesh.radius = 3.85
+		_cached_shield_mesh.height = 6.8
+		_cached_shield_mesh.radial_segments = 24
+		_cached_shield_mesh.rings = 16
+	if _cached_shield_mat == null:
+		var sh := Shader.new()
+		sh.code = """shader_type spatial;
+render_mode blend_mix, depth_draw_never, cull_back, unshaded;
+uniform float floor_local_y = -1.22;
+varying vec3 v_local;
+float hex_dist(vec2 p) {
+	vec2 r = vec2(1.0, 1.7320508);
+	vec2 h = r * 0.5;
+	vec2 a = mod(p, r) - h;
+	vec2 b = mod(p - h, r) - h;
+	vec2 gv = (dot(a, a) < dot(b, b)) ? a : b;
+	return max(abs(gv.x), dot(abs(gv), vec2(0.5, 0.8660254)));
+}
+void vertex() {
+	v_local = VERTEX;
+}
+void fragment() {
+	if (v_local.y < floor_local_y - 0.02) {
+		discard;
+	}
+	vec3 dir = normalize(v_local);
+	float u = (atan(dir.z, dir.x) / 6.2831853 + 0.5) * 18.0 + TIME * 0.22;
+	float v = (asin(clamp(dir.y, -0.999, 0.999)) / 1.5707963) * 5.2;
+	float hd = hex_dist(vec2(u, v));
+	float hex_edge = smoothstep(0.425, 0.488, hd) * smoothstep(0.975, 0.80, dir.y);
+	float ndv = clamp(abs(dot(normalize(NORMAL), normalize(VIEW))), 0.0, 1.0);
+	float fresnel = pow(1.0 - ndv, 1.9);
+	float floor_band = smoothstep(floor_local_y + 0.10, floor_local_y, v_local.y);
+	float shimmer = 0.88 + 0.12 * sin(v_local.y * 3.6 - TIME * 4.2);
+	vec3 deep_blue = vec3(0.02, 0.46, 0.98);
+	vec3 electric_cyan = vec3(0.14, 0.86, 1.0);
+	vec3 crisp_rim = vec3(0.48, 0.92, 1.0);
+	vec3 col = mix(deep_blue, electric_cyan, clamp(fresnel * 0.82 + hex_edge * 0.85, 0.0, 1.0));
+	col = mix(col, crisp_rim, clamp(floor_band * 0.42 + fresnel * hex_edge * 0.55, 0.0, 1.0));
+	float alpha = clamp((0.14 + fresnel * 0.46 + hex_edge * (0.28 + 0.36 * fresnel) + floor_band * 0.28) * shimmer, 0.0, 0.82);
+	ALBEDO = col;
+	ALPHA = alpha;
+}"""
+		_cached_shield_mat = ShaderMaterial.new()
+		_cached_shield_mat.shader = sh
 	_iron_shield_mesh = MeshInstance3D.new()
-	var isph := SphereMesh.new()
-	isph.radius = 3.7
-	isph.height = 5.8
-	isph.radial_segments = 16
-	isph.rings = 8
-	_iron_shield_mesh.mesh = isph
-	_iron_shield_mesh.position = Vector3(0.0, 1.55 if is_muscle else 1.35, 0.0)
-	_iron_shield_mesh.scale = Vector3(1.16, 0.92, 1.42) if is_muscle else Vector3(1.0, 0.78, 1.28)
+	_iron_shield_mesh.mesh = _cached_shield_mesh
+	_iron_shield_mesh.position = Vector3(0.0, 1.38 if is_muscle else 1.18, 0.0)
+	_iron_shield_mesh.scale = Vector3(1.16, 1.06, 1.44) if is_muscle else Vector3(1.05, 0.96, 1.32)
 	_iron_shield_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_iron_shield_mesh.visible = false
-	var is_mat := StandardMaterial3D.new()
-	is_mat.albedo_color = Color(0.28, 0.82, 1.0, 0.36)
-	is_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	is_mat.emission_enabled = true
-	is_mat.emission = Color("#7dd3fc")
-	is_mat.emission_energy_multiplier = 1.75
-	_iron_shield_mesh.material_override = is_mat
+	_iron_shield_mesh.material_override = _cached_shield_mat
 	add_child(_iron_shield_mesh)
 
 	_punch_block_ring = _make_torus(3.2, 3.65, 0.55, Color("#f43f5e"), 22, 8)
@@ -2451,15 +2490,17 @@ func _update_movement(delta: float) -> void:
 					if rel_spd > 19.0 and _crash_fx_cooldown <= 0.0:
 						_crash_fx_cooldown = 0.65
 						crash_impact_3d.emit((global_position + victim.global_position) * 0.5)
-					victim.knockback_vel += push * 14.0
+					if not victim.has_power(GameConfig.PowerType.IRON_SHIELD):
+						victim.knockback_vel += push * 14.0
 	if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
 		_sweep_bulldozer_hits(forward)
 
 
 func _trigger_bulldozer_hit(victim: Kart3D, push_dir: Vector3) -> void:
 	_dozer_hit_cooldown = 0.42
+	var blocked := victim.has_power(GameConfig.PowerType.IRON_SHIELD)
 	victim.apply_hit_3d(self, push_dir * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
-	hit_landed_3d.emit(self, victim, true, false)
+	hit_landed_3d.emit(self, victim, true, blocked)
 
 
 func _sweep_bulldozer_hits(forward: Vector3) -> void:
@@ -2484,8 +2525,9 @@ func _sweep_bulldozer_hits(forward: Vector3) -> void:
 		var lat_dist := absf(diff.dot(right))
 		if fwd_dist >= 1.8 and fwd_dist <= 6.8 and lat_dist <= 4.35:
 			var push := (diff.normalized() + forward * 0.45).normalized()
+			var blocked := victim.has_power(GameConfig.PowerType.IRON_SHIELD)
 			victim.apply_hit_3d(self, push * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
-			hit_landed_3d.emit(self, victim, true, false)
+			hit_landed_3d.emit(self, victim, true, blocked)
 			rammed = true
 	if rammed:
 		_dozer_hit_cooldown = 0.42
@@ -2743,7 +2785,6 @@ func _update_wheels_and_visuals(delta: float) -> void:
 		if is_instance_valid(_iron_shield_mesh):
 			var sh_vis := has_powers and has_power(GameConfig.PowerType.IRON_SHIELD)
 			if _iron_shield_mesh.visible != sh_vis: _iron_shield_mesh.visible = sh_vis
-			if sh_vis: _iron_shield_mesh.rotation.y += delta * 2.5
 		if is_instance_valid(_punch_block_ring):
 			var pb_vis := has_powers and has_power(GameConfig.PowerType.PUNCH_LOCK)
 			if _punch_block_ring.visible != pb_vis: _punch_block_ring.visible = pb_vis
@@ -2812,6 +2853,9 @@ func use_power_3d() -> void:
 			_drone_missile.visible = true
 	elif p == GameConfig.PowerType.SPIN_360:
 		_spin_tick = 0.08
+	elif p == GameConfig.PowerType.IRON_SHIELD:
+		tyre_jam_timer = 0.0
+		punch_lock_timer = 0.0
 	elif p == GameConfig.PowerType.MACHINE_GUN:
 		_gun_cooldown = 0.0
 	Sound3D.play_power(p, Sound3D.gain_for_car(self, is_player))
@@ -2836,6 +2880,8 @@ func _update_buff_meshes() -> void:
 			spivot.visible = has_spin
 	if is_instance_valid(_machine_gun_node):
 		_machine_gun_node.visible = has_power(GameConfig.PowerType.MACHINE_GUN)
+	if is_instance_valid(_iron_shield_mesh):
+		_iron_shield_mesh.visible = has_power(GameConfig.PowerType.IRON_SHIELD)
 	if is_instance_valid(_punch_block_ring):
 		_punch_block_ring.visible = has_power(GameConfig.PowerType.PUNCH_LOCK)
 
@@ -2936,7 +2982,9 @@ func _step_machine_gun(delta: float) -> void:
 			_gun_barrels.rotation.z += delta * 24.0
 	if punch_held and punch_lock_timer <= 0.0 and _gun_cooldown <= 0.0:
 		_gun_cooldown = 0.12
-		var muzzle := (_machine_gun_node.global_position if is_instance_valid(_machine_gun_node) else global_position + Vector3(0.0, 2.2, 0.0)) + target_dir * 1.9
+		_gun_shot_parity = not _gun_shot_parity
+		var side_off := (_machine_gun_node.global_transform.basis.x * (0.22 if _gun_shot_parity else -0.22)) if is_instance_valid(_machine_gun_node) else Vector3.ZERO
+		var muzzle := (_machine_gun_node.global_position if is_instance_valid(_machine_gun_node) else global_position + Vector3(0.0, 2.2, 0.0)) + side_off + target_dir * 1.9
 		Sound3D.play_gun_shot(Sound3D.gain_for_car(self, is_player))
 		gun_fired_3d.emit(self, muzzle, target_dir)
 
@@ -2971,11 +3019,13 @@ func apply_hit_3d(attacker: Kart3D, impulse: Vector3, dmg: float, is_mega: bool,
 		return
 	var involves_player := is_player or (is_instance_valid(attacker) and attacker.is_player)
 	var hit_gain := Sound3D.GAIN_PLAYER if involves_player else Sound3D.gain_for_car(self, false)
-	# Punch Immunity (Iron Shield) or Punch Block prevents opponents from punching you!
-	if is_punch and (has_power(GameConfig.PowerType.IRON_SHIELD) or has_power(GameConfig.PowerType.PUNCH_LOCK)):
+	# Immunity Shield blocks all weapons, punches, rams & blasts; Punch Block blocks melee punches only.
+	var shield_immune := has_power(GameConfig.PowerType.IRON_SHIELD)
+	var punch_blocked := is_punch and has_power(GameConfig.PowerType.PUNCH_LOCK)
+	if shield_immune or punch_blocked:
 		Sound3D.play_shield_deflect(hit_gain)
 		hit_flash = 0.25
-		if has_power(GameConfig.PowerType.IRON_SHIELD) and is_instance_valid(attacker) and attacker != self:
+		if shield_immune and is_instance_valid(attacker) and attacker != self and (is_punch or attacker.global_position.distance_to(global_position) < 8.5):
 			var reb := (attacker.global_position - global_position)
 			reb.y = 0.0
 			reb = reb.normalized() if reb.length() > 0.05 else Vector3.FORWARD

@@ -80,7 +80,7 @@ var _smoke_mmi: MultiMeshInstance3D = null
 var _smoke_ring_idx: int = 0
 static var _spark_mesh: BoxMesh = null
 static var _ring_mesh: TorusMesh = null
-static var _bullet_mesh: SphereMesh = null
+static var _bullet_mesh: ArrayMesh = null
 static var _rpg_missile_mesh: Mesh = null
 const MAX_SKID_MARKS := 480
 const MAX_SMOKE_PUFFS := 180
@@ -855,12 +855,12 @@ func _on_power_activated(kart: Kart3D, p_type: int) -> void:
 		_spawn_shockwave(kart.global_position + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 18.0)
 		arena.spawn_tire_jam_elements(kart.global_position, fwd_dir, p_dur, kart.get_instance_id(), seed_val)
 		for other in alive_karts:
-			if is_instance_valid(other) and other != kart and kart.global_position.distance_to(other.global_position) <= 10.0:
+			if is_instance_valid(other) and other != kart and not other.has_power(GameConfig.PowerType.IRON_SHIELD) and kart.global_position.distance_to(other.global_position) <= 10.0:
 				other.tyre_jam_timer = p_dur
 	elif p_type == GameConfig.PowerType.PUNCH_LOCK:
 		_spawn_shockwave(kart.global_position + Vector3(0.0, 0.8, 0.0), Color("#f43f5e"), 28.0)
 		for other in alive_karts:
-			if is_instance_valid(other) and other != kart and kart.global_position.distance_to(other.global_position) <= 56.0:
+			if is_instance_valid(other) and other != kart and not other.has_power(GameConfig.PowerType.IRON_SHIELD) and kart.global_position.distance_to(other.global_position) <= 56.0:
 				other.punch_lock_timer = p_dur
 
 	if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
@@ -870,6 +870,10 @@ func _on_power_activated(kart: Kart3D, p_type: int) -> void:
 func _on_tire_jam_triggered(kart: Node3D, trap_pos: Vector3) -> void:
 	if kart is Kart3D:
 		var k := kart as Kart3D
+		if k.has_power(GameConfig.PowerType.IRON_SHIELD):
+			Sound3D.play_shield_deflect(Sound3D.gain_for_car(k, k.is_player))
+			_spawn_sparks(trap_pos + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 8)
+			return
 		k.tyre_jam_timer = GameConfig.POWER_DURATION
 		Sound3D.play_power(GameConfig.PowerType.TYRE_JAM, Sound3D.gain_for_car(k, k.is_player))
 		_spawn_sparks(trap_pos + Vector3(0.0, 0.8, 0.0), Color("#38bdf8"), 12)
@@ -887,31 +891,132 @@ func _on_gun_fired(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3) -> v
 		_rpc_gun_bullet_fx.rpc(muzzle_pos, fire_dir)
 
 
+func _push_bullet_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, out_ref: Vector3) -> void:
+	var v1 := b
+	var v2 := c
+	var n := (v2 - a).cross(v1 - a)
+	if n.length_squared() < 1e-12:
+		return
+	if n.dot(out_ref) < 0.0:
+		var tmp := v1
+		v1 = v2
+		v2 = tmp
+		n = -n
+	n = n.normalized()
+	st.set_normal(n); st.add_vertex(a)
+	st.set_normal(n); st.add_vertex(v1)
+	st.set_normal(n); st.add_vertex(v2)
+
+
+func _add_bullet_lathe_surface(mesh: ArrayMesh, prof: Array, mat: Material, segs: int = 10) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in prof.size() - 1:
+		var p0: Vector2 = prof[i]
+		var p1: Vector2 = prof[i + 1]
+		var r0 := p0.x
+		var z0 := p0.y
+		var r1 := p1.x
+		var z1 := p1.y
+		if r0 <= 0.0001 and r1 <= 0.0001:
+			continue
+		for s in segs:
+			var a0 := TAU * float(s) / float(segs)
+			var a1 := TAU * float(s + 1) / float(segs)
+			var am := 0.5 * (a0 + a1)
+			var rad_out := Vector3(cos(am), sin(am), 0.0)
+			if r0 <= 0.0001:
+				var tip := Vector3(0.0, 0.0, z0)
+				var q0 := Vector3(r1 * cos(a0), r1 * sin(a0), z1)
+				var q1 := Vector3(r1 * cos(a1), r1 * sin(a1), z1)
+				_push_bullet_tri(st, tip, q0, q1, rad_out + Vector3(0.0, 0.0, -0.35))
+			elif r1 <= 0.0001:
+				var q0 := Vector3(r0 * cos(a0), r0 * sin(a0), z0)
+				var q1 := Vector3(r0 * cos(a1), r0 * sin(a1), z0)
+				var cap := Vector3(0.0, 0.0, z1)
+				_push_bullet_tri(st, q0, cap, q1, Vector3(0.0, 0.0, 1.0))
+			else:
+				var p00 := Vector3(r0 * cos(a0), r0 * sin(a0), z0)
+				var p10 := Vector3(r0 * cos(a1), r0 * sin(a1), z0)
+				var p01 := Vector3(r1 * cos(a0), r1 * sin(a0), z1)
+				var p11 := Vector3(r1 * cos(a1), r1 * sin(a1), z1)
+				_push_bullet_tri(st, p00, p01, p10, rad_out)
+				_push_bullet_tri(st, p10, p01, p11, rad_out)
+	var sidx := mesh.get_surface_count()
+	st.commit(mesh)
+	mesh.surface_set_material(sidx, mat)
+
+
+func _get_bullet_mesh() -> ArrayMesh:
+	if _bullet_mesh != null:
+		return _bullet_mesh
+	var am := ArrayMesh.new()
+	# Surface 0: Copper pointed ogive warhead tip (-Z nose)
+	var copper := StandardMaterial3D.new()
+	copper.albedo_color = Color("#c2410c")
+	copper.metallic = 0.85
+	copper.roughness = 0.28
+	copper.emission_enabled = true
+	copper.emission = Color("#ea580c")
+	copper.emission_energy_multiplier = 0.35
+	_add_bullet_lathe_surface(am, [
+		Vector2(0.0, -1.05),
+		Vector2(0.075, -0.88),
+		Vector2(0.145, -0.66),
+		Vector2(0.195, -0.42),
+		Vector2(0.210, -0.20),
+	], copper, 10)
+	# Surface 1: Brass cartridge casing & extractor rim
+	var brass := StandardMaterial3D.new()
+	brass.albedo_color = Color("#eab308")
+	brass.metallic = 0.88
+	brass.roughness = 0.24
+	brass.emission_enabled = true
+	brass.emission = Color("#ca8a04")
+	brass.emission_energy_multiplier = 0.25
+	_add_bullet_lathe_surface(am, [
+		Vector2(0.205, -0.20),
+		Vector2(0.228, -0.08),
+		Vector2(0.228, 0.40),
+		Vector2(0.192, 0.44),
+		Vector2(0.238, 0.49),
+		Vector2(0.238, 0.56),
+		Vector2(0.0, 0.56),
+	], brass, 10)
+	# Surface 2: Vivid orange-amber tracer tail behind base
+	var tracer := StandardMaterial3D.new()
+	tracer.albedo_color = Color(0.98, 0.57, 0.24, 0.85)
+	tracer.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	tracer.emission_enabled = true
+	tracer.emission = Color("#f97316")
+	tracer.emission_energy_multiplier = 2.4
+	_add_bullet_lathe_surface(am, [
+		Vector2(0.125, 0.55),
+		Vector2(0.090, 0.88),
+		Vector2(0.042, 1.20),
+		Vector2(0.0, 1.46),
+	], tracer, 8)
+	_bullet_mesh = am
+	return _bullet_mesh
+
+
 func _spawn_bullet_fx(shooter: Kart3D, muzzle_pos: Vector3, fire_dir: Vector3) -> void:
-	if _bullet_mesh == null:
-		_bullet_mesh = SphereMesh.new()
-		_bullet_mesh.radius = 0.28
-		_bullet_mesh.height = 0.56
-		_bullet_mesh.radial_segments = 8
-		_bullet_mesh.rings = 4
 	var b := MeshInstance3D.new()
-	b.mesh = _bullet_mesh
+	b.mesh = _get_bullet_mesh()
+	b.scale = Vector3(1.25, 1.25, 1.15)
 	b.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	b.position = muzzle_pos
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color("#34d399")
-	mat.emission_enabled = true
-	mat.emission = Color("#10b981")
-	mat.emission_energy_multiplier = 2.6
-	b.material_override = mat
 	fx_root.add_child(b)
+	var fwd := fire_dir.normalized() if fire_dir.length_squared() > 0.001 else Vector3.FORWARD
+	if absf(fwd.dot(Vector3.UP)) < 0.995:
+		b.look_at(muzzle_pos + fwd, Vector3.UP)
 	_fx_items.append({
 		"type": "bullet",
 		"node": b,
-		"vel": fire_dir.normalized() * 135.0,
+		"vel": fwd * 95.0,
 		"shooter": shooter,
-		"ttl": 0.65,
-		"max_ttl": 0.65,
+		"ttl": 0.85,
+		"max_ttl": 0.85,
 	})
 
 
@@ -1264,18 +1369,21 @@ func _step_fx(delta: float) -> void:
 			var out_of_bounds := absf(node.position.x) > Arena3D.PILOT.half_w() or absf(node.position.z) > Arena3D.PILOT.half_h()
 			if hit_target != null or out_of_bounds or float(fx["ttl"]) <= 0.0:
 				if hit_target != null:
+					var b_blocked := hit_target.has_power(GameConfig.PowerType.IRON_SHIELD)
 					if not is_client_remote:
 						var dir := Vector3(vel.x, 0.0, vel.z).normalized()
 						hit_target.apply_hit_3d(shooter, dir * 18.0 + Vector3(0.0, 3.0, 0.0), 8.0, false, false)
 						if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
-							_rpc_hit_landed_fx.rpc(shooter.roster_idx if is_instance_valid(shooter) else -1, hit_target.roster_idx, false, false)
-					_spawn_sparks(node.position, Color("#10b981"), 6)
+							_rpc_hit_landed_fx.rpc(shooter.roster_idx if is_instance_valid(shooter) else -1, hit_target.roster_idx, false, b_blocked)
+					_spawn_sparks(node.position, Color("#38bdf8") if b_blocked else Color("#f59e0b"), 8 if b_blocked else 6)
 					if shooter == player_kart:
-						_cam_shake = maxf(_cam_shake, 0.45)
-						hud.trigger_hit_feedback(true, false, false)
+						if not b_blocked:
+							_cam_shake = maxf(_cam_shake, 0.45)
+						hud.trigger_hit_feedback(true, false, b_blocked)
 					elif hit_target == player_kart:
-						_cam_shake = maxf(_cam_shake, 0.55)
-						hud.trigger_hit_feedback(false, false, false)
+						if not b_blocked:
+							_cam_shake = maxf(_cam_shake, 0.55)
+						hud.trigger_hit_feedback(false, false, b_blocked)
 				node.queue_free()
 				_fx_items.remove_at(i)
 			continue
@@ -1599,15 +1707,20 @@ func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
 		var dist := diff.length()
 		if dist <= 16.0:
 			var dir := diff.normalized() if dist > 0.05 else Vector3.FORWARD
+			var k_blocked := k.has_power(GameConfig.PowerType.IRON_SHIELD)
 			k.apply_hit_3d(shooter, dir * 64.0 + Vector3(0.0, 13.0, 0.0), 19.0, true, false)
 			if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
-				_rpc_hit_landed_fx.rpc(shooter.roster_idx if is_instance_valid(shooter) else -1, k.roster_idx, true, false)
+				_rpc_hit_landed_fx.rpc(shooter.roster_idx if is_instance_valid(shooter) else -1, k.roster_idx, true, k_blocked)
+			if k_blocked:
+				_spawn_sparks(k.global_position + Vector3(0.0, 1.4, 0.0), Color("#38bdf8"), 10)
 			if shooter == player_kart:
-				_cam_shake = maxf(_cam_shake, 1.35)
-				hud.trigger_hit_feedback(true, true, false)
+				if not k_blocked:
+					_cam_shake = maxf(_cam_shake, 1.35)
+				hud.trigger_hit_feedback(true, true, k_blocked)
 			elif k == player_kart:
-				_cam_shake = maxf(_cam_shake, 1.35)
-				hud.trigger_hit_feedback(false, true, false)
+				if not k_blocked:
+					_cam_shake = maxf(_cam_shake, 1.35)
+				hud.trigger_hit_feedback(false, true, k_blocked)
 
 
 func _play_drone_blast_fx(blast_pos: Vector3, shooter: Kart3D) -> void:
