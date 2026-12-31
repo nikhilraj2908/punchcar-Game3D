@@ -74,7 +74,7 @@ func _ready() -> void:
 	check(hud._health_bar is ProgressBar, "live player HP bar exists")
 	player.hp=22
 	hud._process(0.016)
-	check(hud._health_bar.value==22 and hud._health_lbl.text=="HP  22%", "player HP display follows actual damage")
+	check(hud._health_bar.value==22 and hud._health_lbl.text=="22%", "player life display follows actual damage")
 	hud._controls_layer._on_down(9,hud._punch_center)
 	check(hud.punch_held, "punch touch press")
 	hud._controls_layer._on_up(9)
@@ -95,7 +95,7 @@ func _ready() -> void:
 	check(player.held_power == GameConfig.PowerType.BULLDOZER and hud._power_toast.visible and hud._power_toast_name.text == "BULLDOZER BLADE", "power pickup toast displays collected power name")
 	hud._controls_layer._on_down(6,hud._power_center)
 	check(player.held_power==GameConfig.PowerType.NONE and player.has_power(GameConfig.PowerType.BULLDOZER),"power button activates actual tactical power")
-	check(hud._player_marker != null and is_instance_valid(player._locator_ring), "local player screen marker and world ring retained")
+	check(hud._player_marker != null and is_instance_valid(player._locator_ring) and not player._locator_ring.visible and not player._locator_pulse.visible and not hud._speed_panel.visible, "ground circle and speedometer panel removed while overhead marker remains active")
 	check(is_instance_valid(player._drone_node) and is_instance_valid(player._drone_missile) and player._drone_rotors.size() == 4, "FPV strike drone assembled with detachable missile and 4 rotors")
 	check(is_zero_approx(player._drone_node.position.x) and player._drone_node.position.y >= 2.5, "FPV drone mounted centered upon car roof")
 	player.buff_timers.clear()
@@ -372,6 +372,41 @@ func _ready() -> void:
 			check(not m_skid._skid_marks.is_empty(), "Final sliding wreck leaves ground skid marks")
 
 	m_skid.queue_free()
+	await get_tree().process_frame
+
+	# Sky Deck pink loop road shader & clear player life bar checks
+	GameConfig.arena_index = 4
+	GameConfig.bot_count = 1
+	var m_sky: Node = load("res://scenes/Match3D.tscn").instantiate()
+	add_child(m_sky)
+	await get_tree().process_frame
+	var sky_floor := m_sky.arena.geometry_root.get_node_or_null("TexturedArenaFloor") as MeshInstance3D
+	var sky_mat := sky_floor.material_override as ShaderMaterial if sky_floor != null else null
+	check(sky_mat != null and bool(sky_mat.get_shader_parameter("has_road_decal")) and sky_mat.get_shader_parameter("road_decal") != null and bool(sky_mat.get_shader_parameter("premium_surface")), "Sky Deck pink road shader loads PUNCH road decal and keeps premium surface uniforms")
+	var sky_p: Kart3D = m_sky.player_kart
+	var sky_hud: CanvasLayer = m_sky.hud
+	check(not sky_p._hp_bar_bg.visible and sky_hud._player_marker != null, "Local player hides 3D quad HP bar in favor of screen-space overhead marker")
+	sky_p.hp = 100.0
+	sky_hud._process(0.016)
+	var fill_full := sky_hud._health_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	check(fill_full.bg_color == Color("#22c55e"), "Player HUD HP bar uses high-contrast emerald green at full health")
+	var sig_before: String = sky_hud._prev_marker_sig
+	sky_p.hp = 42.0
+	sky_hud._process(0.016)
+	var fill_mid := sky_hud._health_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	check(fill_mid.bg_color == Color("#f59e0b") and sky_hud._prev_marker_sig != sig_before, "Damaged player transitions HUD HP bar to amber and invalidates overhead marker signature")
+	sky_p.hp = 18.0
+	sky_hud._process(0.016)
+	var fill_low := sky_hud._health_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	check(fill_low.bg_color == Color("#ef4444"), "Critical player HP transitions HUD HP bar to red")
+	var sky_bot: Kart3D = m_sky.alive_karts[1] if m_sky.alive_karts.size() > 1 else null
+	check(sky_bot != null and not sky_bot._hp_bar_bg.visible and not sky_bot._name_label.visible and sky_bot.hud_marker_height() >= 3.5, "Rival kart hides blurry 3D HP bar/nameplate in favor of crisp screen-space HUD badge")
+	var bot_sig_before: String = sky_hud._prev_marker_sig
+	if sky_bot != null:
+		sky_bot.hp = 16.0
+	sky_hud._process(0.016)
+	check(sky_hud._prev_marker_sig != bot_sig_before and sky_hud._hp_tier(0.16) == 0, "Rival critical HP updates screen-space badge signature and triggers low-HP danger tier")
+	m_sky.queue_free()
 	GameConfig.arena_index = prev_arena
 	await get_tree().process_frame
 

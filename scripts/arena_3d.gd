@@ -552,53 +552,54 @@ func _build_floor_and_walls() -> void:
 	floor_mesh.material_override = VISUALS.floor_material(GameConfig.arena_index)
 	geometry_root.add_child(floor_mesh)
 
-	# Outer raceway loop lines
-	var loop_mat := StandardMaterial3D.new()
-	loop_mat.albedo_color = GameConfig.ARENAS[clampi(GameConfig.arena_index,0,GameConfig.ARENAS.size()-1)]["accent"]
-	loop_mat.emission_enabled = true
-	loop_mat.emission = loop_mat.albedo_color
-	loop_mat.emission_energy_multiplier = 0.7
-	_add_strip(Vector3(0.0, 0.03, -PILOT.half_h()+23.0), Vector3((PILOT.half_w()-23.0)*2, 0.05, 1.4), loop_mat)
-	_add_strip(Vector3(0.0, 0.03, PILOT.half_h()-23.0), Vector3((PILOT.half_w()-23.0)*2, 0.05, 1.4), loop_mat)
-	_add_strip(Vector3(-PILOT.half_w()+23.0, 0.03, 0.0), Vector3(1.4, 0.05, (PILOT.half_h()-23.0)*2), loop_mat)
-	_add_strip(Vector3(PILOT.half_w()-23.0, 0.03, 0.0), Vector3(1.4, 0.05, (PILOT.half_h()-23.0)*2), loop_mat)
+	if GameConfig.arena_index != 4:
+		# Outer raceway loop lines
+		var loop_mat := StandardMaterial3D.new()
+		loop_mat.albedo_color = GameConfig.ARENAS[clampi(GameConfig.arena_index,0,GameConfig.ARENAS.size()-1)]["accent"]
+		loop_mat.emission_enabled = true
+		loop_mat.emission = loop_mat.albedo_color
+		loop_mat.emission_energy_multiplier = 0.7
+		_add_strip(Vector3(0.0, 0.03, -PILOT.half_h()+23.0), Vector3((PILOT.half_w()-23.0)*2, 0.05, 1.4), loop_mat)
+		_add_strip(Vector3(0.0, 0.03, PILOT.half_h()-23.0), Vector3((PILOT.half_w()-23.0)*2, 0.05, 1.4), loop_mat)
+		_add_strip(Vector3(-PILOT.half_w()+23.0, 0.03, 0.0), Vector3(1.4, 0.05, (PILOT.half_h()-23.0)*2), loop_mat)
+		_add_strip(Vector3(PILOT.half_w()-23.0, 0.03, 0.0), Vector3(1.4, 0.05, (PILOT.half_h()-23.0)*2), loop_mat)
 
-	# Center Colosseum Ring Halo
-	var halo := MeshInstance3D.new()
-	var h_torus := TorusMesh.new()
-	h_torus.inner_radius = 27.0
-	h_torus.outer_radius = 28.4
-	h_torus.rings = 32
-	h_torus.ring_segments = 8
-	halo.mesh = h_torus
-	halo.position = Vector3(0.0, 0.05, 0.0)
-	var h_mat := StandardMaterial3D.new()
-	h_mat.albedo_color = Color("#f97316")
-	h_mat.emission_enabled = true
-	h_mat.emission = Color("#f97316")
-	h_mat.emission_energy_multiplier = 0.9
-	halo.material_override = h_mat
-	halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	geometry_root.add_child(halo)
+		# Center Colosseum Ring Halo
+		var halo := MeshInstance3D.new()
+		var h_torus := TorusMesh.new()
+		h_torus.inner_radius = 27.0
+		h_torus.outer_radius = 28.4
+		h_torus.rings = 32
+		h_torus.ring_segments = 8
+		halo.mesh = h_torus
+		halo.position = Vector3(0.0, 0.05, 0.0)
+		var h_mat := StandardMaterial3D.new()
+		h_mat.albedo_color = Color("#f97316")
+		h_mat.emission_enabled = true
+		h_mat.emission = Color("#f97316")
+		h_mat.emission_energy_multiplier = 0.9
+		halo.material_override = h_mat
+		halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		geometry_root.add_child(halo)
 
-	# Corner Apex Curbs
-	var red_mat := StandardMaterial3D.new()
-	red_mat.albedo_color = Color("#ef4444")
-	var white_mat := StandardMaterial3D.new()
-	white_mat.albedo_color = Color("#f8fafc")
-	for sx in [-1.0, 1.0]:
-		for sz in [-1.0, 1.0]:
-			var cx: float = float(sx) * (PILOT.half_w() - 14.0)
-			var cz: float = float(sz) * (PILOT.half_h() - 14.0)
-			for k in 5:
-				var curb := MeshInstance3D.new()
-				var cb := BoxMesh.new()
-				cb.size = Vector3(4.2, 0.25, 2.2)
-				curb.mesh = cb
-				curb.position = Vector3(cx - sx * k * 4.5, 0.12, cz)
-				curb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				curb.material_override = red_mat if (k % 2 == 0) else white_mat
-				geometry_root.add_child(curb)
+		# Corner Apex Curbs
+		var red_mat := StandardMaterial3D.new()
+		red_mat.albedo_color = Color("#ef4444")
+		var white_mat := StandardMaterial3D.new()
+		white_mat.albedo_color = Color("#f8fafc")
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var cx: float = float(sx) * (PILOT.half_w() - 14.0)
+				var cz: float = float(sz) * (PILOT.half_h() - 14.0)
+				for k in 5:
+					var curb := MeshInstance3D.new()
+					var cb := BoxMesh.new()
+					cb.size = Vector3(4.2, 0.25, 2.2)
+					curb.mesh = cb
+					curb.position = Vector3(cx - sx * k * 4.5, 0.12, cz)
+					curb.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					curb.material_override = red_mat if (k % 2 == 0) else white_mat
+					geometry_root.add_child(curb)
 
 	# 4 Armored Perimeter Walls
 	_add_wall(Vector3(0.0, WALL_H * 0.5, -PILOT.half_h() - 1.5), Vector3(PILOT.half_w() * 2.0 + 6.0, WALL_H, 3.0), Color("#38bdf8"))
@@ -701,10 +702,9 @@ func _build_diagonal_bridge() -> void:
 		deck_mat.roughness_texture = PILOT.FLOOR_ROUGH
 		deck_mat.albedo_color = Color("#c3d1de")
 	if GameConfig.arena_index == 4:
-		deck_mat.albedo_color = Color("#9bb8d4")
-		deck_mat.albedo_texture = VISUALS.SURFACES[4]
+		deck_mat.albedo_color = Color("#8f98a6")
 		deck_mat.metallic = .06
-		deck_mat.roughness = .78
+		deck_mat.roughness = .82
 	# Flat center deck (76 long x 23 wide)
 	var deck_len := BRIDGE_DECK_HALF_L * 2.0
 	var deck_w := BRIDGE_HALF_W * 2.0
@@ -1027,6 +1027,11 @@ func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: 
 	area.add_child(disc)
 	if not is_trap:
 		VISUALS.dress_pit(area, disc, radius)
+		if GameConfig.arena_index == 4:
+			for pname in ["RimArmor", "InnerRimLight", "ShaftWarningLights"]:
+				var pnode := area.get_node_or_null(pname)
+				if pnode != null:
+					pnode.visible = false
 	else:
 		var inner_ring := MeshInstance3D.new()
 		var it := TorusMesh.new()
@@ -1060,10 +1065,13 @@ func _create_pit(pos: Vector3, radius: float, col: Color, ttl: float, owner_id: 
 	rmat.emission = col
 	rmat.emission_energy_multiplier = 2.2
 	ring.material_override = rmat
+	var show_floor_ring := is_trap or GameConfig.arena_index != 4
+	ring.visible = show_floor_ring
 	area.add_child(ring)
 
 	# Batch the 24 hazard bands per pit into one MultiMesh draw call.
 	var seg_mmi := MultiMeshInstance3D.new()
+	seg_mmi.visible = show_floor_ring
 	seg_mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var seg_mm := MultiMesh.new()
 	seg_mm.transform_format = MultiMesh.TRANSFORM_3D

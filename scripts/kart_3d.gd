@@ -382,11 +382,13 @@ func build_visuals() -> void:
 		_ground_contact.top_level = true
 	_previous_visual_speed = speed
 
-	# Exclusive local-player ring; never recolor bots with this locator.
+	# Hidden locator ring node retained for compatibility checks; never rendered under kart
 	if is_player and not kart_name.is_empty():
 		_locator_ring = _make_torus(3.25, 3.55, 0.16, Color("#00e5ff"), 32, 8)
+		_locator_ring.visible = false
 		add_child(_locator_ring)
 		_locator_pulse = _make_torus(3.55, 3.68, 0.18, Color("#ffffff"), 32, 8)
+		_locator_pulse.visible = false
 		add_child(_locator_pulse)
 
 	# 3D Multi-Ring Chrome Spring & Boxing Glove on front (-Z is forward)
@@ -563,10 +565,10 @@ void fragment() {
 	_leader_crown.visible = false
 	add_child(_leader_crown)
 
-	# Nameplate
+	# Nameplate (screen-space Hud3D marker displays crisp rival name + HP; node kept invisible to avoid 3D duplicate clutter)
 	_name_label = Label3D.new()
 	_name_label.text = kart_name
-	_name_label.visible = not is_player and not kart_name.is_empty()
+	_name_label.visible = false
 	_name_label.position = Vector3(0.0, 4.75 if is_muscle else 4.1, 0.0)
 	_name_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	_name_label.font_size = 44
@@ -2298,8 +2300,17 @@ func _build_leader_crown() -> Node3D:
 	return root
 
 
+func hud_marker_height() -> float:
+	var y := 3.65 if _cached_is_muscle else 3.50
+	if has_power(GameConfig.PowerType.DRONE_PUNCH):
+		y = maxf(y, 6.25 if _cached_is_muscle else 5.55)
+	if has_power(GameConfig.PowerType.MACHINE_GUN):
+		y = maxf(y, _gun_top_y + 1.15)
+	return y
+
+
 func _build_hp_bar() -> void:
-	var show_bar := not kart_name.is_empty()
+	var show_bar := false
 	if _cached_hp_bg_mesh == null:
 		_cached_hp_bg_mesh = QuadMesh.new()
 		_cached_hp_bg_mesh.size = Vector2(2.8, 0.34)
@@ -2341,7 +2352,7 @@ func _update_hp_bar() -> void:
 		return
 	var ratio := clampf(hp / maxf(1.0, max_hp), 0.0, 1.0)
 	_hp_bar_fill.scale.x = maxf(0.001, ratio)
-	_hp_bar_fill.visible = not kart_name.is_empty() and ratio > 0.0
+	_hp_bar_fill.visible = false
 	var mat := _hp_bar_fill.material_override as StandardMaterial3D
 	if mat != null:
 		if ratio > 0.55:
@@ -2759,12 +2770,6 @@ func _update_wheels_and_visuals(delta: float) -> void:
 	if is_instance_valid(_steer_fr):
 		_steer_fr.rotation.y = lerpf(_steer_fr.rotation.y, steer_vis, delta * 12.0)
 
-	if is_instance_valid(_locator_pulse) and is_player and not kart_name.is_empty():
-		_locator_pulse.visible = true
-		var pulse_scale := 1.0 + 0.10 * (0.5 + 0.5 * sin(_time * 5.0))
-		_locator_pulse.scale = Vector3(pulse_scale, 1.0, pulse_scale)
-	if is_instance_valid(_locator_ring) and is_player and not kart_name.is_empty():
-		_locator_ring.visible = true
 	for w in _wheel_meshes:
 		if is_instance_valid(w):
 			w.rotation.x -= speed * delta / 0.72

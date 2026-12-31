@@ -35,6 +35,7 @@ var _stats_lbl: Label
 var _power_bar: ProgressBar
 var _power_bar_lbl: Label
 var _debuff_lbl: Label
+var _speed_panel: Panel
 var _speed_lbl: Label
 var _health_bar: ProgressBar
 var _health_lbl: Label
@@ -85,7 +86,7 @@ var _ko_banner_ttl := 0.0
 var _ko_banner_tween: Tween = null
 var _prev_spd := -1
 var _prev_hp := -1
-var _prev_hp_low := false
+var _prev_hp_tier := -1
 var _prev_zone := -1
 var _prev_power_type := -999
 var _prev_power_txt := ""
@@ -131,7 +132,7 @@ func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
 		_radar.queue_redraw()
 	_prev_spd = -1
 	_prev_hp = -1
-	_prev_hp_low = false
+	_prev_hp_tier = -1
 	_prev_zone = -1
 	_prev_power_type = -999
 	_prev_power_txt = ""
@@ -240,16 +241,17 @@ func _process(delta: float) -> void:
 		if spd != _prev_spd:
 			_prev_spd = spd
 			_speed_lbl.text = "%d KM/H" % spd
-		var hp_val: float = clampf(player.hp / maxf(1.0, player.max_hp), 0.0, 1.0) * 100.0
+		var hp_ratio := clampf(player.hp / maxf(1.0, player.max_hp), 0.0, 1.0)
+		var hp_val: float = hp_ratio * 100.0
 		var hp_int := int(hp_val)
-		var hp_low := hp_val <= 35.0
-		if hp_int != _prev_hp or hp_low != _prev_hp_low:
+		var hp_tier := _hp_tier(hp_ratio)
+		if hp_int != _prev_hp or hp_tier != _prev_hp_tier:
 			_prev_hp = hp_int
-			_prev_hp_low = hp_low
+			_prev_hp_tier = hp_tier
 			_health_bar.value = hp_val
-			_health_lbl.text = "HP  %d%%" % hp_int
+			_health_lbl.text = "%d%%" % hp_int
 			var hp_fill := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
-			hp_fill.bg_color = Color("#e3494c") if hp_low else Color("#16a5b2")
+			hp_fill.bg_color = _hp_tier_color(hp_ratio)
 		var zone := 2 if player.has_power(GameConfig.PowerType.PIT_HOVER) else (1 if player.global_position.y > 2.2 else 0)
 		if zone != _prev_zone:
 			_prev_zone = zone
@@ -318,10 +320,11 @@ func _process(delta: float) -> void:
 		if is_instance_valid(_spectate_target):
 			var spd_s := int(absf(_spectate_target.speed) * 3.1)
 			_speed_lbl.text = "%d KM/H" % spd_s
-			_health_bar.value = clampf(_spectate_target.hp / maxf(1.0, _spectate_target.max_hp), 0.0, 1.0) * 100.0
-			_health_lbl.text = "HP  %d%%" % int(_health_bar.value)
+			var sp_ratio := clampf(_spectate_target.hp / maxf(1.0, _spectate_target.max_hp), 0.0, 1.0)
+			_health_bar.value = sp_ratio * 100.0
+			_health_lbl.text = "%d%%" % int(_health_bar.value)
 			var hp_fill_s := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
-			hp_fill_s.bg_color = Color("#16a5b2") if _health_bar.value > 35 else Color("#e3494c")
+			hp_fill_s.bg_color = _hp_tier_color(sp_ratio)
 			_bridge_lbl.text = "CAM: " + _spectate_target.kart_name.to_upper()
 			_bridge_lbl.add_theme_color_override("font_color", Color("#22d3ee"))
 		else:
@@ -360,7 +363,22 @@ func _process(delta: float) -> void:
 		var c_fwd := (cam.global_basis.z * 12.0).round() if cam else Vector3.ZERO
 		var m_spin := int(p_valid and player.has_power(GameConfig.PowerType.SPIN_360))
 		var m_ext := int(roundf((player._glove_ext if p_valid else 0.0) * 10.0))
-		var m_sig := "%d|%s|%s|%s|%d|%d" % [int(p_valid), str(p_pos), str(c_pos), str(c_fwd), m_spin, m_ext]
+		var m_hp := int(roundf(clampf(player.hp, 0.0, player.max_hp))) if p_valid else 0
+		var r_acc := 0
+		var any_crit := false
+		if is_instance_valid(arena):
+			var karts_n: Node = arena.get_parent().get_node_or_null("Karts")
+			if karts_n != null:
+				for rk in karts_n.get_children():
+					var k := rk as Kart3D
+					if k != null and k != player and k.is_alive and not k.is_falling and not k.kart_name.is_empty():
+						var rp: Vector3 = (k.global_position * 2.0).round()
+						var rhp := int(roundf(clampf(k.hp, 0.0, k.max_hp)))
+						r_acc += int(rp.x) * 3 + int(rp.z) * 7 + rhp * 13
+						if k.hp / maxf(1.0, k.max_hp) <= 0.28:
+							any_crit = true
+		var crit_pulse := int(Time.get_ticks_msec() / 90) % 12 if any_crit else 0
+		var m_sig := "%d|%s|%s|%s|%d|%d|%d|%d|%d" % [int(p_valid), str(p_pos), str(c_pos), str(c_fwd), m_spin, m_ext, m_hp, r_acc, crit_pulse]
 		if m_sig != _prev_marker_sig:
 			_prev_marker_sig = m_sig
 			_player_marker.queue_redraw()
@@ -450,7 +468,7 @@ func set_gameplay_visible(vis: bool, fade_dur: float = 0.35) -> void:
 		if child is CanvasItem:
 			var ci := child as CanvasItem
 			if vis:
-				if ci != _power_bar and ci != _debuff_lbl and ci != _callout_lbl and ci != _power_toast:
+				if ci != _power_bar and ci != _debuff_lbl and ci != _callout_lbl and ci != _power_toast and ci != _speed_panel:
 					ci.visible = true
 				ci.modulate.a = 1.0
 			else:
@@ -1008,21 +1026,21 @@ func _build_ui() -> void:
 	_ko_banner_sub.add_theme_font_size_override("font_size", 13)
 	_ko_banner.add_child(_ko_banner_sub)
 
-	# Bottom center speedometer
-	var sp_panel := Panel.new()
-	sp_panel.anchor_left = 0.5
-	sp_panel.anchor_right = 0.5
-	sp_panel.anchor_top = 1.0
-	sp_panel.anchor_bottom = 1.0
-	sp_panel.offset_left = -125
-	sp_panel.offset_right = 125
-	sp_panel.offset_top = -114
-	sp_panel.offset_bottom = -14
-	sp_panel.add_theme_stylebox_override("panel", _hud_panel())
-	sp_panel.name = "Speedometer"
-	sp_panel.modulate = Color(1.0, 1.0, 1.0, 0.94)
-	sp_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(sp_panel)
+	# Speedometer panel removed from screen; retained invisible so HP bar state stays testable
+	_speed_panel = Panel.new()
+	_speed_panel.anchor_left = 0.5
+	_speed_panel.anchor_right = 0.5
+	_speed_panel.anchor_top = 1.0
+	_speed_panel.anchor_bottom = 1.0
+	_speed_panel.offset_left = -125
+	_speed_panel.offset_right = 125
+	_speed_panel.offset_top = -114
+	_speed_panel.offset_bottom = -14
+	_speed_panel.add_theme_stylebox_override("panel", _hud_panel())
+	_speed_panel.name = "Speedometer"
+	_speed_panel.visible = false
+	_speed_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_speed_panel)
 
 	_speed_lbl = Label.new()
 	_speed_lbl.text = "0 KM/H"
@@ -1031,7 +1049,7 @@ func _build_ui() -> void:
 	_speed_lbl.size = Vector2(250, 36)
 	SKIN.label_style(_speed_lbl)
 	_speed_lbl.add_theme_font_size_override("font_size", 29)
-	sp_panel.add_child(_speed_lbl)
+	_speed_panel.add_child(_speed_lbl)
 
 	_bridge_lbl = Label.new()
 	_bridge_lbl.text = "ARENA FLOOR"
@@ -1041,23 +1059,28 @@ func _build_ui() -> void:
 	SKIN.label_style(_bridge_lbl)
 	_bridge_lbl.add_theme_font_size_override("font_size", 13)
 	_bridge_lbl.add_theme_color_override("font_color", Color("#38bdf8"))
-	sp_panel.add_child(_bridge_lbl)
+	_speed_panel.add_child(_bridge_lbl)
 
 	_health_bar = ProgressBar.new()
 	_health_bar.name = "PlayerHealth"
-	_health_bar.position = Vector2(12,66)
-	_health_bar.size = Vector2(226,24)
+	_health_bar.position = Vector2(11, 64)
+	_health_bar.size = Vector2(228, 26)
 	_health_bar.max_value = 100
 	_health_bar.value = 100
 	_health_bar.show_percentage = false
 	_health_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_health_bar.add_theme_stylebox_override("background",SKIN.panel())
+	var health_bg := StyleBoxFlat.new()
+	health_bg.bg_color = Color("#081320")
+	health_bg.border_color = Color("#38bdf8")
+	health_bg.set_border_width_all(2)
+	health_bg.set_corner_radius_all(6)
+	_health_bar.add_theme_stylebox_override("background", health_bg)
 	var health_fill := StyleBoxFlat.new()
-	health_fill.bg_color = Color("#16a5b2")
-	health_fill.set_corner_radius_all(5)
-	_health_bar.add_theme_stylebox_override("fill",health_fill)
-	sp_panel.add_child(_health_bar)
-	_health_lbl = SKIN.caption(_health_bar,"HP  100%",Rect2(0,0,226,24),SKIN.WHITE,14)
+	health_fill.bg_color = Color("#22c55e")
+	health_fill.set_corner_radius_all(4)
+	_health_bar.add_theme_stylebox_override("fill", health_fill)
+	_speed_panel.add_child(_health_bar)
+	_health_lbl = SKIN.caption(_health_bar, "100%", Rect2(0, 0, 228, 26), Color.WHITE, 15)
 
 	# Semi-transparent Touch Controls Overlay
 	_controls_layer = TouchOverlay.new()
@@ -1243,6 +1266,24 @@ func _hud_panel() -> StyleBoxFlat:
 	return SKIN.panel()
 
 
+static func _hp_tier(ratio: float) -> int:
+	if ratio > 0.55:
+		return 2
+	if ratio > 0.28:
+		return 1
+	return 0
+
+
+static func _hp_tier_color(ratio: float) -> Color:
+	match _hp_tier(ratio):
+		2:
+			return Color("#22c55e")
+		1:
+			return Color("#f59e0b")
+		_:
+			return Color("#ef4444")
+
+
 func _style_button(btn: Button) -> void:
 	SKIN.button(btn)
 
@@ -1252,31 +1293,67 @@ class PlayerMarker extends Control:
 	var hud
 
 	func _draw() -> void:
-		if not is_instance_valid(hud.player) or hud.player.is_falling or not hud.player.is_alive:
-			return
 		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
 			return
 		var camera := get_viewport().get_camera_3d()
 		if camera == null:
 			return
-		var marker_y := 3.5
-		if hud.player.has_power(GameConfig.PowerType.DRONE_PUNCH):
-			marker_y = 6.25 if hud.player._cached_is_muscle else 5.55
-		if hud.player.has_power(GameConfig.PowerType.MACHINE_GUN):
-			marker_y = maxf(marker_y, hud.player._gun_top_y + 1.15)
-		var pos: Vector3 = hud.player.global_position + Vector3(0, marker_y, 0)
+
+		var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.011)
+		# Draw crisp rival overhead health badges farthest-first, with low-HP targets on top
+		if is_instance_valid(hud.arena):
+			var karts_n: Node = hud.arena.get_parent().get_node_or_null("Karts")
+			if karts_n != null:
+				var rivals: Array[Dictionary] = []
+				var view_bounds := Rect2(Vector2(-75.0, -60.0), size + Vector2(150.0, 120.0))
+				for rk in karts_n.get_children():
+					var k := rk as Kart3D
+					if k == null or k == hud.player or not k.is_alive or k.is_falling or k.kart_name.is_empty():
+						continue
+					var marker_h: float = k.hud_marker_height()
+					var wpos: Vector3 = k.global_position + Vector3(0.0, marker_h, 0.0)
+					if camera.is_position_behind(wpos):
+						continue
+					var dist: float = camera.global_position.distance_to(wpos)
+					if dist > 185.0:
+						continue
+					var scr: Vector2 = camera.unproject_position(wpos)
+					if not view_bounds.has_point(scr):
+						continue
+					var r_ratio := clampf(k.hp / maxf(1.0, k.max_hp), 0.0, 1.0)
+					var tier: int = hud._hp_tier(r_ratio)
+					rivals.append({
+						"scr": scr,
+						"name": k.kart_name,
+						"ratio": r_ratio,
+						"dist": dist,
+						"tier": tier,
+					})
+				rivals.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+					var ca := 1 if int(a["tier"]) == 0 else 0
+					var cb := 1 if int(b["tier"]) == 0 else 0
+					if ca != cb:
+						return ca < cb
+					return float(a["dist"]) > float(b["dist"])
+				)
+				for rv in rivals:
+					var r_ratio: float = float(rv["ratio"])
+					var d_k := float(rv["dist"])
+					var sc := clampf(lerpf(0.95, 0.68, (d_k - 22.0) / 145.0), 0.68, 0.95)
+					if int(rv["tier"]) == 0:
+						sc = maxf(sc, 0.86)
+					_draw_kart_badge(rv["scr"], String(rv["name"]), r_ratio, sc, false, pulse)
+
+		if not is_instance_valid(hud.player) or hud.player.is_falling or not hud.player.is_alive:
+			return
+		var marker_y: float = hud.player.hud_marker_height() if hud.player.has_method("hud_marker_height") else 3.5
+		var pos: Vector3 = hud.player.global_position + Vector3(0.0, marker_y, 0.0)
 		var screen := camera.unproject_position(pos)
 		if camera.is_position_behind(pos):
 			screen = size - screen
-		var safe := Vector2(clampf(screen.x, 65, size.x - 65), clampf(screen.y, 160, size.y - 155))
-		# fixed screen-space marker remains legible regardless of camera zoom or rotation
-		var rect := Rect2(safe - Vector2(29, 25), Vector2(58, 24))
-		draw_rect(rect.grow(4), Color(0.01,0.06,0.10,0.94))
-		draw_rect(rect.grow(3), Color("#8cffff"), false, 1.5)
-		draw_rect(rect, Color("#00e5ff"))
-		ART.centered(self, "YOU", safe + Vector2(0, -7), 18, Color("#001723"))
-		var arrow := PackedVector2Array([safe + Vector2(-8, 0), safe + Vector2(8, 0), safe + Vector2(0, 12)])
-		draw_colored_polygon(arrow, Color("#00e5ff"))
+		var safe := Vector2(clampf(screen.x, 75, size.x - 75), clampf(screen.y, 170, size.y - 155))
+		var hp_ratio := clampf(hud.player.hp / maxf(1.0, hud.player.max_hp), 0.0, 1.0)
+		_draw_kart_badge(safe, "YOU", hp_ratio, 1.0, true, pulse)
 		if safe.distance_to(screen) > 10.0:
 			var direction := (screen - safe).normalized()
 			draw_line(safe + direction * 16, safe + direction * 35, Color("#00e5ff"), 4.0)
@@ -1315,6 +1392,59 @@ class PlayerMarker extends Control:
 						c_pt - s_dir * 2.0 - perp * (w_c - 3.0),
 					])
 					draw_colored_polygon(poly_inner, Color("#fde047"))
+
+
+	func _draw_kart_badge(anchor: Vector2, title: String, hp_ratio: float, sc: float, is_local: bool, pulse: float) -> void:
+		var hp_pct := maxi(1, int(hp_ratio * 100.0)) if hp_ratio > 0.0 else 0
+		var hp_col: Color = hud._hp_tier_color(hp_ratio)
+		var tier: int = hud._hp_tier(hp_ratio)
+		var is_crit := (not is_local) and tier == 0
+		var bw := roundf((124.0 if is_local else 110.0) * sc)
+		var bh := roundf((21.0 if is_local else 18.0) * sc)
+		var bar_rect := Rect2(anchor - Vector2(bw * 0.5, bh + 2.0 * sc), Vector2(bw, bh))
+		var rim_col := Color("#8cffff")
+		if not is_local:
+			if is_crit:
+				rim_col = Color("#ff4d4f").lerp(Color("#fde047"), pulse)
+				draw_rect(bar_rect.grow(5.0 * sc), Color(1.0, 0.16, 0.16, 0.24 + 0.28 * pulse))
+			elif tier == 1:
+				rim_col = Color("#fbbf24")
+			else:
+				rim_col = Color("#64748b")
+		draw_rect(bar_rect.grow(2.0), Color(0.01, 0.04, 0.09, 0.95))
+		draw_rect(bar_rect.grow(1.5), rim_col, false, 1.8 if (is_local or is_crit) else 1.4)
+		draw_rect(bar_rect, Color(0.06, 0.09, 0.15, 0.97))
+		var pad := 2.0
+		var fill_w := maxf(0.0, (bar_rect.size.x - pad * 2.0) * hp_ratio)
+		if fill_w > 1.0:
+			var fill_rect := Rect2(bar_rect.position + Vector2(pad, pad), Vector2(fill_w, bar_rect.size.y - pad * 2.0))
+			draw_rect(fill_rect, hp_col)
+			draw_rect(Rect2(fill_rect.position, Vector2(fill_w, maxf(2.0, 4.0 * sc))), Color(1.0, 1.0, 1.0, 0.26))
+		var bar_pt := maxi(11, int(roundf((14.0 if is_local else 13.0) * sc)))
+		var hp_txt := ("LOW %d%%" % hp_pct) if is_crit else ("%d%%" % hp_pct)
+		var txt_y := bar_rect.position.y + bar_rect.size.y * 0.5 + float(bar_pt) * 0.36
+		ART.centered(self, hp_txt, Vector2(anchor.x + 1.0, txt_y + 1.0), bar_pt, Color("#040911"))
+		ART.centered(self, hp_txt, Vector2(anchor.x, txt_y), bar_pt, Color("#fef08a") if is_crit else Color.WHITE)
+
+		var name_pt := maxi(10, int(roundf((14.0 if is_local else 12.0) * sc)))
+		var disp_title := ("! " + title) if is_crit else title
+		var nw := ART.HEADING.get_string_size(disp_title, HORIZONTAL_ALIGNMENT_LEFT, -1, name_pt).x
+		var pill_w := maxf(roundf((56.0 if is_local else 64.0) * sc), nw + roundf(14.0 * sc))
+		var pill_h := roundf((18.0 if is_local else 16.0) * sc)
+		var pill_rect := Rect2(Vector2(anchor.x - pill_w * 0.5, bar_rect.position.y - pill_h - 2.0 * sc), Vector2(pill_w, pill_h))
+		var pill_bg := Color("#00e5ff") if is_local else (Color("#7f1d1d") if is_crit else Color(0.03, 0.07, 0.13, 0.90))
+		var pill_txt_col := Color("#001723") if is_local else (Color("#fef08a") if is_crit else Color("#f1f5f9"))
+		draw_rect(pill_rect.grow(1.5), Color(0.01, 0.05, 0.10, 0.92))
+		draw_rect(pill_rect.grow(1.2), rim_col, false, 1.3)
+		draw_rect(pill_rect, pill_bg)
+		var name_y := pill_rect.position.y + pill_rect.size.y * 0.5 + float(name_pt) * 0.36
+		ART.centered(self, disp_title, Vector2(anchor.x, name_y), name_pt, pill_txt_col)
+
+		var arrow_col := Color("#00e5ff") if is_local else (Color("#ef4444") if is_crit else (Color("#f59e0b") if tier == 1 else Color("#94a3b8")))
+		var aw := roundf((8.0 if is_local else 6.0) * sc)
+		var ah := roundf((11.0 if is_local else 8.0) * sc)
+		var arrow := PackedVector2Array([anchor + Vector2(-aw, 0.0), anchor + Vector2(aw, 0.0), anchor + Vector2(0.0, ah)])
+		draw_colored_polygon(arrow, arrow_col)
 
 
 class TouchOverlay extends Control:

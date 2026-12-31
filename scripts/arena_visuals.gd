@@ -21,12 +21,35 @@ var neon: StandardMaterial3D
 var warning: StandardMaterial3D
 var rng := RandomNumberGenerator.new()
 
+static func sky_road_decal_texture() -> ImageTexture:
+	if _sky_road_decal_tex != null:
+		return _sky_road_decal_tex
+	var svg := '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="256" viewBox="0 0 1024 256">'
+	svg += '<g transform="translate(86, 28) skewX(-14)" fill="#ffffff" fill-rule="evenodd">'
+	svg += '<path d="M0,0 H96 C128,0 144,18 144,58 C144,98 128,118 96,118 H40 V200 H0 Z M40,34 H88 C102,34 106,42 106,58 C106,76 102,84 88,84 H40 Z"/>'
+	svg += '<path d="M180,0 H220 V142 C220,158 228,166 252,166 C276,166 284,158 284,142 V0 H324 V142 C324,184 298,204 252,204 C206,204 180,184 180,142 Z"/>'
+	svg += '<path d="M364,0 H408 L474,126 V0 H514 V200 H470 L404,74 V200 H364 Z"/>'
+	svg += '<path d="M696,52 L658,66 C654,42 642,34 624,34 C600,34 592,50 592,100 C592,150 600,166 624,166 C644,166 655,156 659,134 L697,148 C688,188 664,204 624,204 C576,204 552,174 552,100 C552,26 576,-4 624,-4 C664,-4 688,14 696,52 Z"/>'
+	svg += '<path d="M736,0 H776 V80 H842 V0 H882 V200 H842 V116 H776 V200 H736 Z"/>'
+	svg += '</g></svg>'
+	var img := Image.new()
+	img.load_svg_from_string(svg, 1.0)
+	img.generate_mipmaps()
+	_sky_road_decal_tex = ImageTexture.create_from_image(img)
+	return _sky_road_decal_tex
+
+
+static var _sky_road_decal_tex: ImageTexture = null
+
+
 static func floor_material(index: int) -> ShaderMaterial:
 	var idx := clampi(index, 0, SURFACES.size()-1)
 	var m := ShaderMaterial.new()
 	if idx == 4:
 		m.shader = preload("res://assets/gameplay/arena/sky_road.gdshader")
 		UPGRADE.set_floor(m,4)
+		m.set_shader_parameter("road_decal", sky_road_decal_texture())
+		m.set_shader_parameter("has_road_decal", true)
 		return m
 	m.shader = FLOOR_SHADER
 	m.set_shader_parameter("surface_texture", SURFACES[idx])

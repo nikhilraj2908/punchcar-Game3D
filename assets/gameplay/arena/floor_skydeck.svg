@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512">
-<rect width="512" height="512" fill="#2c496e"/>
-<path fill="#345680" d="M0 0h256v256H0zM256 256h256v256H256z"/>
-<path stroke="#2b3d54" stroke-width="2" fill="none" d="M0 0H512V512H0ZM256 0V512M0 256H512"/>
-<path stroke="#7094bd" fill="none" d="M2 2H510V510H2ZM258 2V510M2 258H510"/>
-<path stroke="#22d3ee" stroke-width="4" d="M244 244h4m16 0h4m-24 24h4m16 0h4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#6f7782"/>
+  <rect x="0" y="0" width="512" height="108" fill="#f2479b"/>
+  <line x1="0" y1="8" x2="512" y2="8" stroke="#ffffff" stroke-width="5"/>
+  <line x1="0" y1="100" x2="512" y2="100" stroke="#ffffff" stroke-width="5"/>
+  <line x1="0" y1="38" x2="512" y2="38" stroke="#ffffff" stroke-width="4" stroke-dasharray="28 24"/>
+  <line x1="0" y1="70" x2="512" y2="70" stroke="#ffffff" stroke-width="4" stroke-dasharray="28 24"/>
 </svg>

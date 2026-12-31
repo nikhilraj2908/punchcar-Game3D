@@ -1,3 +1,8 @@
 res://assets/gameplay/arena/sky_road.gdshader
 res://scripts/arena_3d.gd
 res://scripts/game_config.gd
+res://scripts/arena_visuals.gd
+res://scripts/hud_3d.gd
+res://scripts/kart_3d.gd
+res://tests/_check_sky_and_hp.gd
+res://tests/gameplay_visual_test.gd

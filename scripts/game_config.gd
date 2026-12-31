@@ -189,7 +189,7 @@ const ARENAS := [
 	{"id": "snes_battle", "name": "Battle Course 1", "sky_top": Color("#1d74e8"), "sky_hor": Color("#bce9ff"), "floor": Color("#5c4433"), "accent": Color("#facc15"), "pit": Color("#ef4444")},
 	{"id": "glacier", "name": "Antarctica", "sky_top": Color("#14528d"), "sky_hor": Color("#bae6fd"), "floor": Color("#cfe8f8"), "accent": Color("#38bdf8"), "pit": Color("#0284c7")},
 	{"id": "volcano", "name": "Volcano", "sky_top": Color("#110608"), "sky_hor": Color("#631f0e"), "floor": Color("#221b1d"), "accent": Color("#fb923c"), "pit": Color("#ef4444")},
-	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#2c496e"), "accent": Color("#0087ec"), "pit": Color("#ff750e")},
+	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#6f7782"), "accent": Color("#f43f9e"), "pit": Color("#facc15")},
 	{"id":"skatepark","name":"Skate Park","sky_top":Color("#2889ed"),"sky_hor":Color("#cdefff"),"floor":Color("#bbbfc4"),"accent":Color("#13d4ff"),"pit":Color("#ff7628")},
 	{"id":"desert","name":"Desert","sky_top":Color("#3e92e4"),"sky_hor":Color("#f0d3aa"),"floor":Color("#dfaa70"),"accent":Color("#f59e0b"),"pit":Color("#9333ea")},
 ]
