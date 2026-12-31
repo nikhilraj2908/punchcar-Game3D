@@ -18,6 +18,8 @@ enum PowerType {
 	MACHINE_GUN,
 }
 
+const EXIT_MODAL := preload("res://scripts/exit_confirm_modal.gd")
+const UI_STYLE := preload("res://scripts/menu_style.gd")
 const SAVE_PATH := "user://save.cfg"
 const POWER_DURATION := 5.0
 const UPGRADE_POOL := 6
@@ -187,7 +189,7 @@ const ARENAS := [
 	{"id": "snes_battle", "name": "Battle Course 1", "sky_top": Color("#1d74e8"), "sky_hor": Color("#bce9ff"), "floor": Color("#5c4433"), "accent": Color("#facc15"), "pit": Color("#ef4444")},
 	{"id": "glacier", "name": "Antarctica", "sky_top": Color("#14528d"), "sky_hor": Color("#bae6fd"), "floor": Color("#cfe8f8"), "accent": Color("#38bdf8"), "pit": Color("#0284c7")},
 	{"id": "volcano", "name": "Volcano", "sky_top": Color("#110608"), "sky_hor": Color("#631f0e"), "floor": Color("#221b1d"), "accent": Color("#fb923c"), "pit": Color("#ef4444")},
-	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#c2cdd6"), "accent": Color("#0087ec"), "pit": Color("#ff750e")},
+	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#2c496e"), "accent": Color("#0087ec"), "pit": Color("#ff750e")},
 	{"id":"skatepark","name":"Skate Park","sky_top":Color("#2889ed"),"sky_hor":Color("#cdefff"),"floor":Color("#bbbfc4"),"accent":Color("#13d4ff"),"pit":Color("#ff7628")},
 	{"id":"desert","name":"Desert","sky_top":Color("#3e92e4"),"sky_hor":Color("#f0d3aa"),"floor":Color("#dfaa70"),"accent":Color("#f59e0b"),"pit":Color("#9333ea")},
 ]
@@ -283,6 +285,8 @@ var total_damage_dealt: int = 0
 var best_win_streak: int = 0
 var current_win_streak: int = 0
 var fleet_match_counts: Array[int] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+var _global_exit_layer: CanvasLayer = null
+var _global_exit_opened_ms: int = 0
 
 var body_index: int = 1
 var paint_index: int = 1
@@ -305,7 +309,75 @@ var purchased_gloves: Array[int] = []
 
 
 func _ready() -> void:
+	var tree := get_tree()
+	if tree != null:
+		tree.set_quit_on_go_back(false)
+		tree.set_auto_accept_quit(false)
 	load_progress()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		prompt_exit_confirmation()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		var tree := get_tree()
+		var cs := tree.current_scene if tree != null else null
+		if cs == null or not cs.has_method("_handle_back_press"):
+			prompt_exit_confirmation()
+
+
+func _input(event: InputEvent) -> void:
+	if not is_instance_valid(_global_exit_layer):
+		return
+	if EXIT_MODAL.is_back_input(event):
+		if Time.get_ticks_msec() - _global_exit_opened_ms >= 350:
+			dismiss_exit_confirmation()
+		get_viewport().set_input_as_handled()
+
+
+func prompt_exit_confirmation() -> void:
+	var tree := get_tree()
+	var cs := tree.current_scene if tree != null else null
+	if cs != null and cs.has_method("open_exit_confirmation"):
+		cs.call("open_exit_confirmation")
+		return
+	if is_instance_valid(_global_exit_layer):
+		return
+	_global_exit_opened_ms = Time.get_ticks_msec()
+	_global_exit_layer = CanvasLayer.new()
+	_global_exit_layer.layer = 120
+	_global_exit_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_global_exit_layer)
+	var vp_size := get_viewport().get_visible_rect().size
+	if vp_size.x < 10.0 or vp_size.y < 10.0:
+		vp_size = Vector2(1280.0, 720.0)
+	var backdrop := ColorRect.new()
+	backdrop.color = Color(0.015, 0.025, 0.05, 0.84)
+	backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	backdrop.mouse_filter = Control.MOUSE_FILTER_STOP
+	_global_exit_layer.add_child(backdrop)
+	var canvas := Control.new()
+	canvas.size = Vector2(1280.0, 720.0)
+	canvas.mouse_filter = Control.MOUSE_FILTER_PASS
+	_global_exit_layer.add_child(canvas)
+	UI_STYLE.fit_canvas(canvas, vp_size)
+	EXIT_MODAL.build_into(canvas, 1280.0, 720.0, dismiss_exit_confirmation, confirm_exit_game, "GlobalExitStayButton")
+
+
+func dismiss_exit_confirmation() -> void:
+	if is_instance_valid(_global_exit_layer):
+		_global_exit_layer.queue_free()
+		_global_exit_layer = null
+
+
+func confirm_exit_game() -> void:
+	save_progress()
+	if LanManager.is_online():
+		LanManager.leave_room()
+	dismiss_exit_confirmation()
+	var tree := get_tree()
+	if tree != null:
+		tree.quit()
 
 
 func _is_automated_test() -> bool:

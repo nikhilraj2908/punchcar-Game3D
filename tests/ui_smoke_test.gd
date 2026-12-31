@@ -237,6 +237,20 @@ func _ready() -> void:
 	check(lobby._page == 2 and GameConfig.arena_index == GameConfig.ARENAS.size() - 1 and GameConfig.mode_index == 1 and GameConfig.camera_style == 2, "match preferences retained")
 	await press(lobby, "BotsDropdown")
 	await press(lobby, "Bot0")
+	lobby._page = 4
+	lobby._rebuild_ui()
+	lobby._handle_back_press()
+	var back_from_powers: bool = lobby._page == 2
+	lobby._handle_back_press()
+	var back_from_match: bool = lobby._page == 0
+	lobby._handle_back_press()
+	var opened_exit: bool = lobby._home_modal == "exit_confirm" and lobby._ui_root.get_node_or_null("ExitConfirmButton") != null
+	lobby._handle_back_press()
+	var debounce_kept: bool = lobby._home_modal == "exit_confirm"
+	await press(lobby, "CloseHomeModal")
+	var stay_closed: bool = lobby._home_modal == ""
+	check(back_from_powers and back_from_match and opened_exit and debounce_kept and stay_closed and not get_tree().is_quit_on_go_back(), "continuous Back steps cleanly to themed Exit Game popup without sudden shutdown")
+	await press(lobby, "PlayButton")
 	await press(lobby, "StartButton")
 	var match_loader := await wait_scene("Loading3D")
 	check(match_loader != null, "start match shows loading screen")
@@ -245,5 +259,8 @@ func _ready() -> void:
 	if match_node != null:
 		check(match_node.alive_karts.size() == 1, "selected zero bots applied")
 		check(match_node.player_kart.paint_idx == 4 and match_node.player_kart.glove_idx == 3, "customized kart in match")
+		match_node._handle_back_press()
+		var returned_lobby := await wait_scene("Lobby3D")
+		check(returned_lobby != null, "Back from match returns cleanly to Lobby instead of shutting down")
 	print("UI SMOKE TEST COMPLETE: ", checked, " checks, ", failures, " failures")
 	get_tree().quit(0 if failures == 0 else 1)

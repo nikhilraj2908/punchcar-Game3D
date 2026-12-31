@@ -13,7 +13,7 @@ signal drone_bomb_requested(shooter: Kart3D)
 signal punch_fired_3d(kart: Kart3D, is_mega: bool, charge: float, front_pos: Vector3)
 signal crash_impact_3d(impact_pos: Vector3, involves_player: bool)
 signal power_use_requested
-signal skid_mark_3d(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool)
+signal skid_mark_3d(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool, is_turning: bool)
 
 const GRAVITY := 34.0
 const MAX_KMH_SPEED := 32.26 # int(32.26 * 3.1) == 100 KM/H cap
@@ -129,6 +129,8 @@ var _time := 0.0
 var _skid_emit_timer := 0.0
 var _up_kick_timer := 0.0
 var _last_skid_pos := Vector3(99999.0, 0.0, 99999.0)
+var _last_skid_rl := Vector3(99999.0, 0.0, 99999.0)
+var _last_skid_rr := Vector3(99999.0, 0.0, 99999.0)
 var _net_prev_yaw := 0.0
 var _net_prev_speed := 0.0
 
@@ -2117,7 +2119,7 @@ func _step_remote_kart(delta: float) -> void:
 			if is_brake or is_drift:
 				var inten: float = clampf((_net_prev_speed - 3.0) / 14.0, 0.48, 1.0) if is_brake else clampf((yaw_rate - 1.45) / 2.2, 0.42, 1.0)
 				if not has_power(GameConfig.PowerType.PIT_HOVER):
-					_try_emit_skid_wheels(delta, -transform.basis.z, Vector3.UP, is_brake, inten)
+					_try_emit_skid_wheels(delta, -transform.basis.z, Vector3.UP, is_brake, inten, is_drift)
 			else:
 				_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 		_net_prev_speed = speed
@@ -2553,27 +2555,32 @@ func _check_and_emit_skid(delta: float, forward: Vector3, prev_speed: float, pre
 	var yaw_rate := absf(wrapf(rotation.y - prev_yaw, -PI, PI)) / delta
 	var lateral_slip: float = absf(hvel.normalized().cross(forward).y) if hspd > 2.0 else 0.0
 	var is_brake := braking_input and prev_speed > 3.5
-	var is_drift := hspd > 4.5 and (yaw_rate > 0.85 or lateral_slip > 0.065 or absf(_steer_visual) > 0.20 or tyre_jam_timer > 0.0)
+	var is_turning := hspd > 4.5 and (yaw_rate > 0.50 or lateral_slip > 0.045 or absf(_steer_visual) > 0.16 or absf(turn_axis) > 0.16 or tyre_jam_timer > 0.0)
 	var is_boost := hspd > 2.5 and (boost_timer > 0.0 or (is_player and throttle_input > 1.25) or absf(speed - prev_speed) / delta > 14.0)
 	var is_desert := _is_desert_arena()
 	var is_fast_drive := is_player and hspd > 14.5
 	var desert_drive := is_desert and is_player and hspd > 2.2
-	if not is_brake and not is_drift and not is_boost and not is_fast_drive and not desert_drive:
+	if not is_brake and not is_turning and not is_boost and not is_fast_drive and not desert_drive:
 		_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
 		return
-	var inten: float = clampf((prev_speed - 2.5) / 14.0, 0.56, 1.0) if is_brake else (clampf(maxf((yaw_rate - 0.8) / 2.2, lateral_slip * 3.2), 0.45, 1.0) if is_drift else clampf((hspd - 2.0) / 24.0, 0.42, 0.90))
-	_try_emit_skid_wheels(delta, forward, get_floor_normal(), is_brake, inten)
+	var steer_factor := maxf(absf(_steer_visual), absf(turn_axis))
+	var inten: float = clampf((prev_speed - 2.5) / 14.0, 0.56, 1.0) if is_brake else (clampf(maxf(maxf((yaw_rate - 0.35) / 1.5, lateral_slip * 4.2), steer_factor * 0.95), 0.65, 1.0) if is_turning else clampf((hspd - 2.0) / 24.0, 0.42, 0.90))
+	_try_emit_skid_wheels(delta, forward, get_floor_normal(), is_brake, inten, is_turning)
 
 
-func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, is_brake: bool, intensity: float) -> void:
+func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, is_brake: bool, intensity: float, is_turning: bool = false) -> void:
 	_skid_emit_timer = maxf(0.0, _skid_emit_timer - delta)
-	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < 0.08:
+	var min_dist_sq := 0.04 if (is_turning or is_brake) else 0.08
+	if _skid_emit_timer > 0.0 or global_position.distance_squared_to(_last_skid_pos) < min_dist_sq:
 		return
-	_skid_emit_timer = 0.026 if is_player else 0.15
+	_skid_emit_timer = (0.012 if (is_turning or is_brake) else 0.022) if is_player else 0.12
 	_last_skid_pos = global_position
 	var norm: Vector3 = floor_norm.normalized() if floor_norm.length_squared() > 0.1 else Vector3.UP
-	var rl_raw := to_global(Vector3(-_hull_width * 0.44, 0.35, 1.45))
-	var rr_raw := to_global(Vector3(_hull_width * 0.44, 0.35, 1.45))
+	var skid_x := _hull_width * 0.50
+	if _wheel_meshes.size() >= 3 and is_instance_valid(_wheel_meshes[2]):
+		skid_x = absf(to_local(_wheel_meshes[2].global_position).x)
+	var rl_raw := to_global(Vector3(-skid_x, 0.35, 1.45))
+	var rr_raw := to_global(Vector3(skid_x, 0.35, 1.45))
 	var rl_pos := Vector3(rl_raw.x, global_position.y + 0.03, rl_raw.z)
 	var rr_pos := Vector3(rr_raw.x, global_position.y + 0.03, rr_raw.z)
 	if norm.y <= (0.96 if is_player else 0.80):
@@ -2598,7 +2605,22 @@ func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, 
 				var hp_r: Vector3 = hit_r["position"] as Vector3
 				if absf(hp_r.y - global_position.y) < 1.5:
 					rr_pos = hp_r
-	skid_mark_3d.emit(rl_pos, rr_pos, forward, norm, intensity, is_brake)
+	var emit_l := rl_pos
+	var emit_r := rr_pos
+	var emit_fwd := forward
+	var prev_mid := (_last_skid_rl + _last_skid_rr) * 0.5
+	var cur_mid := (rl_pos + rr_pos) * 0.5
+	var seg_vec := cur_mid - prev_mid
+	var seg_sq := seg_vec.length_squared()
+	if seg_sq > 0.01 and seg_sq < 16.0:
+		emit_l = (_last_skid_rl + rl_pos) * 0.5
+		emit_r = (_last_skid_rr + rr_pos) * 0.5
+		var flat_seg := Vector3(seg_vec.x, 0.0, seg_vec.z)
+		if flat_seg.length_squared() > 0.005:
+			emit_fwd = flat_seg.normalized()
+	_last_skid_rl = rl_pos
+	_last_skid_rr = rr_pos
+	skid_mark_3d.emit(emit_l, emit_r, emit_fwd, norm, intensity, is_brake, is_turning)
 
 
 func _fire_punch_now(is_giant: bool, is_spin: bool, charge: float) -> void:
@@ -3185,17 +3207,50 @@ func fall_into_pit_3d(pit_pos: Vector3, trap_owner_id: int = -1) -> void:
 	)
 
 
-func detach_wreck_visual() -> Node3D:
+func detach_wreck_data() -> Dictionary:
 	if not is_instance_valid(_body_root):
-		return null
+		return {}
 	for entry in _nitro_flames:
 		var nroot: Node3D = entry.get("root")
 		if is_instance_valid(nroot):
 			nroot.visible = false
+	for sg in _spin_gloves:
+		var sroot := sg.get("root") as Node3D
+		if is_instance_valid(sroot):
+			sroot.visible = false
+	var proxy := _body_root.get_node_or_null("BotShadowProxy") as Node3D
+	if is_instance_valid(proxy):
+		proxy.visible = false
+	for hm in _headlight_mats:
+		if is_instance_valid(hm):
+			hm.emission_enabled = false
+	var paint_col: Color = GameConfig.PAINTS[clampi(paint_idx, 0, GameConfig.PAINTS.size() - 1)]["primary"]
 	var w := _body_root
+	var wheels_dup := _wheel_meshes.duplicate()
+	var coils_dup := _spring_coils.duplicate()
+	var g_pivot := _glove_pivot
+	var g_mesh := _glove_mesh
 	_body_root = null
+	_glove_pivot = null
+	_glove_mesh = null
+	_wheel_meshes.clear()
+	_spring_coils.clear()
 	w.position = Vector3.ZERO
-	return w
+	return {
+		"wreck": w,
+		"wheels": wheels_dup,
+		"glove_pivot": g_pivot,
+		"glove_mesh": g_mesh,
+		"spring_coils": coils_dup,
+		"paint_col": paint_col,
+		"hull_w": _hull_width,
+		"hull_l": _hull_len,
+		"is_muscle": _cached_is_muscle,
+	}
+
+
+func detach_wreck_visual() -> Node3D:
+	return detach_wreck_data().get("wreck") as Node3D
 
 
 func _trigger_elimination(killer: Kart3D) -> void:

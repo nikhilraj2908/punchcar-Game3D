@@ -56,6 +56,7 @@ const ARENA_IMAGES := [
 const PARTS := preload("res://assets/ui/garage/equipment.png")
 const EQUIP := preload("res://assets/ui/garage/equip.svg")
 const MATCH_DD := preload("res://scripts/match_dropdown_skin.gd")
+const EXIT_MODAL := preload("res://scripts/exit_confirm_modal.gd")
 var _tuning := false
 var _celebrate := false
 var _celeb_preview_t := 0.0
@@ -68,6 +69,7 @@ var _arena_scroll_x := 0.0
 var _match_dropdown := ""
 var _powers_modal_open := false
 var _home_modal := ""
+var _exit_modal_opened_ms: int = 0
 var _shop_tab := 0
 var _shop_feedback := ""
 var _shop_feedback_ok := true
@@ -414,6 +416,11 @@ func _on_stage_input(event: InputEvent) -> void:
 		_turntable_goal = _turntable_yaw
 	_preview_kart.rotation.y = _turntable_yaw
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and is_inside_tree():
+		_handle_back_press()
+
+
 func _input(event: InputEvent) -> void:
 	# Release a drag even when the pointer leaves the garage viewport.
 	if event is InputEventMouseButton and not event.pressed:
@@ -421,15 +428,53 @@ func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch and not event.pressed and event.index == _touch_index:
 		_touch_index = -1
 		_rotate_pause = 2.0
-	if (_powers_modal_open or not _home_modal.is_empty() or not _match_dropdown.is_empty() or _page == 4) and event.is_action_pressed("ui_cancel"):
-		if _page == 4 and not _powers_modal_open and _home_modal.is_empty():
-			_page = 2
+	if EXIT_MODAL.is_back_input(event):
+		_handle_back_press()
+		get_viewport().set_input_as_handled()
+
+
+func _handle_back_press() -> void:
+	if _powers_modal_open:
 		_powers_modal_open = false
-		_home_modal = ""
+		_rebuild_ui()
+		return
+	if not _match_dropdown.is_empty():
 		_match_dropdown = ""
+		_rebuild_ui()
+		return
+	if _home_modal == "exit_confirm":
+		if Time.get_ticks_msec() - _exit_modal_opened_ms >= 350:
+			_home_modal = ""
+			_rebuild_ui()
+		return
+	if not _home_modal.is_empty():
+		if _home_modal == "room_lobby" and LanManager.is_online():
+			LanManager.leave_room()
+		_home_modal = ""
 		_shop_feedback = ""
 		_rebuild_ui()
-		get_viewport().set_input_as_handled()
+		return
+	if _page == 4:
+		_page = 2
+		_rebuild_ui()
+		return
+	if _page != 0:
+		if _page == 1:
+			_exit_celebration_preview()
+		_page = 0
+		_rebuild_ui()
+		return
+	open_exit_confirmation()
+
+
+func open_exit_confirmation() -> void:
+	if _home_modal == "exit_confirm":
+		return
+	_powers_modal_open = false
+	_match_dropdown = ""
+	_home_modal = "exit_confirm"
+	_exit_modal_opened_ms = Time.get_ticks_msec()
+	_rebuild_ui()
 
 func _rebuild_ui() -> void:
 	if is_instance_valid(_ui_root):
@@ -768,6 +813,14 @@ func _build_home_modal() -> void:
 		return
 	if _home_modal == "edit_profile":
 		_build_edit_profile_modal(w, h)
+		return
+	if _home_modal == "exit_confirm":
+		EXIT_MODAL.build_into(_ui_root, w, h, func():
+			_home_modal = ""
+			_rebuild_ui()
+		, func():
+			GameConfig.confirm_exit_game()
+		, "CloseHomeModal")
 		return
 	var mw := 580.0 if (_home_modal == "leaderboard" or _home_modal == "settings") else 520.0
 	var mh := 430.0 if (_home_modal == "leaderboard" or _home_modal == "settings") else 360.0

@@ -297,5 +297,83 @@ func _ready() -> void:
 		ar.queue_free()
 		await get_tree().process_frame
 
+	# Verify realistic narrow tire marks and fast fade clearing in Match3D
+	var prev_arena := GameConfig.arena_index
+	GameConfig.arena_index = GameConfig.DEFAULT_ARENA_INDEX
+	var m_skid := (load("res://scenes/Match3D.tscn") as PackedScene).instantiate() as Node3D
+	add_child(m_skid)
+	m_skid.countdown_timer = 0.0
+	await get_tree().process_frame
+	for k in m_skid.alive_karts:
+		if is_instance_valid(k):
+			k.set_physics_process(false)
+	m_skid._clear_skid_marks()
+	m_skid._on_skid_mark(Vector3(-1.1, 0.2, 0.0), Vector3(1.1, 0.2, 0.0), Vector3.FORWARD, Vector3.UP, 0.9, false, false)
+	var straight_col: Color = m_skid._skid_marks[0]["col"]
+	m_skid._on_skid_mark(Vector3(-1.1, 0.2, -1.0), Vector3(1.1, 0.2, -1.0), Vector3.FORWARD, Vector3.UP, 0.9, false, true)
+	var turn_col: Color = m_skid._skid_marks[2]["col"]
+	check(m_skid._skid_mesh is PlaneMesh and (m_skid._skid_mesh as PlaneMesh).size.x <= 0.32, "Skid mark mesh uses narrow realistic tire PlaneMesh")
+	check(m_skid._skid_tread_tex != null, "Skid mark tread texture is initialized")
+	check(turn_col.a > straight_col.a + 0.15 and turn_col.r < straight_col.r, "Turning tire marks are noticeably darker than straight-run marks")
+	check(m_skid._skid_marks.size() == 4 and float(m_skid._skid_marks[0]["max_ttl"]) <= 2.2, "Skid marks use fast clear lifetime (<= 2.2s)")
+	for _t in 10:
+		m_skid._process(0.22)
+	check(m_skid._skid_marks.is_empty(), "Skid marks clear completely within 2.2s")
+
+	# Verify 3-stage knockout animation (impact sparks/shards/ring, airborne wheels/panels/smoke, settled cracked/flaming wreck & skids)
+	if m_skid.alive_karts.size() >= 2:
+		var atk: Kart3D = m_skid.player_kart
+		var vic: Kart3D = null
+		for ak in m_skid.alive_karts:
+			if is_instance_valid(ak) and ak != atk:
+				vic = ak
+				break
+		if is_instance_valid(atk) and is_instance_valid(vic):
+			vic.spawn_shield_timer = 0.0
+			vic.hp = 5.0
+			vic.global_position = Vector3(4.0, 0.2, 4.0)
+			atk.global_position = Vector3(0.0, 0.2, 4.0)
+			vic.apply_hit_3d(atk, Vector3.RIGHT * 55.0, 25.0, true, true)
+			var saw_flash := false
+			var saw_ring := false
+			var saw_spark := false
+			var saw_debris := false
+			var saw_wheel := false
+			var wreck_fx: Dictionary = {}
+			for fx in m_skid._fx_items:
+				var ft := String(fx.get("type", ""))
+				if ft == "ko_flash": saw_flash = true
+				elif ft == "ko_ring": saw_ring = true
+				elif ft == "ko_spark": saw_spark = true
+				elif ft == "ko_debris": saw_debris = true
+				elif ft == "ko_wheel": saw_wheel = true
+				elif ft == "wreck": wreck_fx = fx
+			check(saw_flash and saw_ring and saw_spark, "Knockout impact emits flash, subtle shockwave, and directional sparks")
+			check(saw_debris and saw_wheel, "Airborne crash detaches spinning wheels and launches body panels/shards")
+			var wnode: Node3D = wreck_fx.get("node") as Node3D
+			var has_crack_quad := false
+			if is_instance_valid(wnode):
+				for ch in wnode.get_children():
+					if ch is MeshInstance3D and (ch as MeshInstance3D).mesh is QuadMesh:
+						has_crack_quad = true
+			check(is_instance_valid(wnode) and has_crack_quad and is_instance_valid(wreck_fx.get("flame_root")), "KO wreck has cracked windshield overlay and engine flame cluster")
+			for _f in 4:
+				m_skid._process(0.05)
+			var saw_air_smoke := false
+			for fx in m_skid._fx_items:
+				if String(fx.get("type", "")) == "fog":
+					saw_air_smoke = true
+					break
+			check(saw_air_smoke, "Airborne flipping wreck trails soft smoke plumes")
+			for _s in 34:
+				m_skid._process(0.05)
+			var fr_node: Node3D = wreck_fx.get("flame_root") as Node3D
+			check(bool(wreck_fx.get("hit_floor", false)) and is_instance_valid(fr_node) and fr_node.visible, "Final wreck lands on arena floor with small flames active")
+			check(not m_skid._skid_marks.is_empty(), "Final sliding wreck leaves ground skid marks")
+
+	m_skid.queue_free()
+	GameConfig.arena_index = prev_arena
+	await get_tree().process_frame
+
 	print("GAMEPLAY VISUAL TEST COMPLETE: ",checked," checks, ",failures," failures")
 	get_tree().quit(0 if failures==0 else 1)

@@ -27,6 +27,15 @@ const BRIDGE_HALF_W := 11.5
 const BRIDGE_DECK_HALF_L := 38.0
 const BRIDGE_RAMP_LEN := 24.0
 
+# Cyber Colosseum visual contrast/tone modulation controls:
+const CYBER_CONTRAST := 0.88
+const CYBER_BRIGHTNESS := 1.04
+const CYBER_SATURATION := 1.00
+const CYBER_EXPOSURE := 0.96
+const CYBER_AMBIENT_ENERGY := 0.92
+const CYBER_SUN_ENERGY := 1.08
+const CYBER_GLOW_INTENSITY := 0.22
+
 var pits: Array[Dictionary] = []
 var tire_jam_hazards: Array[Dictionary] = []
 var mystery_boxes: Array[Dictionary] = []
@@ -431,16 +440,18 @@ func _build_environment() -> void:
 		e.fog_density = .00048 if is_arctic else (.00055 if is_volcano else .00110)
 		if is_arctic: e.fog_light_color=Color("#a8d9f1")
 	if PILOT.enabled() and not is_desert:
-		e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-		e.ambient_light_sky_contribution = 0.72
-		e.ambient_light_energy = 0.70
-		e.tonemap_exposure = 1.03
-		e.glow_intensity = 0.42
-		e.glow_hdr_threshold = 1.18
-		e.fog_density = 0.0008
+		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		e.ambient_light_color = Color("#9eb6dc")
+		e.ambient_light_energy = CYBER_AMBIENT_ENERGY
+		e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+		e.tonemap_exposure = CYBER_EXPOSURE
+		e.glow_intensity = CYBER_GLOW_INTENSITY
+		e.glow_hdr_threshold = 1.45
+		e.fog_density = 0.0007
 		e.adjustment_enabled = true
-		e.adjustment_contrast = 1.10
-		e.adjustment_saturation = 1.06
+		e.adjustment_contrast = CYBER_CONTRAST
+		e.adjustment_brightness = CYBER_BRIGHTNESS
+		e.adjustment_saturation = CYBER_SATURATION
 	env.environment = e
 	add_child(env)
 
@@ -488,7 +499,7 @@ func _build_environment() -> void:
 		sun.light_energy = 1.44
 		return
 	if PILOT.enabled():
-		sun.light_energy = 1.42
+		sun.light_energy = CYBER_SUN_ENERGY
 		sun.light_color = Color("#fff3dc")
 		sun.directional_shadow_max_distance = 115.0
 		sun.shadow_blur = 1.7
@@ -500,14 +511,14 @@ func _build_environment() -> void:
 	var cyan_fill := OmniLight3D.new()
 	cyan_fill.position = Vector3(-80.0, 28.0, -60.0)
 	cyan_fill.light_color = Color("#22d3ee") if PILOT.enabled() else Color("#a2b8ff")
-	cyan_fill.light_energy = 1.35 if PILOT.enabled() else 1.28
+	cyan_fill.light_energy = 1.05 if PILOT.enabled() else 1.28
 	cyan_fill.omni_range = 160.0
 	add_child(cyan_fill)
 
 	var orange_fill := OmniLight3D.new()
 	orange_fill.position = Vector3(80.0, 28.0, 60.0)
 	orange_fill.light_color = Color("#fb923c") if PILOT.enabled() else Color("#fba963")
-	orange_fill.light_energy = 1.0 if PILOT.enabled() else 0.9
+	orange_fill.light_energy = 0.82 if PILOT.enabled() else 0.9
 	orange_fill.omni_range = 160.0
 	add_child(orange_fill)
 
