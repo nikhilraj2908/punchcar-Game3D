@@ -22,9 +22,9 @@ func _ready() -> void:
 		var stage := arena.get_node_or_null("ArenaVisuals")
 		if i == 1:
 			check(arena.snes_entry != null and arena.snes_entry.find_child("SnesBowl", true, false) != null, "theme 1 SNES Battle Course 1 GLB arena and SnesBowl collision loaded")
-			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0 and arena.open_spawn_points.size() >= 12, "theme 1 SNES Battle Course 1 removes gates while keeping open spawns and pickups")
+			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 1 and Vector2(arena.pits[0]["pos"].x, arena.pits[0]["pos"].z).length() < 0.5 and arena.pits[0]["pos"].y >= 0.8 and arena.open_spawn_points.size() >= 12, "theme 1 SNES Battle Course 1 has center black hole while keeping open spawns and pickups")
 			arena.spawn_trap_circle(Vector3(37, 0, 0), 10)
-			check(arena.pits.size() == 1 and arena.pits[0]["disc"].position.y > 0, "theme 1 tactical trap remains a temporary surface effect")
+			check(arena.pits.size() == 2 and arena.pits[1]["disc"].position.y > 0, "theme 1 tactical trap remains a temporary surface effect")
 		elif i == 2:
 			check(arena.antarctica_entry != null and arena.antarctica_entry.find_child("IceBowl", true, false) != null, "theme 2 Antarctica GLB arena and IceBowl collision loaded")
 			check(arena.gate_positions.is_empty() and arena.mystery_boxes.size() == 12 and arena.pits.size() == 0, "theme 2 Antarctica removes gates while keeping open spawns and pickups")
@@ -83,10 +83,37 @@ func _ready() -> void:
 	check(hud.reverse_held, "reverse touch press")
 	hud._controls_layer._on_up(8)
 	check(not hud.reverse_held, "reverse touch release")
+	var prev_auto := GameConfig.auto_accelerate
+	GameConfig.auto_accelerate = true
+	hud._process(0.016)
+	hud._controls_layer._on_down(7, hud._left_center)
+	check(hud.steer_vector.x < -0.5, "auto-drive left button steering")
+	var drag_r := InputEventScreenDrag.new()
+	drag_r.index = 7
+	drag_r.position = hud._right_center
+	hud._controls_layer._input(drag_r)
+	check(hud.steer_vector.x > 0.5, "auto-drive slide to right button steering")
+	hud._controls_layer._on_up(7)
+	check(hud.steer_vector == Vector2.ZERO, "auto-drive steer release resets")
+	GameConfig.auto_accelerate = false
+	hud._process(0.016)
 	hud._controls_layer._on_down(7,hud._joy_center+Vector2(60,0))
 	check(hud.steer_vector.x>0.5, "joystick steering")
 	hud._controls_layer._on_up(7)
 	check(hud.steer_vector==Vector2.ZERO, "joystick release resets")
+	GameConfig.auto_accelerate = prev_auto
+	hud._process(0.016)
+	var all_stickers_ok: bool = VictoryEffects.COMIC_STICKERS.size() == 8 and not VictoryEffects.COMIC_STICKERS.has("pow") and not VictoryEffects.COMIC_STICKERS.has("bang") and not VictoryEffects.COMIC_STICKERS.has("fist")
+	for sk_k in ["ko", "smash", "boom", "punch", "crash", "turbo", "double_smash", "victory"]:
+		var tex_sk := VictoryEffects.COMIC_STICKERS.get(sk_k, null) as Texture2D
+		var p_sk := "res://assets/ui/stickers/sticker_%s.png" % sk_k
+		var fa := FileAccess.open(p_sk, FileAccess.READ)
+		var fsize := fa.get_length() if fa != null else 999999
+		if fa != null:
+			fa.close()
+		if tex_sk == null or tex_sk.get_width() <= 0 or fsize >= 85000:
+			all_stickers_ok = false
+	check(all_stickers_ok, "all 8 lightweight combat/victory stickers loaded cleanly and replace legacy set")
 	player.input_enabled=true
 	match_node.playing = true
 	match_node.countdown_timer = 0.0
@@ -201,6 +228,9 @@ func _ready() -> void:
 	bc_player.rotation.y = PI * 0.5
 	bc_player.speed = 25.0
 	bc_player._drive_vel = Vector3(-25.0, 0.0, 0.0)
+	var prev_bc_auto := GameConfig.auto_accelerate
+	GameConfig.auto_accelerate = false
+	bc_match.hud._process(0.016)
 	bc_match.hud._controls_layer._on_down(7, bc_match.hud._joy_center + Vector2(0, -80))
 	for _s in 40:
 		await get_tree().physics_frame
@@ -218,6 +248,7 @@ func _ready() -> void:
 		await get_tree().physics_frame
 	bc_match.hud._controls_layer._on_up(7)
 	check(bc_player.global_position.distance_to(hit_p) > 8.0 and not bc_player.is_on_ceiling(), "Battle Course 1 slides cleanly off red corner wall when steering")
+	GameConfig.auto_accelerate = prev_bc_auto
 	bc_match.queue_free()
 	await get_tree().process_frame
 
@@ -267,9 +298,9 @@ func _ready() -> void:
 	sp_arena.queue_free()
 	await get_tree().process_frame
 
-	# Regression: All 7 arenas contain high-speed airborne knockbacks inside outer boundaries.
-	var outer_limits := [Vector2(138.0, 100.0), Vector2(126.0, 120.0), Vector2(166.0, 122.0), Vector2(148.0, 122.0), Vector2(175.0, 120.0), Vector2(152.0, 128.0), Vector2(116.0, 86.0)]
-	for ai in 7:
+	# Regression: All 8 arenas contain high-speed airborne knockbacks inside outer boundaries.
+	var outer_limits := [Vector2(138.0, 100.0), Vector2(126.0, 120.0), Vector2(166.0, 122.0), Vector2(148.0, 122.0), Vector2(175.0, 120.0), Vector2(152.0, 128.0), Vector2(116.0, 86.0), Vector2(112.0, 84.0)]
+	for ai in 8:
 		GameConfig.arena_index = ai
 		var ar := (load("res://scenes/Arena3D.tscn") as PackedScene).instantiate() as Arena3D
 		add_child(ar)
@@ -444,6 +475,131 @@ func _ready() -> void:
 		ramp_max_y = maxf(ramp_max_y, des_kart.global_position.y)
 	check(ramp_max_y >= 2.8, "Kart smoothly drives up Desert curved industrial stunt ramp")
 	ar_des.queue_free()
+	await get_tree().process_frame
+
+	# Haunted Graveyard lightweight MultiMesh arena checks
+	GameConfig.arena_index = 7
+	var ar_grave := (load("res://scenes/Arena3D.tscn") as PackedScene).instantiate() as Arena3D
+	add_child(ar_grave)
+	await get_tree().process_frame
+	var grave_mmis: Array = ar_grave.graveyard_entry.find_children("*", "MultiMeshInstance3D", false, false) if ar_grave.graveyard_entry != null else []
+	var grave_omni: Array = ar_grave.find_children("*", "OmniLight3D", true, false)
+	var has_trimesh := false
+	for col_n in ar_grave.find_children("*", "CollisionShape3D", true, false):
+		var cs := col_n as CollisionShape3D
+		if cs.shape is ConcavePolygonShape3D:
+			has_trimesh = true
+	check(ar_grave.graveyard_entry != null and grave_mmis.size() >= 10 and grave_omni.is_empty() and not has_trimesh and ar_grave.pits.size() == 4 and ar_grave.open_spawn_points.size() >= 60, "Graveyard arena builds cleanly with MultiMesh batching, zero OmniLights, primitive colliders, and 4 vortex pits")
+	ar_grave.queue_free()
+	await get_tree().process_frame
+
+	# Antarctica cool-blue textured snow & GPU snowfall + inside bluish glacier texture + frigid lake slip checks
+	GameConfig.arena_index = 2
+	var ar_ant := (load("res://scenes/Arena3D.tscn") as PackedScene).instantiate() as Arena3D
+	add_child(ar_ant)
+	await get_tree().process_frame
+	var snow_mmi := ar_ant.antarctica_entry.find_child("AntarcticaSnowfall", true, false) as MultiMeshInstance3D
+	var ant_snow_styled := false
+	var glacier_ice_detail := false
+	for mi_n in ar_ant.antarctica_entry.find_children("*", "MeshInstance3D", true, false):
+		var mi := mi_n as MeshInstance3D
+		if mi.mesh == null: continue
+		for s in mi.mesh.get_surface_count():
+			var base_m := mi.mesh.surface_get_material(s)
+			var mname := String(base_m.resource_name) if base_m != null else ""
+			var sm := mi.get_active_material(s) as ShaderMaterial
+			if sm != null and sm.shader == ar_ant.antarctica_entry.SNOW_SHADER and mname in ["Snow", "SnowDarker", "Snow_powder", "snowRock_big_1"]:
+				ant_snow_styled = true
+			elif sm != null and sm.shader == ar_ant.UPGRADE.DETAIL and mname in ["Ice_mat", "Ice_Lake", "Ice_pillar", "cliff_arctic"]:
+				glacier_ice_detail = true
+	var ice_spot_ok: bool = ar_ant.antarctica_entry.is_on_ice(Vector3(0.0, 0.0, -50.0)) and Arena3D.is_position_on_ice(Vector3(0.0, 0.0, -50.0), ar_ant) and not ar_ant.antarctica_entry.is_on_ice(Vector3(0.0, 0.0, 50.0))
+	check(snow_mmi != null and snow_mmi.multimesh != null and snow_mmi.multimesh.instance_count >= 240 and ant_snow_styled and glacier_ice_detail and ice_spot_ok, "Antarctica preserves outer snow/snowfall, restores inside bluish glacier detail shader, and detects Ice_Lake")
+	ar_ant.queue_free()
+	await get_tree().process_frame
+
+	var prev_bots := GameConfig.bot_count
+	GameConfig.bot_count = 0
+	var m_ice: Node = load("res://scenes/Match3D.tscn").instantiate()
+	add_child(m_ice)
+	await get_tree().process_frame
+	m_ice.countdown_timer = 0.0
+	var k_ice: Kart3D = m_ice.player_kart
+	var ar_ice: Arena3D = m_ice.arena
+	k_ice.is_player = false
+	k_ice.is_human_remote = true
+	k_ice.input_enabled = true
+	k_ice.is_alive = true
+	k_ice.set_physics_process(true)
+	var snow_pt := Vector3(0.0, 2.0, 38.0)
+	for sp in ar_ice.open_spawn_points:
+		if not Arena3D.is_position_on_ice(sp, ar_ice) and sp.z > 25.0:
+			snow_pt = sp + Vector3(0.0, 0.3, 0.0)
+			break
+	var slip_results := []
+	for start_p in [Vector3(0.0, 0.25, -55.0), snow_pt]:
+		k_ice.global_position = start_p
+		k_ice.rotation = Vector3.ZERO
+		k_ice.speed = 20.0
+		k_ice.velocity = Vector3(0.0, -2.0, -20.0)
+		k_ice._drive_vel = Vector3(0.0, 0.0, -20.0)
+		k_ice._drive_vel_ready = true
+		k_ice.throttle_input = 1.0
+		k_ice.turn_axis = 0.0
+		k_ice.steer_input = Vector2.ZERO
+		k_ice._smooth_turn = 0.0
+		for _f in 20:
+			await get_tree().physics_frame
+			k_ice.rotation = Vector3.ZERO
+			k_ice.speed = 20.0
+			k_ice._drive_vel = Vector3(0.0, 0.0, -20.0)
+			if k_ice.is_on_floor():
+				break
+		k_ice.turn_axis = -1.0
+		for _f in 18:
+			await get_tree().physics_frame
+		var fwd_ice := -k_ice.transform.basis.z
+		fwd_ice.y = 0.0
+		fwd_ice = fwd_ice.normalized()
+		var v_ice := Vector3(k_ice.velocity.x, 0.0, k_ice.velocity.z)
+		slip_results.append(rad_to_deg(v_ice.normalized().angle_to(fwd_ice)))
+	check(slip_results.size() == 2 and slip_results[0] > slip_results[1] + 3.0, "Kart driving on Antarctica frigid Ice_Lake slips slightly more while turning than on snow")
+	m_ice.queue_free()
+	GameConfig.bot_count = prev_bots
+	await get_tree().process_frame
+
+	# Bot difficulty preset durability & outgoing damage scaling checks (Easy default vs Hard)
+	var prev_diff := GameConfig.bot_difficulty
+	GameConfig.arena_index = GameConfig.DEFAULT_ARENA_INDEX
+	GameConfig.bot_count = 1
+	GameConfig.bot_difficulty = GameConfig.BotDifficulty.EASY
+	var m_easy: Node = load("res://scenes/Match3D.tscn").instantiate()
+	add_child(m_easy)
+	await get_tree().process_frame
+	var easy_p: Kart3D = m_easy.player_kart
+	var easy_b: Kart3D = m_easy.alive_karts[1] if m_easy.alive_karts.size() > 1 else null
+	var easy_hp_before: float = easy_p.hp
+	if easy_b != null:
+		easy_p.spawn_shield_timer = 0.0
+		easy_p.apply_hit_3d(easy_b, Vector3.RIGHT * 40.0, 20.0, false, true)
+	var easy_dmg_taken: float = easy_hp_before - easy_p.hp
+	check(GameConfig.BotDifficulty.EASY == 0 and easy_b != null and is_equal_approx(easy_b.max_hp, 65.0) and absf(easy_dmg_taken - 11.0) < 0.1, "Easy bots spawn with lower HP (65) and reduced outgoing damage (0.55x)")
+	m_easy.queue_free()
+	await get_tree().process_frame
+
+	GameConfig.bot_difficulty = GameConfig.BotDifficulty.HARD
+	var m_hard: Node = load("res://scenes/Match3D.tscn").instantiate()
+	add_child(m_hard)
+	await get_tree().process_frame
+	var hard_p: Kart3D = m_hard.player_kart
+	var hard_b: Kart3D = m_hard.alive_karts[1] if m_hard.alive_karts.size() > 1 else null
+	var hard_hp_before: float = hard_p.hp
+	if hard_b != null:
+		hard_p.spawn_shield_timer = 0.0
+		hard_p.apply_hit_3d(hard_b, Vector3.RIGHT * 40.0, 20.0, false, true)
+	var hard_dmg_taken: float = hard_hp_before - hard_p.hp
+	check(hard_b != null and is_equal_approx(hard_b.max_hp, 115.0) and absf(hard_dmg_taken - 22.4) < 0.1, "Hard bots spawn tougher (115 HP) and deal higher outgoing damage (1.12x)")
+	m_hard.queue_free()
+	GameConfig.bot_difficulty = prev_diff
 	GameConfig.arena_index = prev_arena
 	await get_tree().process_frame
 

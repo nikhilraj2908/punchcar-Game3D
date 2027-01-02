@@ -5,3 +5,15 @@ res://scripts/lobby_3d.gd
 res://scripts/match_3d.gd
 res://scripts/profile_skin.gd
 res://scripts/arena_3d.gd
+res://addons/graveyard_entry/graveyard.gd
+res://scripts/arena_visuals.gd
+res://scripts/game_config.gd
+res://scripts/hud_3d.gd
+res://addons/antarctica_entry/antarctica.gd
+res://assets/volcano/volcano_surface.gdshader
+res://assets/antarctica/antarctica_snow.gdshader
+res://addons/snes_battle_entry/snes_battle.gd
+res://scripts/match_dropdown_skin.gd
+res://tests/_check_antarctica_ice.gd
+res://scripts/victory_celebration.gd
+res://scripts/victory_effects.gd

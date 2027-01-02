@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cpb5g6vjp3mii"
-path="res://.godot/imported/sticker_bang.png-31a4e7b3b0a444bb1454fff706f87e8c.ctex"
+uid="uid://rjvwoxvmeicx"
+path="res://.godot/imported/sticker_ko.png-26211046202c1cfaad13e3bedf7c8cf3.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/stickers/sticker_bang.png"
-dest_files=["res://.godot/imported/sticker_bang.png-31a4e7b3b0a444bb1454fff706f87e8c.ctex"]
+source_file="res://assets/ui/stickers/sticker_ko.png"
+dest_files=["res://.godot/imported/sticker_ko.png-26211046202c1cfaad13e3bedf7c8cf3.ctex"]
 
 [params]
 

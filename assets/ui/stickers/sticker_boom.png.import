@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c0ulng0js0rpg"
-path="res://.godot/imported/sticker_fist.png-68592fc13e86429cca0f75b7d97d9dfd.ctex"
+uid="uid://ncd6jo10i5im"
+path="res://.godot/imported/sticker_boom.png-0b84313f19a26bb10db32f1f78635993.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/ui/stickers/sticker_fist.png"
-dest_files=["res://.godot/imported/sticker_fist.png-68592fc13e86429cca0f75b7d97d9dfd.ctex"]
+source_file="res://assets/ui/stickers/sticker_boom.png"
+dest_files=["res://.godot/imported/sticker_boom.png-0b84313f19a26bb10db32f1f78635993.ctex"]
 
 [params]
 

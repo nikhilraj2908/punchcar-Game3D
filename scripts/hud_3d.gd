@@ -24,7 +24,9 @@ var _joy_touch_id := -1
 var _joy_rest_center := Vector2(145.0, 565.0)
 var _joy_center := Vector2(145.0, 565.0)
 var _joy_knob := Vector2(145.0, 565.0)
-var _rev_center := Vector2(280.0, 625.0)
+var _left_center := Vector2(96.0, 592.0)
+var _right_center := Vector2(228.0, 592.0)
+var _rev_center := Vector2(162.0, 482.0)
 var _punch_center := Vector2(1135.0, 560.0)
 var _power_center := Vector2(965.0, 600.0)
 
@@ -93,6 +95,7 @@ var _prev_power_txt := ""
 var _prev_power_val := -1.0
 var _prev_debuff_txt := ""
 var _prev_cam := -1
+var _prev_auto_drive := true
 var _prev_controls_sig := ""
 var _prev_marker_sig := ""
 var _prev_hud_key := ""
@@ -139,6 +142,7 @@ func bind_match(p_player: Kart3D, p_arena: Arena3D) -> void:
 	_prev_power_val = -1.0
 	_prev_debuff_txt = ""
 	_prev_cam = -1
+	_prev_auto_drive = GameConfig.auto_accelerate
 	_prev_controls_sig = ""
 	_prev_marker_sig = ""
 	_prev_hud_key = ""
@@ -157,7 +161,14 @@ func _reposition_controls() -> void:
 	if _joy_touch_id == -1:
 		_joy_center = _joy_rest_center
 		_joy_knob = _joy_center
-	_rev_center = Vector2(342.0, vp.y - 92.0)
+	if GameConfig.auto_accelerate:
+		_left_center = Vector2(96.0, vp.y - 128.0)
+		_right_center = Vector2(228.0, vp.y - 128.0)
+		_rev_center = Vector2(162.0, vp.y - 238.0)
+	else:
+		_left_center = Vector2(96.0, vp.y - 128.0)
+		_right_center = Vector2(228.0, vp.y - 128.0)
+		_rev_center = Vector2(342.0, vp.y - 92.0)
 	_punch_center = Vector2(vp.x - 165.0, vp.y - 160.0)
 	_power_center = Vector2(vp.x - 365.0, vp.y - 112.0)
 	_controls_layer.queue_redraw()
@@ -259,8 +270,8 @@ func _process(delta: float) -> void:
 				_bridge_lbl.text = "HOVERING (PIT SAFE)"
 				_bridge_lbl.add_theme_color_override("font_color", Color("#34d399"))
 			elif zone == 1:
-				var is_desert := GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size() and String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) == "desert"
-				_bridge_lbl.text = "AIRBORNE" if is_desert else "ON OVERPASS BRIDGE"
+				var aid_hud := String(GameConfig.ARENAS[GameConfig.arena_index].get("id", "")) if (GameConfig.arena_index >= 0 and GameConfig.arena_index < GameConfig.ARENAS.size()) else ""
+				_bridge_lbl.text = "AIRBORNE" if (aid_hud == "desert" or aid_hud == "graveyard") else "ON OVERPASS BRIDGE"
 				_bridge_lbl.add_theme_color_override("font_color", Color("#facc15"))
 			else:
 				_bridge_lbl.text = "ARENA FLOOR"
@@ -343,6 +354,12 @@ func _process(delta: float) -> void:
 		_bridge_lbl.text = "RETURNING TO ARENA"
 		_bridge_lbl.add_theme_color_override("font_color", Color("#fb923c"))
 
+	if GameConfig.auto_accelerate != _prev_auto_drive:
+		_prev_auto_drive = GameConfig.auto_accelerate
+		steer_vector = Vector2.ZERO
+		if is_instance_valid(_controls_layer):
+			_controls_layer.reset_touches()
+		_reposition_controls()
 	if is_instance_valid(_controls_layer) and _controls_layer.visible:
 		var has_gun := is_instance_valid(player) and player.has_power(GameConfig.PowerType.MACHINE_GUN)
 		var has_spin := is_instance_valid(player) and player.has_power(GameConfig.PowerType.SPIN_360)
@@ -351,7 +368,9 @@ func _process(delta: float) -> void:
 		var res_vis := is_instance_valid(_results_panel) and _results_panel.visible
 		var jkx := int(roundf(_joy_knob.x * 0.5))
 		var jky := int(roundf(_joy_knob.y * 0.5))
-		var sig := "%d|%d,%d|%d|%d|%d|%d|%d|%d|%d" % [_joy_touch_id, jkx, jky, int(punch_held), int(reverse_held), held_p, int(has_gun), int(has_spin), q_charge, int(res_vis)]
+		var turn_s := int(signf(player.turn_axis)) if is_instance_valid(player) else 0
+		var kb_rev := int(is_instance_valid(player) and player.reverse_held)
+		var sig := "%d|%d|%d,%d|%d|%d|%d|%d|%d|%d|%d|%d|%d" % [int(GameConfig.auto_accelerate), _joy_touch_id, jkx, jky, int(roundf(steer_vector.x * 10.0)), turn_s, int(punch_held), int(reverse_held), kb_rev, held_p, int(has_gun), int(has_spin), q_charge + int(res_vis) * 100]
 		if sig != _prev_controls_sig:
 			_prev_controls_sig = sig
 			_controls_layer.queue_redraw()
@@ -1452,10 +1471,33 @@ class TouchOverlay extends Control:
 	var hud
 	var _punch_id := -1
 	var _rev_id := -1
+	var _steer_touches := {}
 
 	func reset_touches() -> void:
 		_punch_id = -1
 		_rev_id = -1
+		_steer_touches.clear()
+
+	func _sync_auto_steer() -> void:
+		if _steer_touches.is_empty():
+			hud.steer_vector = Vector2.ZERO
+			return
+		var keys := _steer_touches.keys()
+		var dir_x := float(_steer_touches[keys[keys.size() - 1]])
+		hud.steer_vector = Vector2(dir_x, 0.0)
+
+	func _in_rev_hit(pos: Vector2) -> bool:
+		if GameConfig.auto_accelerate:
+			return absf(pos.x - hud._rev_center.x) <= 62.0 and absf(pos.y - hud._rev_center.y) <= 38.0
+		return pos.distance_to(hud._rev_center) <= 58.0
+
+	func _in_auto_steer_hit(pos: Vector2) -> bool:
+		if pos.x >= size.x * 0.48:
+			return false
+		var in_left: bool = absf(pos.x - hud._left_center.x) <= 62.0 and absf(pos.y - hud._left_center.y) <= 64.0
+		var in_right: bool = absf(pos.x - hud._right_center.x) <= 62.0 and absf(pos.y - hud._right_center.y) <= 64.0
+		var in_bridge: bool = pos.x >= hud._left_center.x - 62.0 and pos.x <= hud._right_center.x + 62.0 and absf(pos.y - hud._left_center.y) <= 64.0
+		return in_left or in_right or in_bridge
 
 	func _input(event: InputEvent) -> void:
 		if event is InputEventScreenTouch and not event.pressed:
@@ -1474,7 +1516,11 @@ class TouchOverlay extends Control:
 				_on_up(ev.index)
 		elif event is InputEventScreenDrag:
 			var ev := event as InputEventScreenDrag
-			if ev.index == hud._joy_touch_id:
+			if _steer_touches.has(ev.index):
+				var mid_x: float = (hud._left_center.x + hud._right_center.x) * 0.5
+				_steer_touches[ev.index] = -1.0 if ev.position.x < mid_x else 1.0
+				_sync_auto_steer()
+			elif ev.index == hud._joy_touch_id:
 				_update_joy(ev.position)
 
 	func _on_down(idx: int, pos: Vector2) -> void:
@@ -1487,9 +1533,14 @@ class TouchOverlay extends Control:
 					hud.use_power_requested.emit()
 				else:
 					hud.player.use_power_3d()
-		elif pos.distance_to(hud._rev_center) <= 58.0 and _rev_id == -1:
+		elif _in_rev_hit(pos) and _rev_id == -1:
 			_rev_id = idx
 			hud.reverse_held = true
+		elif GameConfig.auto_accelerate:
+			if _in_auto_steer_hit(pos) and not _steer_touches.has(idx):
+				var mid_x: float = (hud._left_center.x + hud._right_center.x) * 0.5
+				_steer_touches[idx] = -1.0 if pos.x < mid_x else 1.0
+				_sync_auto_steer()
 		elif pos.x < size.x * 0.48 and hud._joy_touch_id == -1:
 			hud._joy_touch_id = idx
 			if pos.distance_to(hud._joy_rest_center) > 112.0:
@@ -1502,6 +1553,9 @@ class TouchOverlay extends Control:
 			_update_joy(pos)
 
 	func _on_up(idx: int) -> void:
+		if _steer_touches.has(idx):
+			_steer_touches.erase(idx)
+			_sync_auto_steer()
 		if idx == hud._joy_touch_id:
 			hud._joy_touch_id = -1
 			hud._joy_center = hud._joy_rest_center
@@ -1529,29 +1583,77 @@ class TouchOverlay extends Control:
 		var mag := (clamped_dist - DEADZONE) / (MAX_RAD - DEADZONE)
 		hud.steer_vector = dir * mag
 
+	func _draw_glass_button(rect: Rect2, radius: int, tone: Color, active: bool) -> void:
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.09, 0.25, 0.36, 0.86) if active else Color(0.035, 0.085, 0.145, 0.78)
+		sb.border_color = tone.lightened(0.28) if active else Color(tone.r, tone.g, tone.b, 0.88)
+		sb.set_border_width_all(3 if active else 2)
+		sb.set_corner_radius_all(radius)
+		sb.shadow_color = Color(tone.r, tone.g, tone.b, 0.42 if active else 0.22)
+		sb.shadow_size = 10 if active else 6
+		draw_style_box(sb, rect)
+		var inner := rect.grow(-5.0)
+		var sb_in := StyleBoxFlat.new()
+		sb_in.bg_color = Color(0.0, 0.0, 0.0, 0.0)
+		sb_in.border_color = Color(tone.r, tone.g, tone.b, 0.32 if active else 0.20)
+		sb_in.set_border_width_all(1)
+		sb_in.set_corner_radius_all(maxi(4, radius - 4))
+		draw_style_box(sb_in, inner)
+
 	func _draw() -> void:
 		if not hud._controls_layer.visible:
 			return
 		if is_instance_valid(hud._results_panel) and hud._results_panel.visible:
 			return
-		var joy: Vector2 = hud._joy_center
 		var sc := 1.06
-		draw_set_transform(joy*(1.0-sc),0,Vector2.ONE*sc)
-		ART.action_rim(self, joy, 105, ART.CYAN)
-		for i in 4:
-			var direction := Vector2.RIGHT.rotated(i*PI/2)
-			draw_line(joy+direction*83,joy+direction*98,ART.CYAN,3,false)
-		draw_circle(joy, 54, Color("#071521"))
-		draw_arc(joy,54,0,TAU,32,Color("#27687b"),1.3,false)
-		draw_line(joy,hud._joy_knob,Color(0.24,0.9,1,0.34),6,false)
-		ART.action_rim(self,hud._joy_knob,37,ART.CYAN,hud._joy_touch_id!=-1)
-		ART.centered(self,"STEER",joy+Vector2(0,130),18)
+		if GameConfig.auto_accelerate:
+			var lc: Vector2 = hud._left_center
+			var rc: Vector2 = hud._right_center
+			var revc: Vector2 = hud._rev_center
+			var left_active: bool = hud.steer_vector.x < -0.25 or (is_instance_valid(hud.player) and hud.player.turn_axis > 0.25)
+			var right_active: bool = hud.steer_vector.x > 0.25 or (is_instance_valid(hud.player) and hud.player.turn_axis < -0.25)
+			var rev_active: bool = hud.reverse_held or (is_instance_valid(hud.player) and hud.player.reverse_held)
 
-		var rev: Vector2 = hud._rev_center
-		draw_set_transform(rev*(1.0-sc),0,Vector2.ONE*sc)
-		ART.action_rim(self,rev,43,ART.AMBER,hud.reverse_held)
-		ART.icon(self,ART.REVERSE,rev-Vector2(0,6),46)
-		ART.centered(self,"REV",rev+Vector2(0,29),13)
+			draw_set_transform(Vector2.ZERO)
+			var l_rect := Rect2(lc - Vector2(52.0, 52.0), Vector2(104.0, 104.0))
+			var r_rect := Rect2(rc - Vector2(52.0, 52.0), Vector2(104.0, 104.0))
+			_draw_glass_button(l_rect, 16, ART.CYAN, left_active)
+			_draw_glass_button(r_rect, 16, ART.CYAN, right_active)
+
+			var tri_col_l := Color.WHITE if left_active else Color("#9cf5ff")
+			var tri_col_r := Color.WHITE if right_active else Color("#9cf5ff")
+			var tri_l := PackedVector2Array([lc + Vector2(-24.0, 0.0), lc + Vector2(16.0, -24.0), lc + Vector2(16.0, 24.0)])
+			var tri_r := PackedVector2Array([rc + Vector2(24.0, 0.0), rc + Vector2(-16.0, -24.0), rc + Vector2(-16.0, 24.0)])
+			draw_colored_polygon(tri_l, tri_col_l)
+			draw_colored_polygon(tri_r, tri_col_r)
+			var mid_x: float = (lc.x + rc.x) * 0.5
+			var steer_lbl_pos := Vector2(mid_x, lc.y + 74.0)
+			for off in [Vector2(-1.5, 0.0), Vector2(1.5, 0.0), Vector2(0.0, -1.5), Vector2(0.0, 1.5)]:
+				ART.centered(self, "STEER", steer_lbl_pos + off, 17, Color(0.02, 0.06, 0.11, 0.92))
+			ART.centered(self, "STEER", steer_lbl_pos, 17, Color("#e2f8ff"))
+
+			var rev_rect := Rect2(revc - Vector2(48.0, 26.0), Vector2(96.0, 52.0))
+			var rev_tone := ART.AMBER if rev_active else Color("#7dd3fc")
+			_draw_glass_button(rev_rect, 13, rev_tone, rev_active)
+			ART.centered(self, "REV", revc + Vector2(0.0, 7.0), 19, Color("#fff3d6") if rev_active else Color("#e2f8ff"))
+		else:
+			var joy: Vector2 = hud._joy_center
+			draw_set_transform(joy*(1.0-sc),0,Vector2.ONE*sc)
+			ART.action_rim(self, joy, 105, ART.CYAN)
+			for i in 4:
+				var direction := Vector2.RIGHT.rotated(i*PI/2)
+				draw_line(joy+direction*83,joy+direction*98,ART.CYAN,3,false)
+			draw_circle(joy, 54, Color("#071521"))
+			draw_arc(joy,54,0,TAU,32,Color("#27687b"),1.3,false)
+			draw_line(joy,hud._joy_knob,Color(0.24,0.9,1,0.34),6,false)
+			ART.action_rim(self,hud._joy_knob,37,ART.CYAN,hud._joy_touch_id!=-1)
+			ART.centered(self,"STEER",joy+Vector2(0,130),18)
+
+			var rev: Vector2 = hud._rev_center
+			draw_set_transform(rev*(1.0-sc),0,Vector2.ONE*sc)
+			ART.action_rim(self,rev,43,ART.AMBER,hud.reverse_held)
+			ART.icon(self,ART.REVERSE,rev-Vector2(0,6),46)
+			ART.centered(self,"REV",rev+Vector2(0,29),13)
 
 		var punch: Vector2 = hud._punch_center
 		draw_set_transform(punch*(1.0-sc),0,Vector2.ONE*sc)

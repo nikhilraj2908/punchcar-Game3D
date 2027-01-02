@@ -828,6 +828,8 @@ static func cube_theme_spec(arena_idx: int) -> Dictionary:
 			return {"id": "rainbow", "stops": ["#e11d48", "#f59e0b", "#0284c7"], "border": "#ffffff", "ring": Color("#ec4899")}
 		6:
 			return {"id": "desert_cyan", "stops": ["#38bdf8", "#06b6d4", "#0284c7"], "border": "#fef08a", "ring": Color("#facc15")}
+		7:
+			return {"id": "graveyard_ember", "stops": ["#ef4444", "#dc2626", "#b91c1c"], "border": "#fef08a", "ring": Color("#f59e0b")}
 		_:
 			return {"id": "cyber_cyan", "stops": ["#06b6d4", "#0ea5e9", "#2563eb"], "border": "#e0f2fe", "ring": Color("#22d3ee")}
 

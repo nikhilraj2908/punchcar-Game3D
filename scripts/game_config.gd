@@ -3,6 +3,13 @@ extends Node
 
 enum GameMode { BLITZ_3MIN, KILL_RACE_10, LAST_CAR_STANDING }
 enum CameraStyle { SMASH_3D, ACTION, ISO_25D }
+enum BotDifficulty { EASY, MEDIUM, HARD }
+
+const DIFFICULTIES := [
+	{"id": BotDifficulty.EASY, "title": "EASY", "tag": "(Default)", "desc": "Relaxed bots with lower HP and slower punches", "max_hp": 65.0, "speed_mult": 0.78, "turn_mult": 0.80, "dmg_mult": 0.55, "kb_mult": 0.75, "punch_cd": 0.90, "power_chance": 0.020, "decision_cd": 0.14, "aggro_bonus": 22.0, "bot_spd": 0, "bot_pnc": 0, "bot_trn": 0},
+	{"id": BotDifficulty.MEDIUM, "title": "MEDIUM", "tag": "(Balanced)", "desc": "Competitive arena bots with steady reactions", "max_hp": 90.0, "speed_mult": 0.94, "turn_mult": 0.95, "dmg_mult": 0.88, "kb_mult": 0.92, "punch_cd": 0.35, "power_chance": 0.055, "decision_cd": 0.08, "aggro_bonus": 0.0, "bot_spd": 1, "bot_pnc": 0, "bot_trn": 1},
+	{"id": BotDifficulty.HARD, "title": "HARD", "tag": "(Pro)", "desc": "Full-speed aggressive bots with rapid strikes", "max_hp": 115.0, "speed_mult": 1.06, "turn_mult": 1.08, "dmg_mult": 1.12, "kb_mult": 1.06, "punch_cd": 0.04, "power_chance": 0.095, "decision_cd": 0.05, "aggro_bonus": -12.0, "bot_spd": 2, "bot_pnc": 1, "bot_trn": 2},
+]
 
 enum PowerType {
 	NONE,
@@ -192,9 +199,10 @@ const ARENAS := [
 	{"id": "skydeck", "name": "Sky Deck", "sky_top": Color("#087aff"), "sky_hor": Color("#a3e4ff"), "floor": Color("#6f7782"), "accent": Color("#f43f9e"), "pit": Color("#facc15")},
 	{"id":"skatepark","name":"Skate Park","sky_top":Color("#2889ed"),"sky_hor":Color("#cdefff"),"floor":Color("#bbbfc4"),"accent":Color("#13d4ff"),"pit":Color("#ff7628")},
 	{"id":"desert","name":"Desert","sky_top":Color("#3e92e4"),"sky_hor":Color("#f0d3aa"),"floor":Color("#dfaa70"),"accent":Color("#f59e0b"),"pit":Color("#9333ea")},
+	{"id":"graveyard","name":"Graveyard","sky_top":Color("#1d1638"),"sky_hor":Color("#6c6e96"),"floor":Color("#245266"),"accent":Color("#f59e0b"),"pit":Color("#a855f7")},
 ]
 const DEFAULT_ARENA_INDEX := 5
-const ARENA_DISPLAY_ORDER := [5, 0, 1, 2, 3, 4, 6]
+const ARENA_DISPLAY_ORDER := [5, 0, 1, 2, 3, 4, 6, 7]
 
 
 static func cycle_arena_index(cur_idx: int, step: int) -> int:
@@ -266,6 +274,7 @@ var mode_index: int = 0
 var arena_index: int = DEFAULT_ARENA_INDEX
 var fleet_index: int = 0
 var bot_count: int = 11
+var bot_difficulty: int = BotDifficulty.EASY
 var camera_style: int = CameraStyle.SMASH_3D
 var auto_accelerate: bool = true
 var muted: bool = false
@@ -633,6 +642,10 @@ func get_favorite_car_name() -> String:
 	return String(FLEET[best_idx]["name"])
 
 
+func get_difficulty_spec() -> Dictionary:
+	return DIFFICULTIES[clampi(bot_difficulty, 0, DIFFICULTIES.size() - 1)]
+
+
 func get_celebration_name(idx: int = -1) -> String:
 	var c_i := clampi(celebration_index if idx < 0 else idx, 0, CELEBRATIONS.size() - 1)
 	return String(CELEBRATIONS[c_i]["name"])
@@ -807,10 +820,11 @@ func save_progress() -> void:
 	cfg.set_value("shop", "purchased_paints", purchased_paints)
 	cfg.set_value("shop", "purchased_gloves", purchased_gloves)
 
-	cfg.set_value("settings", "settings_version", 2)
+	cfg.set_value("settings", "settings_version", 3)
 	cfg.set_value("settings", "mode_index", mode_index)
 	cfg.set_value("settings", "arena_index", arena_index)
 	cfg.set_value("settings", "bot_count", bot_count)
+	cfg.set_value("settings", "bot_difficulty", bot_difficulty)
 	cfg.set_value("settings", "camera_style", camera_style)
 	cfg.set_value("settings", "auto_accelerate", auto_accelerate)
 	cfg.set_value("settings", "muted", muted)
@@ -881,6 +895,10 @@ func load_progress() -> void:
 	else:
 		arena_index = int(cfg.get_value("settings", "arena_index", DEFAULT_ARENA_INDEX))
 	bot_count = int(cfg.get_value("settings", "bot_count", bot_count))
+	if settings_ver < 3:
+		bot_difficulty = BotDifficulty.EASY
+	else:
+		bot_difficulty = clampi(int(cfg.get_value("settings", "bot_difficulty", BotDifficulty.EASY)), 0, DIFFICULTIES.size() - 1)
 	camera_style = int(cfg.get_value("settings", "camera_style", camera_style))
 	if settings_ver < 1:
 		auto_accelerate = true

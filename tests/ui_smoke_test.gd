@@ -107,11 +107,11 @@ func _ready() -> void:
 	var start_btn := lobby._ui_root.get_node_or_null("StartButton") as Button
 	var start_skin: StyleBoxTexture = start_btn.get_theme_stylebox("normal") as StyleBoxTexture if start_btn != null else null
 	check(start_skin != null and start_skin.texture != null, "gradient StartButton graphic")
-	var dd_names := ["ModeDropdown", "BotsDropdown", "CameraDropdown", "AutoDropdown", "PowersButton"]
+	var dd_names := ["ModeDropdown", "BotsDropdown", "DifficultyDropdown", "CameraDropdown", "AutoDropdown", "PowersButton"]
 	var dds_ok := true
 	for dn in dd_names:
 		dds_ok = dds_ok and (lobby._ui_root.get_node_or_null(dn) is Button)
-	check(dds_ok and lobby._match_dropdown == "", "match setup dropdowns and powers link built")
+	check(dds_ok and lobby._match_dropdown == "" and GameConfig.bot_difficulty == GameConfig.BotDifficulty.EASY, "match setup dropdowns including Easy default difficulty built")
 	var all_cards := true
 	var first_card := lobby._ui_root.find_child("Arena5", true, false) as Button
 	var first_in_row := first_card != null and first_card.get_index() == 0
@@ -124,7 +124,7 @@ func _ready() -> void:
 				if child is TextureRect and child.texture == lobby.ARENA_CARDS[i]:
 					found = true
 		all_cards = all_cards and found
-	check(all_cards and GameConfig.ARENAS.size() == 7, "all seven arena card artworks")
+	check(all_cards and GameConfig.ARENAS.size() == 8, "all eight arena card artworks")
 	await press(lobby, "ArenaRight")
 	check(lobby._arena_scroll_x > 0.0, "arena carousel scrolls left-to-right")
 	await press(lobby, "ArenaLeft")
@@ -157,6 +157,12 @@ func _ready() -> void:
 	check(lobby._match_dropdown == "bots" and lobby._ui_root.get_node_or_null("Bot7") != null, "bots dropdown opens")
 	await press(lobby, "Bot7")
 	check(GameConfig.bot_count == 7 and lobby._match_dropdown == "", "bot count")
+	await press(lobby, "DifficultyDropdown")
+	var diff_open: bool = lobby._match_dropdown == "difficulty" and lobby._ui_root.get_node_or_null("Difficulty0") != null and lobby._ui_root.get_node_or_null("Difficulty1") != null and lobby._ui_root.get_node_or_null("Difficulty2") != null
+	var d2_btn := lobby._ui_root.get_node_or_null("Difficulty2") as Button
+	check(diff_open and d2_btn != null and page_rect.encloses(Rect2(d2_btn.position, d2_btn.size)), "difficulty dropdown opens Easy Medium Hard cleanly")
+	await press(lobby, "Difficulty1")
+	check(GameConfig.bot_difficulty == GameConfig.BotDifficulty.MEDIUM and lobby._match_dropdown == "", "difficulty selection Medium")
 	await press(lobby, "CameraDropdown")
 	check(lobby._match_dropdown == "camera" and lobby._ui_root.get_node_or_null("Camera2") != null, "camera dropdown opens")
 	await press(lobby, "Camera2")
@@ -234,7 +240,8 @@ func _ready() -> void:
 	check(GameConfig.celebration_index == 2, "rocket stunt celebration selected from shortcut")
 	await press(lobby, "NextButton")
 	await press(lobby, "PlayButton")
-	check(lobby._page == 2 and GameConfig.arena_index == GameConfig.ARENAS.size() - 1 and GameConfig.mode_index == 1 and GameConfig.camera_style == 2, "match preferences retained")
+	check(lobby._page == 2 and GameConfig.arena_index == GameConfig.ARENAS.size() - 1 and GameConfig.mode_index == 1 and GameConfig.bot_difficulty == GameConfig.BotDifficulty.MEDIUM and GameConfig.camera_style == 2, "match preferences retained")
+	GameConfig.bot_difficulty = GameConfig.BotDifficulty.EASY
 	await press(lobby, "BotsDropdown")
 	await press(lobby, "Bot0")
 	lobby._page = 4

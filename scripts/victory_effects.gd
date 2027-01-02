@@ -8,12 +8,14 @@ const CONFETTI_TEX_PATH := "res://assets/victory/particles/confetti_piece.png"
 const SPARK_TEX_PATH := "res://assets/victory/particles/spark_glow.png"
 const DUST_TEX_PATH := "res://assets/victory/particles/dust_puff.png"
 const COMIC_STICKERS := {
-	"pow": preload("res://assets/ui/stickers/sticker_pow.png"),
-	"bang": preload("res://assets/ui/stickers/sticker_bang.png"),
-	"crash": preload("res://assets/ui/stickers/sticker_crash.png"),
-	"punch": preload("res://assets/ui/stickers/sticker_punch.png"),
+	"ko": preload("res://assets/ui/stickers/sticker_ko.png"),
 	"smash": preload("res://assets/ui/stickers/sticker_smash.png"),
-	"fist": preload("res://assets/ui/stickers/sticker_fist.png"),
+	"boom": preload("res://assets/ui/stickers/sticker_boom.png"),
+	"punch": preload("res://assets/ui/stickers/sticker_punch.png"),
+	"crash": preload("res://assets/ui/stickers/sticker_crash.png"),
+	"turbo": preload("res://assets/ui/stickers/sticker_turbo.png"),
+	"double_smash": preload("res://assets/ui/stickers/sticker_double_smash.png"),
+	"victory": preload("res://assets/ui/stickers/sticker_victory.png"),
 }
 
 var _stage_anchor := Node3D.new()

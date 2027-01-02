@@ -109,6 +109,7 @@ var _spin_tick := 0.0
 var _gun_cooldown := 0.0
 var _gun_shot_parity := false
 var _ai_timer := 0.0
+var _ai_punch_cd := 0.0
 var _ai_target: Kart3D = null
 var _ai_stuck_timer := 0.0
 var _ai_unstuck_timer := 0.0
@@ -238,6 +239,7 @@ func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p
 	_rng.seed = int(Time.get_ticks_usec()) ^ (p_roster * 7919 + 13)
 	_ai_flank_sign = -1.0 if (p_roster % 2 == 0) else 1.0
 	_ai_timer = float(p_roster % 5) * 0.22
+	_ai_punch_cd = float(p_roster % 4) * 0.18
 	_ai_decision_cd = 0.0
 	_ai_steer_cached = Vector2.ZERO
 	_ai_sought_box = false
@@ -247,15 +249,17 @@ func setup_kart(p_name: String, p_is_player: bool, p_roster: int, p_body: int, p
 	_ai_orbit_accum = 0.0
 	_ai_crowd_timer = 0.0
 	_ai_throttle = 1.0
-	upg_speed = GameConfig.upg_speed if (p_spd < 0 and p_is_player) else (1 if p_spd < 0 else p_spd)
-	upg_punch = GameConfig.upg_punch if (p_pnc < 0 and p_is_player) else (0 if p_pnc < 0 else p_pnc)
-	upg_turn = GameConfig.upg_turn if (p_trn < 0 and p_is_player) else (1 if p_trn < 0 else p_trn)
+	var diff_spec := GameConfig.get_difficulty_spec()
+	var is_offline_bot := (not p_is_player and p_max_hp < 0.0)
+	upg_speed = GameConfig.upg_speed if (p_spd < 0 and p_is_player) else (int(diff_spec["bot_spd"]) if (p_spd < 0 and is_offline_bot) else (1 if p_spd < 0 else p_spd))
+	upg_punch = GameConfig.upg_punch if (p_pnc < 0 and p_is_player) else (int(diff_spec["bot_pnc"]) if (p_pnc < 0 and is_offline_bot) else (0 if p_pnc < 0 else p_pnc))
+	upg_turn = GameConfig.upg_turn if (p_trn < 0 and p_is_player) else (int(diff_spec["bot_trn"]) if (p_trn < 0 and is_offline_bot) else (1 if p_trn < 0 else p_trn))
 	body_idx = p_body
 	paint_idx = p_paint
 	wheel_idx = p_wheel
 	glove_idx = p_glove
 	trail_idx = p_trail
-	max_hp = GameConfig.get_player_max_hp() if (p_max_hp < 0.0 and p_is_player) else (100.0 if p_max_hp < 0.0 else p_max_hp)
+	max_hp = GameConfig.get_player_max_hp() if (p_max_hp < 0.0 and p_is_player) else (float(diff_spec["max_hp"]) if is_offline_bot else (100.0 if p_max_hp < 0.0 else p_max_hp))
 	hp = max_hp
 	power_dur_bonus = GameConfig.get_player_power_duration(0.0) if (p_power_bonus < 0.0 and p_is_player) else (0.0 if p_power_bonus < 0.0 else p_power_bonus)
 	boost_speed_bonus = GameConfig.get_boost_speed_bonus() if (p_boost_spd < 0.0 and p_is_player) else (0.0 if p_boost_spd < 0.0 else p_boost_spd)
@@ -2136,7 +2140,7 @@ func _read_human_input(delta: float, remote_power_signal: bool) -> void:
 	turn_axis = -kb_x if absf(kb_x) > 0.05 else -steer_input.x
 	var joy_len := steer_input.length()
 	var joy_active := absf(kb_x) <= 0.05 and joy_len > 0.12
-	var iso_joy := joy_active and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D
+	var iso_joy := (not GameConfig.auto_accelerate) and joy_active and GameConfig.camera_style == GameConfig.CameraStyle.ISO_25D
 	_remote_iso_steer = iso_joy
 	reverse_held = Input.is_action_pressed("move_down") or touch_reverse or (not iso_joy and not GameConfig.auto_accelerate and steer_input.y > 0.45)
 	if reverse_held:
@@ -2371,12 +2375,17 @@ func _update_movement(delta: float) -> void:
 	var boost_mult := (1.35 + boost_speed_bonus) if boost_timer > 0.0 else 1.0
 
 	var is_human := is_player or is_human_remote
+	var arena_node := get_parent().get_parent() as Arena3D if get_parent() != null else null
+	var on_ice := is_on_floor() and not has_power(GameConfig.PowerType.PIT_HOVER) and Arena3D.is_position_on_ice(global_position, arena_node)
+	var diff_spec := GameConfig.get_difficulty_spec() if not is_human else {}
+	var bot_spd_mult := float(diff_spec.get("speed_mult", 1.0)) if not is_human else 1.0
+	var bot_trn_mult := float(diff_spec.get("turn_mult", 1.0)) if not is_human else 1.0
 	var speed_cap := MAX_KMH_SPEED * jam_mult
-	var cruise_spd := minf((23.5 if is_human else 18.8) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult, speed_cap)
+	var cruise_spd := minf((23.5 if is_human else 18.8 * bot_spd_mult) * (1.0 + spd_upg * 0.05) * jam_mult * hover_mult * boost_mult, speed_cap)
 	var sprint_active := is_human and throttle_input > 1.25
 	var max_spd: float = speed_cap if sprint_active else cruise_spd
 	var max_rev := -10.5 * jam_mult
-	var turn_spd := (3.6 if tyre_jam_timer <= 0.0 else 1.6) * (1.0 + turn_upg * 0.075)
+	var turn_spd := (3.6 if tyre_jam_timer <= 0.0 else 1.6) * (1.0 + turn_upg * 0.075) * bot_trn_mult * (0.92 if on_ice else 1.0)
 	if is_human and throttle_input < -0.1 and speed > 4.0:
 		turn_spd *= 1.18
 	var prev_speed := speed
@@ -2423,10 +2432,10 @@ func _update_movement(delta: float) -> void:
 			var accel := 58.0 if speed < 0.0 else (52.0 if sprint_active else 46.0)
 			speed = move_toward(speed, tgt_spd, accel * delta)
 	elif throttle_input < -0.1:
-		var decel := 58.0 if speed > 0.0 else 40.0
+		var decel := (40.0 if on_ice else 58.0) if speed > 0.0 else (28.0 if on_ice else 40.0)
 		speed = move_toward(speed, max_rev, decel * delta)
 	else:
-		speed = move_toward(speed, 0.0, 36.0 * delta)
+		speed = move_toward(speed, 0.0, (18.0 if on_ice else 36.0) * delta)
 
 	var target_drive := forward * speed
 	if not _drive_vel_ready:
@@ -2434,6 +2443,8 @@ func _update_movement(delta: float) -> void:
 		_drive_vel_ready = true
 	var hard_turn := absf(_steer_visual) > 0.55 and absf(speed) > 13.0
 	var grip := 2.8 if not is_on_floor() else (6.5 if (hard_turn and throttle_input < -0.1) else (8.2 if hard_turn else 13.5))
+	if on_ice:
+		grip = 4.0 if (throttle_input < -0.1) else (4.6 if hard_turn else 6.0)
 	if tyre_jam_timer > 0.0 and is_on_floor():
 		grip = 4.5
 	_drive_vel = _drive_vel.lerp(target_drive, 1.0 - exp(-grip * delta))
@@ -2637,6 +2648,8 @@ func _try_emit_skid_wheels(delta: float, forward: Vector3, floor_norm: Vector3, 
 func _fire_punch_now(is_giant: bool, is_spin: bool, charge: float) -> void:
 	_glove_state = 1
 	_glove_timer = 0.0
+	if not is_player and not is_human_remote:
+		_ai_punch_cd = float(GameConfig.get_difficulty_spec()["punch_cd"])
 	_punch_reach = (9.5 if is_giant else (8.4 if is_spin else 5.4)) * lerpf(1.0, 1.55, charge)
 	_active_punch_scale = (2.45 if is_giant else (1.75 if is_spin else 1.0)) * lerpf(1.0, 2.35, charge)
 	var fx_front := Vector3.ZERO
@@ -3170,6 +3183,12 @@ func apply_hit_3d(attacker: Kart3D, impulse: Vector3, dmg: float, is_mega: bool,
 			attacker.hit_flash = 0.35
 		return
 
+	if is_instance_valid(attacker) and not attacker.is_player and not attacker.is_human_remote:
+		var ds := GameConfig.get_difficulty_spec()
+		var kb_m := float(ds["kb_mult"])
+		impulse = Vector3(impulse.x * kb_m, impulse.y, impulse.z * kb_m)
+		dmg *= float(ds["dmg_mult"])
+
 	knockback_vel.x += impulse.x
 	knockback_vel.z += impulse.z
 	if impulse.y > 0.0:
@@ -3279,7 +3298,9 @@ func _trigger_elimination(killer: Kart3D) -> void:
 
 
 func _update_ai(delta: float) -> void:
+	var diff_spec := GameConfig.get_difficulty_spec()
 	_ai_unstuck_cd = maxf(0.0, _ai_unstuck_cd - delta)
+	_ai_punch_cd = maxf(0.0, _ai_punch_cd - delta)
 	_ai_avoid_timer = maxf(0.0, _ai_avoid_timer - delta)
 	if _ai_avoid_timer <= 0.0:
 		_ai_avoid_target = null
@@ -3322,8 +3343,9 @@ func _update_ai(delta: float) -> void:
 	_ai_decision_cd -= delta
 	var goal_dist := 999.0
 	if _ai_decision_cd <= 0.0 or _ai_steer_cached == Vector2.ZERO:
-		var ai_dt := maxf(delta, 0.05 + float(roster_idx % 3) * 0.008) if _ai_decision_cd <= 0.0 else delta
-		_ai_decision_cd = 0.05 + float(roster_idx % 3) * 0.008
+		var react_step := float(diff_spec["decision_cd"]) + float(roster_idx % 3) * 0.01
+		var ai_dt := maxf(delta, react_step) if _ai_decision_cd <= 0.0 else delta
+		_ai_decision_cd = react_step
 		_ai_sought_box = false
 		var desired := Vector2.ZERO
 
@@ -3386,7 +3408,7 @@ func _update_ai(delta: float) -> void:
 
 		if abs_diff > 0.78 and horiz_spd > 4.0 and goal_dist < 22.0:
 			_ai_orbit_accum += abs_diff * delta * 2.4
-			if _ai_orbit_accum >= 5.2:
+			if _ai_orbit_accum >= 4.2:
 				_ai_trigger_unstuck(arena, true)
 				return
 		else:
@@ -3398,11 +3420,12 @@ func _update_ai(delta: float) -> void:
 	if not is_roaming and not sought_box and is_instance_valid(_ai_target):
 		var facing_target := absf(angle_diff) < 0.72 or has_power(GameConfig.PowerType.SPIN_360)
 		if has_power(GameConfig.PowerType.MACHINE_GUN):
-			punch_held = goal_dist < 48.0 and absf(angle_diff) < 0.62
-		elif goal_dist < 9.6 and facing_target:
+			var gun_cone := 0.38 if GameConfig.bot_difficulty == GameConfig.BotDifficulty.EASY else 0.62
+			punch_held = goal_dist < 48.0 and absf(angle_diff) < gun_cone
+		elif goal_dist < 9.6 and facing_target and _ai_punch_cd <= 0.0:
 			punch_held = (_glove_state == 0)
 		if held_power != GameConfig.PowerType.NONE and (goal_dist < 24.0 or held_power == GameConfig.PowerType.MACHINE_GUN or held_power == GameConfig.PowerType.IRON_SHIELD):
-			if _rng.randf() < 0.08:
+			if _rng.randf() < float(diff_spec["power_chance"]):
 				use_power_3d()
 
 
@@ -3512,7 +3535,7 @@ func _ai_select_target() -> Kart3D:
 		if other == _ai_target:
 			score -= 12.0
 		if other.is_player and hunter_count < 2 and flat_d < 40.0:
-			score -= 6.0
+			score += float(GameConfig.get_difficulty_spec()["aggro_bonus"])
 		score += _rng.randf_range(0.0, 8.0)
 		if score < best_score:
 			best_score = score

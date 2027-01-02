@@ -13,10 +13,10 @@ func check(ok:bool,message:String)->void:
 
 func _ready()->void:
 	GameConfig.muted=true
-	var expected_pits:=[5,0,0,0,5,0,4]
-	var expected_collisions:=[65,21,33,17,71,18,55]
-	var expected_spawns:=[0,116,75,93,0,119,60]
-	for i in 7:
+	var expected_pits:=[5,1,0,0,5,0,4,4]
+	var expected_collisions:=[65,21,33,17,71,18,55,37]
+	var expected_spawns:=[0,116,75,93,0,119,60,107]
+	for i in 8:
 		GameConfig.arena_index=i
 		var a:=load("res://scenes/Arena3D.tscn").instantiate() as Arena3D
 		add_child(a)
@@ -44,6 +44,10 @@ func _ready()->void:
 		elif i==6:
 			check(a.desert_entry!=null and a.desert_entry.find_child("DesertCompoundBody",true,false)!=null,tag+": Desert scrapyard arena loaded")
 			check(crate.mesh.surface_get_material(0) is StandardMaterial3D and crate.mesh.surface_get_material(1) is StandardMaterial3D,tag+": Neon Turbo Cube bolt and question materials")
+		elif i==7:
+			var grave_mmis:Array=a.graveyard_entry.find_children("*","MultiMeshInstance3D",false,false) if a.graveyard_entry!=null else []
+			check(a.graveyard_entry!=null and a.graveyard_entry.find_child("GraveyardCompoundBody",true,false)!=null and grave_mmis.size()>=10,tag+": Graveyard arena and batched MultiMesh scenery loaded")
+			check(crate.mesh.surface_get_material(0) is StandardMaterial3D and crate.mesh.surface_get_material(1) is StandardMaterial3D,tag+": Neon Turbo Cube bolt and question materials")
 		else:
 			var root:=a.find_child("PremiumArenaScenery",true,false)
 			var stage:=root.get_child(0) as MultiMeshInstance3D if root!=null and root.get_child_count()>0 else null
@@ -66,7 +70,7 @@ func _ready()->void:
 		a.queue_free()
 		await get_tree().process_frame
 	# Each remaining theme reaches a real match with the local kart, camera, HUD, and ground contact.
-	for i in range(1,7):
+	for i in range(1,8):
 		GameConfig.arena_index=i
 		GameConfig.bot_count=0
 		GameConfig.select_fleet(0)

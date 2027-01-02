@@ -709,7 +709,7 @@ func _step_choreography(dt: float) -> void:
 			_idle_burst_timer = 0.0
 			victory_effects.trigger_fireworks()
 			if _is_local_winner and is_instance_valid(winner_kart):
-				victory_effects.trigger_win_sticker(winner_kart.global_position + Vector3(0.0, 4.1, 0.0), ["smash", "pow", "crash"], 1.15)
+				victory_effects.trigger_win_sticker(winner_kart.global_position + Vector3(0.0, 4.1, 0.0), ["victory", "ko", "double_smash"], 1.22)
 
 	winner_kart.set_celebration_pose(
 		float(pose["body_y"]), float(pose["pitch"]), float(pose["roll"]),
@@ -723,7 +723,7 @@ func _step_choreography(dt: float) -> void:
 		var tip := winner_kart.get_celebration_glove_tip_world()
 		victory_effects.trigger_punch_sparks(tip)
 		if _is_local_winner:
-			victory_effects.trigger_win_sticker(tip + Vector3(0.0, 1.3, 0.0), ["pow", "punch", "smash", "fist"], 1.24)
+			victory_effects.trigger_win_sticker(tip + Vector3(0.0, 1.3, 0.0), ["victory", "smash", "punch", "boom", "turbo"], 1.24)
 	_prev_headlight = float(pose["headlight"])
 
 

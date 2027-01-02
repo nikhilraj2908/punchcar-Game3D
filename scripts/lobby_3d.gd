@@ -19,6 +19,7 @@ const ARENA_CARDS := [
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
 	preload("res://assets/desert/preview.png"),
+	preload("res://assets/graveyard/preview.png"),
 ]
 const GARAGE_ART := preload("res://assets/ui/garage/garage_environment.png")
 const GARAGE_CARD_IMAGES := [
@@ -51,6 +52,7 @@ const ARENA_IMAGES := [
 	preload("res://assets/ui/match/hero_skydeck.png"),
 	preload("res://assets/skate/preview.png"),
 	preload("res://assets/desert/preview.png"),
+	preload("res://assets/graveyard/preview.png"),
 ]
 
 const PARTS := preload("res://assets/ui/garage/equipment.png")
@@ -1898,6 +1900,13 @@ func _bot_options() -> Array:
 	]
 
 
+func _difficulty_options() -> Array:
+	var out: Array = []
+	for d: Dictionary in GameConfig.DIFFICULTIES:
+		out.append([int(d["id"]), String(d["title"]), String(d["tag"]), String(d["desc"])])
+	return out
+
+
 func _camera_options() -> Array:
 	return [
 		["SMASH 3D", "(Standard)", "Dynamic behind-car battle cam"],
@@ -1958,15 +1967,15 @@ func _build_match_setup_page() -> void:
 	)
 
 	# Right Column: Sleek dropdown-driven Match Configuration card + Start Match CTA.
-	UI.panel(_ui_root, Rect2(rx, y + 60.0, rw, 532.0), Color(0.028, 0.072, 0.125, 0.94), Color("#265978"), 12, 2)
+	UI.panel(_ui_root, Rect2(rx, y + 60.0, rw, 534.0), Color(0.028, 0.072, 0.125, 0.94), Color("#265978"), 12, 2)
 	GARAGE.rule(_ui_root, Rect2(rx + 28.0, y + 60.0, rw * 0.42, 2.0), MATCH_DD.BORDER_GLOW)
 	UI.label(_ui_root, "/", Rect2(rx + 20.0, y + 70.0, 18.0, 28.0), 20, MATCH_DD.ACCENT_ORANGE, true)
 	UI.label(_ui_root, "MATCH CONFIGURATION", Rect2(rx + 36.0, y + 70.0, rw - 56.0, 28.0), 20, UI.WHITE, true)
-	MATCH_SKIN.rule(_ui_root, Rect2(rx + 18.0, y + 104.0, rw - 36.0, 2.0))
+	MATCH_SKIN.rule(_ui_root, Rect2(rx + 18.0, y + 102.0, rw - 36.0, 2.0))
 
 	var cur_mode: Dictionary = GameConfig.MODES[clampi(GameConfig.mode_index, 0, GameConfig.MODES.size() - 1)]
-	MATCH_DD.field_label(_ui_root, "MATCH MODE", ix, y + 114.0, iw)
-	MATCH_DD.dropdown_row(_ui_root, "ModeDropdown", "clock", String(cur_mode["title"]).to_upper(), "", String(cur_mode["desc"]), _match_dropdown == "mode", _match_dropdown == "" or _match_dropdown == "mode", Rect2(ix, y + 135.0, iw, 62.0), func():
+	MATCH_DD.field_label(_ui_root, "MATCH MODE", ix, y + 110.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "ModeDropdown", "clock", String(cur_mode["title"]).to_upper(), "", String(cur_mode["desc"]), _match_dropdown == "mode", _match_dropdown == "" or _match_dropdown == "mode", Rect2(ix, y + 129.0, iw, 54.0), func():
 		_toggle_match_dropdown("mode")
 	)
 
@@ -1977,28 +1986,34 @@ func _build_match_setup_page() -> void:
 			bot_main = String(bo[1])
 			bot_tag = String(bo[2])
 			break
-	MATCH_DD.field_label(_ui_root, "NUMBER OF BOTS", ix, y + 210.0, iw)
-	MATCH_DD.dropdown_row(_ui_root, "BotsDropdown", "bot", bot_main, bot_tag, "", _match_dropdown == "bots", _match_dropdown == "bots", Rect2(ix, y + 231.0, iw, 50.0), func():
+	MATCH_DD.field_label(_ui_root, "NUMBER OF BOTS", ix, y + 193.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "BotsDropdown", "bot", bot_main, bot_tag, "", _match_dropdown == "bots", _match_dropdown == "bots", Rect2(ix, y + 212.0, iw, 44.0), func():
 		_toggle_match_dropdown("bots")
+	)
+
+	var cur_diff: Dictionary = GameConfig.get_difficulty_spec()
+	MATCH_DD.field_label(_ui_root, "BOT DIFFICULTY", ix, y + 266.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "DifficultyDropdown", "difficulty", String(cur_diff["title"]), String(cur_diff["tag"]), "", _match_dropdown == "difficulty", _match_dropdown == "difficulty", Rect2(ix, y + 285.0, iw, 44.0), func():
+		_toggle_match_dropdown("difficulty")
 	)
 
 	var cam_opts := _camera_options()
 	var cam_idx := clampi(GameConfig.camera_style, 0, cam_opts.size() - 1)
 	var cur_cam: Array = cam_opts[cam_idx]
-	MATCH_DD.field_label(_ui_root, "CAMERA STYLE", ix, y + 294.0, iw)
-	MATCH_DD.dropdown_row(_ui_root, "CameraDropdown", "camera", String(cur_cam[0]), String(cur_cam[1]), "", _match_dropdown == "camera", _match_dropdown == "camera", Rect2(ix, y + 315.0, iw, 50.0), func():
+	MATCH_DD.field_label(_ui_root, "CAMERA STYLE", ix, y + 339.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "CameraDropdown", "camera", String(cur_cam[0]), String(cur_cam[1]), "", _match_dropdown == "camera", _match_dropdown == "camera", Rect2(ix, y + 358.0, iw, 44.0), func():
 		_toggle_match_dropdown("camera")
 	)
 
 	var auto_main := "ON" if GameConfig.auto_accelerate else "OFF"
 	var auto_tag := "(Auto Cruise)" if GameConfig.auto_accelerate else "(Manual Control)"
-	MATCH_DD.field_label(_ui_root, "AUTO-DRIVE", ix, y + 378.0, iw)
-	MATCH_DD.dropdown_row(_ui_root, "AutoDropdown", "wheel", auto_main, auto_tag, "", _match_dropdown == "auto", _match_dropdown == "auto", Rect2(ix, y + 399.0, iw, 50.0), func():
+	MATCH_DD.field_label(_ui_root, "AUTO-DRIVE", ix, y + 412.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "AutoDropdown", "wheel", auto_main, auto_tag, "", _match_dropdown == "auto", _match_dropdown == "auto", Rect2(ix, y + 431.0, iw, 44.0), func():
 		_toggle_match_dropdown("auto")
 	)
 
-	MATCH_DD.field_label(_ui_root, "TACTICAL POWERS", ix, y + 462.0, iw)
-	MATCH_DD.dropdown_row(_ui_root, "PowersButton", "bolt", "%d POWERS EQUIPPED" % GameConfig.POWER_ORDER.size(), "", "", false, false, Rect2(ix, y + 483.0, iw, 50.0), func():
+	MATCH_DD.field_label(_ui_root, "TACTICAL POWERS", ix, y + 485.0, iw)
+	MATCH_DD.dropdown_row(_ui_root, "PowersButton", "bolt", "%d POWERS EQUIPPED" % GameConfig.POWER_ORDER.size(), "", "", false, false, Rect2(ix, y + 504.0, iw, 48.0), func():
 		_match_dropdown = ""
 		_page = 4
 		_rebuild_ui()
@@ -2036,7 +2051,7 @@ func _build_match_dropdown_overlay(m: Dictionary) -> void:
 
 	match _match_dropdown:
 		"mode":
-			var dr := Rect2(ix, y + 201.0, iw, 198.0)
+			var dr := Rect2(ix, y + 187.0, iw, 198.0)
 			MATCH_DD.drawer_panel(_ui_root, dr)
 			for i in GameConfig.MODES.size():
 				var mode: Dictionary = GameConfig.MODES[i]
@@ -2049,7 +2064,7 @@ func _build_match_dropdown_overlay(m: Dictionary) -> void:
 				)
 		"bots":
 			var bots := _bot_options()
-			var dr := Rect2(ix, y + 285.0, iw, 178.0)
+			var dr := Rect2(ix, y + 260.0, iw, 178.0)
 			MATCH_DD.drawer_panel(_ui_root, dr)
 			for i in bots.size():
 				var bo: Array = bots[i]
@@ -2061,9 +2076,22 @@ func _build_match_dropdown_overlay(m: Dictionary) -> void:
 					LanManager.sync_room_match_settings()
 					_rebuild_ui()
 				)
+		"difficulty":
+			var diffs := _difficulty_options()
+			var dr := Rect2(ix, y + 333.0, iw, 178.0)
+			MATCH_DD.drawer_panel(_ui_root, dr)
+			for i in diffs.size():
+				var d: Array = diffs[i]
+				var d_id: int = int(d[0])
+				MATCH_DD.drawer_option(_ui_root, "Difficulty%d" % d_id, "%s %s" % [String(d[1]), String(d[2])], String(d[3]), GameConfig.bot_difficulty == d_id, Rect2(ix + 10.0, dr.position.y + 10.0 + float(i) * 54.0, iw - 20.0, 48.0), func():
+					GameConfig.bot_difficulty = d_id
+					_match_dropdown = ""
+					GameConfig.save_progress()
+					_rebuild_ui()
+				)
 		"camera":
 			var cams := _camera_options()
-			var dr := Rect2(ix, y + 369.0, iw, 178.0)
+			var dr := Rect2(ix, y + 406.0, iw, 178.0)
 			MATCH_DD.drawer_panel(_ui_root, dr)
 			for i in cams.size():
 				var cam: Array = cams[i]
@@ -2075,7 +2103,7 @@ func _build_match_dropdown_overlay(m: Dictionary) -> void:
 				)
 		"auto":
 			var autos := _auto_options()
-			var dr := Rect2(ix, y + 453.0, iw, 124.0)
+			var dr := Rect2(ix, y + 479.0, iw, 124.0)
 			MATCH_DD.drawer_panel(_ui_root, dr)
 			for i in autos.size():
 				var opt: Array = autos[i]

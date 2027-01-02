@@ -516,7 +516,7 @@ func _process(delta: float) -> void:
 		_crown_sticker_timer -= delta
 		if not _was_local_leader or _crown_sticker_timer <= 0.0:
 			_crown_sticker_timer = 7.0
-			_spawn_comic_sticker(player_kart.global_position + Vector3(0.0, 4.3, 0.0), ["smash", "pow", "fist"] if _was_local_leader else ["pow", "punch", "fist"], 1.05)
+			_spawn_comic_sticker(player_kart.global_position + Vector3(0.0, 4.3, 0.0), ["turbo", "smash", "punch"] if _was_local_leader else ["smash", "punch", "ko"], 1.05)
 	else:
 		_crown_sticker_timer = 0.0
 	_was_local_leader = local_crowned
@@ -670,7 +670,7 @@ func _update_camera(delta: float) -> void:
 		offset = Vector3(0,37.0,30.0)
 	var desired_cam := target + offset
 	var desired_look := target + look_ahead
-	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null or arena.desert_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
+	if is_instance_valid(arena) and (pilot or arena.antarctica_entry != null or arena.volcano_entry != null or arena.snes_entry != null or arena.desert_entry != null or arena.graveyard_entry != null) and GameConfig.camera_style != GameConfig.CameraStyle.ISO_25D:
 		var world_3d := get_world_3d()
 		if world_3d != null:
 			var ray_from := target + Vector3(0.0, 1.8, 0.0)
@@ -1222,10 +1222,10 @@ func _handle_elimination_common(kart: Kart3D, killer: Kart3D, k_pos: Vector3) ->
 			hud.show_smash_kill_banner(victim_name, killer.streak, killer.kills)
 			Sound3D.play_smash_happy(killer.streak, Sound3D.GAIN_PLAYER)
 			if killer.streak >= 2:
-				_spawn_comic_sticker(k_pos + Vector3(0.0, 3.0, 0.0), ["smash", "crash", "fist"], 1.36)
-				_spawn_comic_sticker(k_pos + Vector3(2.2, 4.1, 0.0), ["pow", "punch"], 1.05)
+				_spawn_comic_sticker(k_pos + Vector3(0.0, 3.0, 0.0), ["double_smash", "ko"], 1.32)
+				_spawn_comic_sticker(k_pos + Vector3(2.2, 4.1, 0.0), ["smash", "boom"], 1.02)
 			else:
-				_spawn_comic_sticker(k_pos + Vector3(0.0, 2.8, 0.0), ["pow", "bang", "punch", "fist"], 1.15)
+				_spawn_comic_sticker(k_pos + Vector3(0.0, 2.8, 0.0), ["ko", "smash", "boom", "punch", "crash", "turbo"], 1.15)
 	elif is_instance_valid(kart):
 		hud.add_feed("%s Ring Out!" % victim_name)
 

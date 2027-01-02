@@ -3,6 +3,7 @@ extends Node3D
 const Art = preload("res://scripts/arena_visuals.gd")
 
 const SCALE := 0.058
+const VORTEX_SHADER := preload("res://assets/desert/desert_pit_vortex.gdshader")
 const RAW_FLOOR_Y := 1900.0
 const PLAYABLE_CLIP := 128.0
 const ROOF_CLIP_Y := 5.7
@@ -87,6 +88,7 @@ func build(arena) -> void:
 		arena.open_spawn_points = pre_spawns
 	else:
 		arena.open_spawn_points = Art.collect_flat_open_spawns(points, Rect2(-112.0, -112.0, 224.0, 224.0), -0.25, 2.2, obs)
+	_build_center_black_hole(arena, points)
 
 
 func _extract_col_from_model(model: Node3D) -> PackedVector3Array:
@@ -176,6 +178,101 @@ func _style_materials(model: Node3D) -> void:
 					dup.roughness = clampf(dup.roughness, 0.72, 0.94)
 				cache[key] = dup
 			mi.set_surface_override_material(s, cache[key])
+
+
+func _build_center_black_hole(arena, points: PackedVector3Array) -> void:
+	var center_y := 0.0
+	var found := false
+	for i in range(0, points.size() - 2, 3):
+		var a := points[i]; var b := points[i + 1]; var c := points[i + 2]
+		var min_x := minf(a.x, minf(b.x, c.x))
+		var max_x := maxf(a.x, maxf(b.x, c.x))
+		var min_z := minf(a.z, minf(b.z, c.z))
+		var max_z := maxf(a.z, maxf(b.z, c.z))
+		var avg_y := (a.y + b.y + c.y) / 3.0
+		if min_x <= 2.5 and max_x >= -2.5 and min_z <= 2.5 and max_z >= -2.5 and avg_y < 4.0:
+			var n := (c - a).cross(b - a)
+			if n.length_squared() > 0.0001 and n.normalized().y > 0.7:
+				if not found or avg_y > center_y:
+					center_y = avg_y
+					found = true
+
+	var rad := 5.4
+	var pos := Vector3(0.0, center_y, 0.0)
+	var area := Area3D.new()
+	area.name = "SnesCenterBlackHole"
+	area.position = pos
+	area.collision_layer = 0
+	area.collision_mask = 2
+	arena.pits_root.add_child(area)
+
+	var vortex_mat := ShaderMaterial.new()
+	vortex_mat.shader = VORTEX_SHADER
+	var disc := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = rad
+	cm.bottom_radius = rad
+	cm.height = 0.08
+	cm.radial_segments = 28
+	disc.mesh = cm
+	disc.position = Vector3(0.0, 0.05, 0.0)
+	disc.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	disc.material_override = vortex_mat
+	area.add_child(disc)
+
+	var collar_sh := Shader.new()
+	collar_sh.code = """shader_type spatial;
+render_mode cull_disabled;
+void fragment() {
+	float s = step(0.5, fract(UV.x * 20.0 + UV.y * 0.85));
+	ALBEDO = mix(vec3(0.05, 0.06, 0.09), vec3(0.96, 0.78, 0.12), s);
+	ROUGHNESS = 0.50;
+}"""
+	var collar_mat := ShaderMaterial.new()
+	collar_mat.shader = collar_sh
+	var collar := MeshInstance3D.new()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var r_in := rad - 0.35
+	var r_out := rad + 1.85
+	var segs := 32
+	for s_i in segs:
+		var u0 := float(s_i) / float(segs)
+		var u1 := float(s_i + 1) / float(segs)
+		var a0 := u0 * TAU; var a1 := u1 * TAU
+		var p_in0 := Vector3(cos(a0) * r_in, 0.10, sin(a0) * r_in)
+		var p_in1 := Vector3(cos(a1) * r_in, 0.10, sin(a1) * r_in)
+		var p_out0 := Vector3(cos(a0) * r_out, 0.0, sin(a0) * r_out)
+		var p_out1 := Vector3(cos(a1) * r_out, 0.0, sin(a1) * r_out)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(p_in0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(u1, 0.0)); st.add_vertex(p_in1)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(p_out1)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(u0, 0.0)); st.add_vertex(p_in0)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(u1, 1.0)); st.add_vertex(p_out1)
+		st.set_normal(Vector3.UP); st.set_uv(Vector2(u0, 1.0)); st.add_vertex(p_out0)
+	collar.mesh = st.commit()
+	collar.position = Vector3(0.0, 0.07, 0.0)
+	collar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	collar.material_override = collar_mat
+	area.add_child(collar)
+
+	arena.pits.append({
+		"node": area,
+		"pos": pos,
+		"radius": rad,
+		"ttl": -1.0,
+		"ring": collar,
+		"disc": disc,
+		"owner_id": -1,
+		"owner_roster": -1,
+		"is_trap": false,
+	})
+
+	var clean_spawns: Array[Vector3] = []
+	for sp: Vector3 in arena.open_spawn_points:
+		if Vector2(sp.x, sp.z).length() >= rad + 6.5:
+			clean_spawns.append(sp)
+	arena.open_spawn_points = clean_spawns
 
 
 func _build_gazebo_pillars(bowl: StaticBody3D) -> void:

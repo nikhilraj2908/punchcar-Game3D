@@ -64,8 +64,11 @@ var antarctica_entry = null
 var volcano_entry = null
 var snes_entry = null
 var desert_entry = null
+var graveyard_entry = null
+static var active_instance: Arena3D = null
 
 func _ready() -> void:
+	active_instance = self
 	_rng.randomize()
 	_build_environment()
 	var active_id: String = String(GameConfig.ARENAS[clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size() - 1)]["id"])
@@ -104,6 +107,13 @@ func _ready() -> void:
 		desert_entry = preload("res://addons/desert_entry/desert.gd").new()
 		add_child(desert_entry)
 		desert_entry.build(self)
+		_build_mystery_boxes()
+		_build_survival_ring()
+		return
+	if active_id == "graveyard":
+		graveyard_entry = preload("res://addons/graveyard_entry/graveyard.gd").new()
+		add_child(graveyard_entry)
+		graveyard_entry.build(self)
 		_build_mystery_boxes()
 		_build_survival_ring()
 		return
@@ -360,6 +370,7 @@ func _build_environment() -> void:
 	var is_volcano := (tid == "volcano")
 	var is_snes := (tid == "snes_battle")
 	var is_desert := (tid == "desert")
+	var is_graveyard := (tid == "graveyard")
 	var is_light := (tid == "skydeck" or tid == "skatepark" or is_snes or is_desert)
 	if is_volcano:
 		smat.ground_bottom_color = Color("#240804")
@@ -371,6 +382,10 @@ func _build_environment() -> void:
 		var sun_basis := Basis.from_euler(Vector3(deg_to_rad(-44.0), deg_to_rad(38.0), 0.0))
 		desert_sky.set_shader_parameter("sun_dir", sun_basis.z)
 		sky.sky_material = desert_sky
+	elif is_graveyard:
+		var grave_sky := ShaderMaterial.new()
+		grave_sky.shader = preload("res://assets/graveyard/graveyard_sky.gdshader")
+		sky.sky_material = grave_sky
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	if is_desert:
 		e.ambient_light_color = Color("#efd0a5")
@@ -386,17 +401,30 @@ func _build_environment() -> void:
 		e.adjustment_contrast = 1.15
 		e.adjustment_saturation = 1.16
 		e.adjustment_brightness = 0.96
+	elif is_graveyard:
+		e.ambient_light_color = Color("#6f78a6")
+		e.ambient_light_energy = 0.46
+		e.fog_enabled = true
+		e.fog_light_color = Color("#4d4e78")
+		e.fog_density = 0.00105
+		e.fog_sky_affect = 0.14
+		e.glow_enabled = false
+		e.tonemap_mode = Environment.TONE_MAPPER_ACES
+		e.tonemap_exposure = 1.02
+		e.adjustment_enabled = false
 	elif is_arctic:
-		e.ambient_light_color = Color("#9cccf5")
-		e.ambient_light_energy = 0.45
-		e.fog_enabled = false
+		e.ambient_light_color = Color("#7db3df")
+		e.ambient_light_energy = 0.44
+		e.fog_enabled = true
+		e.fog_light_color = Color("#9fd0f2")
+		e.fog_density = 0.00055
 		e.glow_enabled = false
 		e.tonemap_mode = Environment.TONE_MAPPER_ACES
 		e.tonemap_exposure = 0.90
 		e.adjustment_enabled = true
 		e.adjustment_contrast = 1.14
-		e.adjustment_saturation = 1.14
-		e.adjustment_brightness = 0.94
+		e.adjustment_saturation = 1.18
+		e.adjustment_brightness = 0.95
 	elif is_volcano:
 		e.ambient_light_color = Color("#dfa68c")
 		e.ambient_light_energy = 0.74
@@ -428,11 +456,11 @@ func _build_environment() -> void:
 		coastline.set_shader_parameter("bay",preload("res://assets/gameplay/arena/sky_bay.png"))
 		sky.sky_material = coastline
 		e.glow_enabled = false
-	if not PILOT.enabled() and not is_desert:
+	if not PILOT.enabled() and not is_desert and not is_graveyard:
 		e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-		e.ambient_light_energy = 0.62 if is_arctic else (0.76 if is_volcano else (0.58 if is_snes else (0.58 if is_light else 0.72)))
-		e.ambient_light_color = Color("#c3ddf4") if is_arctic else (Color("#e0ad92") if is_volcano else (Color("#e4f2ff") if is_snes else Color("#d2ddf2")))
-		e.tonemap_exposure = 0.98 if is_snes else (1.02 if is_light else (1.04 if is_arctic else 1.08))
+		e.ambient_light_energy = 0.48 if is_arctic else (0.76 if is_volcano else (0.58 if is_snes else (0.58 if is_light else 0.72)))
+		e.ambient_light_color = Color("#82b6e2") if is_arctic else (Color("#e0ad92") if is_volcano else (Color("#e4f2ff") if is_snes else Color("#d2ddf2")))
+		e.tonemap_exposure = 0.98 if is_snes else (1.02 if is_light else (0.94 if is_arctic else 1.08))
 		e.adjustment_enabled = false
 		e.glow_intensity = .43
 		e.glow_hdr_threshold = 1.20
@@ -477,6 +505,13 @@ func _build_environment() -> void:
 		e.adjustment_enabled = false
 		e.tonemap_exposure = 1.02
 		return
+	elif is_graveyard:
+		sun.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
+		sun.light_color = Color("#d8e3ff")
+		sun.light_energy = 0.98
+		sun.shadow_blur = 0.55
+		sun.shadow_opacity = 0.72
+		return
 	if is_desert:
 		e.ambient_light_color = Color("#f6d2a4")
 		e.ambient_light_energy = 0.56
@@ -491,8 +526,8 @@ func _build_environment() -> void:
 		e.adjustment_saturation = 1.16
 		e.adjustment_brightness = 0.99
 	elif is_arctic:
-		sun.light_color = Color("#f0f6ff")
-		sun.light_energy = 1.26
+		sun.light_color = Color("#cde6ff")
+		sun.light_energy = 0.88
 		return
 	if is_volcano:
 		sun.light_color = Color("#ffebd6")
@@ -1273,6 +1308,8 @@ func _build_mystery_boxes() -> void:
 		spawns = snes_entry.pickups()
 	elif desert_entry != null:
 		spawns = desert_entry.pickups()
+	elif graveyard_entry != null:
+		spawns = graveyard_entry.pickups()
 
 	var cube_mesh: Mesh = VISUALS.neon_turbo_cube_mesh()
 	var ring_col := Color("#38bdf8")
@@ -1437,6 +1474,7 @@ func reset_round() -> void:
 	if volcano_entry != null: volcano_entry.reset()
 	if snes_entry != null: snes_entry.reset()
 	if desert_entry != null: desert_entry.reset()
+	if graveyard_entry != null: graveyard_entry.reset()
 	if is_instance_valid(crates_root):
 		crates_root.visible = true
 	_jump_lock.clear()
@@ -1498,7 +1536,7 @@ func _physics_process(delta: float) -> void:
 			var pr := float(p["radius"]) - 0.9
 			var pdx := kp.x - pp.x
 			var pdz := kp.z - pp.z
-			if pdx * pdx + pdz * pdz < pr * pr and kp.y < 1.8:
+			if pdx * pdx + pdz * pdz < pr * pr and kp.y < pp.y + 1.8:
 				pit_entered.emit(k, pp, int(p["owner_id"]))
 				if k.is_falling:
 					break
@@ -1579,6 +1617,8 @@ static func enforce_outer_bounds(kart: CharacterBody3D) -> void:
 			min_x = -150.2; max_x = 150.2; min_z = -126.2; max_z = 126.2
 		"desert":
 			min_x = -114.2; max_x = 114.2; min_z = -84.2; max_z = 84.2
+		"graveyard":
+			min_x = -110.2; max_x = 110.2; min_z = -82.2; max_z = 82.2
 	var p := kart.global_position
 	var clamped := false
 	var push_n := Vector3.ZERO
@@ -1624,6 +1664,18 @@ static func enforce_outer_bounds(kart: CharacterBody3D) -> void:
 				var kbn: float = Vector3(kb.x, 0.0, kb.z).dot(hn)
 				if kbn < 0.0:
 					kart.set("knockback_vel", kb - hn * kbn)
+
+
+func _exit_tree() -> void:
+	if active_instance == self:
+		active_instance = null
+
+
+static func is_position_on_ice(pos: Vector3, arena_hint: Arena3D = null) -> bool:
+	var a := arena_hint if is_instance_valid(arena_hint) else active_instance
+	if is_instance_valid(a) and a.antarctica_entry != null:
+		return a.antarctica_entry.is_on_ice(pos)
+	return false
 
 
 # Skate Park integration
