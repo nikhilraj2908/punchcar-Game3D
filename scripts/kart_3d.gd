@@ -15,7 +15,7 @@ signal crash_impact_3d(impact_pos: Vector3, involves_player: bool)
 signal power_use_requested
 signal skid_mark_3d(left_pos: Vector3, right_pos: Vector3, fwd_dir: Vector3, floor_norm: Vector3, intensity: float, is_brake: bool, is_turning: bool)
 
-const GRAVITY := 34.0
+const GRAVITY := 48.0
 const MAX_KMH_SPEED := 32.26 # int(32.26 * 3.1) == 100 KM/H cap
 const BODY_MODELS := [
 	preload("res://assets/models/sports_body.glb"), preload("res://assets/models/bulky_body.glb"),
@@ -2443,7 +2443,7 @@ func _update_movement(delta: float) -> void:
 	if knockback_vel.y > 0.0:
 		velocity.y = maxf(velocity.y, knockback_vel.y)
 		knockback_vel.y = 0.0
-	var kb_damp := 8.0 if is_on_floor() else 4.5
+	var kb_damp := 8.5 if is_on_floor() else 6.2
 	knockback_vel = knockback_vel.lerp(Vector3.ZERO, clampf(kb_damp * delta, 0.0, 1.0))
 
 	if is_on_floor() and not launched_up:
@@ -2512,7 +2512,7 @@ func _update_movement(delta: float) -> void:
 						_crash_fx_cooldown = 0.65
 						crash_impact_3d.emit((global_position + victim.global_position) * 0.5, is_player or victim.is_player)
 					if not victim.has_power(GameConfig.PowerType.IRON_SHIELD):
-						victim.knockback_vel += push * 14.0
+						victim.knockback_vel += push * 11.5
 	if has_power(GameConfig.PowerType.BULLDOZER) and _dozer_hit_cooldown <= 0.0:
 		_sweep_bulldozer_hits(forward)
 
@@ -2520,7 +2520,7 @@ func _update_movement(delta: float) -> void:
 func _trigger_bulldozer_hit(victim: Kart3D, push_dir: Vector3) -> void:
 	_dozer_hit_cooldown = 0.42
 	var blocked := victim.has_power(GameConfig.PowerType.IRON_SHIELD)
-	victim.apply_hit_3d(self, push_dir * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
+	victim.apply_hit_3d(self, push_dir * 68.0 + Vector3(0.0, 6.8, 0.0), 24.0, true, false)
 	hit_landed_3d.emit(self, victim, true, blocked)
 
 
@@ -2547,7 +2547,7 @@ func _sweep_bulldozer_hits(forward: Vector3) -> void:
 		if fwd_dist >= 1.8 and fwd_dist <= 6.8 and lat_dist <= 4.35:
 			var push := (diff.normalized() + forward * 0.45).normalized()
 			var blocked := victim.has_power(GameConfig.PowerType.IRON_SHIELD)
-			victim.apply_hit_3d(self, push * 92.0 + Vector3(0.0, 14.5, 0.0), 24.0, true, false)
+			victim.apply_hit_3d(self, push * 68.0 + Vector3(0.0, 6.8, 0.0), 24.0, true, false)
 			hit_landed_3d.emit(self, victim, true, blocked)
 			rammed = true
 	if rammed:
@@ -2750,7 +2750,7 @@ func _trigger_punch_targets(is_giant: bool, is_spin: bool, charge: float = 0.0) 
 		var force := (95.0 if is_giant else (74.0 if is_spin else 62.0)) * lerpf(1.0, 1.85, charge)
 		var dmg := (18.0 if is_giant else (15.0 if is_spin else 12.5)) * bonus * lerpf(1.0, 1.8, charge)
 		var blocked := victim.has_power(GameConfig.PowerType.IRON_SHIELD) or victim.has_power(GameConfig.PowerType.PUNCH_LOCK)
-		victim.apply_hit_3d(self, dir * force * bonus + Vector3(0, 15.0 if is_giant else 10.5, 0), dmg, is_giant or is_spin or charge >= 0.55)
+		victim.apply_hit_3d(self, dir * (force * 0.88) * bonus + Vector3(0.0, 7.6 if is_giant else 4.8, 0.0), dmg, is_giant or is_spin or charge >= 0.55)
 		hit_landed_3d.emit(self, victim, is_giant or is_spin, blocked)
 	var arena := get_parent().get_parent().get_node_or_null("Arena3D") as Arena3D
 	if arena != null and global_position.y < 2.2:
@@ -3145,7 +3145,7 @@ func _drone_auto_punch() -> void:
 		dir.y = 0.0
 		dir = dir.normalized() if dir.length() > 0.05 else Vector3.FORWARD
 		var blocked := best.has_power(GameConfig.PowerType.IRON_SHIELD)
-		best.apply_hit_3d(self, dir * 46.0 + Vector3(0.0, 8.5, 0.0), 18.0, false)
+		best.apply_hit_3d(self, dir * 42.0 + Vector3(0.0, 4.5, 0.0), 18.0, false)
 		hit_landed_3d.emit(self, best, false, blocked)
 
 
@@ -3164,12 +3164,16 @@ func apply_hit_3d(attacker: Kart3D, impulse: Vector3, dmg: float, is_mega: bool,
 			var reb := (attacker.global_position - global_position)
 			reb.y = 0.0
 			reb = reb.normalized() if reb.length() > 0.05 else Vector3.FORWARD
-			attacker.knockback_vel += reb * 60.0 + Vector3(0.0, 9.5, 0.0)
+			attacker.knockback_vel += reb * 46.0 + Vector3(0.0, 4.8, 0.0)
+			attacker.knockback_vel.y = minf(attacker.knockback_vel.y, 6.5)
 			attacker.wobble_timer = 0.8
 			attacker.hit_flash = 0.35
 		return
 
-	knockback_vel += impulse
+	knockback_vel.x += impulse.x
+	knockback_vel.z += impulse.z
+	if impulse.y > 0.0:
+		knockback_vel.y = clampf(maxf(knockback_vel.y, impulse.y), 0.0, 8.8)
 	wobble_timer = 0.85 if is_mega else 0.45
 	hit_flash = 0.5
 	if attacker != null and attacker != self:

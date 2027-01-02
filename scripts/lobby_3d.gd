@@ -261,8 +261,8 @@ func _build_3d_stage() -> void:
 	var world := Node3D.new()
 	vp.add_child(world)
 	var e := Environment.new()
-	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color("#0b1726")
+	e.background_mode = Environment.BG_CLEAR_COLOR
+	e.background_color = Color(0.0, 0.0, 0.0, 0.0)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("#b6d8ff")
 	e.ambient_light_energy = 0.64
@@ -527,7 +527,10 @@ func _heading(txt: String, x: float, y: float, width: float = 300, color: Color 
 
 func _pick_fleet(i: int) -> void:
 	GameConfig.select_fleet(i)
-	_ensure_carousel_item_visible(i, GameConfig.FLEET.size(), "_fleet_scroll_x", 188.0, 12.0, 580.0)
+	var m := _garage_metrics()
+	var iw := float(m["right_w"]) - 28.0 - 52.0
+	var fw := floorf((iw - 20.0) / 3.0)
+	_ensure_carousel_item_visible(i, GameConfig.FLEET.size(), "_fleet_scroll_x", fw, 10.0, iw)
 	_turntable_goal = -2.32
 	_turntable_yaw = -2.32
 	_rotate_pause = 1.0
@@ -1429,11 +1432,12 @@ func _garage_card(i: int, r: Rect2, parent: Control = null) -> Button:
 		b.custom_minimum_size = r.size
 		b.mouse_filter = Control.MOUSE_FILTER_PASS
 		_bind_card_swipe(b, parent.get_parent() as ScrollContainer)
-	var label_h := 20.0 if r.size.y < 76.0 else 30.0
-	UI.image_rect(b, GARAGE_CARD_IMAGES[i], Rect2(8, 6, r.size.x - 16, r.size.y - label_h - 8), false)
+	var label_h := 20.0 if r.size.y < 76.0 else 28.0
+	var top_pad := 23.0 if selected else 8.0
+	UI.image_rect(b, GARAGE_CARD_IMAGES[i], Rect2(8, top_pad, r.size.x - 16, r.size.y - label_h - top_pad - 3.0), false)
 	if selected:
-		UI.panel(b, Rect2(6, 6, 74, 18), Color("#1ae0f6"), Color("#67e8f9"), 4, 1)
-		UI.label(b, "EQUIPPED", Rect2(6, 5, 74, 19), 10, Color("#062334"), true, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.panel(b, Rect2(6, 5, 70, 16), Color("#1ae0f6"), Color("#67e8f9"), 4, 1)
+		UI.label(b, "EQUIPPED", Rect2(6, 4, 70, 17), 9, Color("#062334"), true, HORIZONTAL_ALIGNMENT_CENTER)
 	var lab_sz := 12 if r.size.y < 76.0 else 15
 	while GARAGE.BOLD.get_string_size(String(f["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, lab_sz).x > r.size.x - 12.0 and lab_sz > 9:
 		lab_sz -= 1
@@ -1483,7 +1487,10 @@ func _part_card(kind: String, i: int, r: Rect2, parent: Control = null) -> Butto
 		match kind:
 			"Wheel":
 				GameConfig.wheel_index = i
-				_ensure_carousel_item_visible(i, GameConfig.WHEELS.size(), "_wheel_scroll_x", r.size.x, 8.0, 304.0)
+				var wm := _garage_metrics()
+				var wi_w := (float(wm["right_w"]) - 28.0 - 18.0) / 2.0 - 52.0
+				var wc_w := floorf((wi_w - 8.0) / 2.0)
+				_ensure_carousel_item_visible(i, GameConfig.WHEELS.size(), "_wheel_scroll_x", wc_w, 8.0, wi_w)
 				_turntable_goal = -2.32
 				_rotate_pause = 0.0
 			"Glove":
@@ -1509,34 +1516,38 @@ func _part_card(kind: String, i: int, r: Rect2, parent: Control = null) -> Butto
 	var part_tex: Texture2D = _wheel_tex(i) if wheel else _part(i + (4 if glove else 8))
 	var compact := r.size.y <= 56.0
 	var foot_h := 16.0 if compact else 20.0
-	var art := UI.image_rect(b, part_tex, Rect2(4, 3, r.size.x - 8, r.size.y - foot_h - 4), false)
+	var has_top_badge := glove and (not unlocked or active)
+	var art_top := 22.0 if has_top_badge else 4.0
+	var art := UI.image_rect(b, part_tex, Rect2(4, art_top, r.size.x - 8, r.size.y - foot_h - art_top - 2.0), false)
 	if not unlocked:
 		art.modulate = Color(0.55, 0.58, 0.65, 0.85)
-		UI.panel(b, Rect2(5, 5, r.size.x - 10, 17), Color(0.06, 0.08, 0.14, 0.92), Color("#fbbf24"), 4, 1)
-		var ltag := UI.label(b, "LV %d • %dc" % [int(info.get("req_level", 13)), int(info.get("cost", 140))], Rect2(5, 4, r.size.x - 10, 18), 10, Color("#fbbf24"), true, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.panel(b, Rect2(5, 4, r.size.x - 10, 16), Color(0.06, 0.08, 0.14, 0.94), Color("#fbbf24"), 4, 1)
+		var ltag := UI.label(b, "LV %d • %dc" % [int(info.get("req_level", 13)), int(info.get("cost", 140))], Rect2(5, 3, r.size.x - 10, 17), 9, Color("#fbbf24"), true, HORIZONTAL_ALIGNMENT_CENTER)
 		ltag.add_theme_font_override("font", GARAGE.BOLD)
 	if kind == "Trail":
-		art.position.x = r.size.x * 0.18
-		art.size.x = r.size.x * 0.64
+		art.position.x = r.size.x * 0.14
+		art.size.x = r.size.x * 0.72
 		art.stretch_mode = TextureRect.STRETCH_SCALE
 	if active and glove:
-		UI.panel(b, Rect2(5, 5, 63, 15), Color("#20deef"), Color.TRANSPARENT, 3, 0)
-		var tag := UI.label(b, "EQUIPPED", Rect2(5, 4, 63, 16), 10, Color("#071827"), false, HORIZONTAL_ALIGNMENT_CENTER)
+		UI.panel(b, Rect2(5, 4, 68, 16), Color("#20deef"), Color.TRANSPARENT, 3, 0)
+		var tag := UI.label(b, "EQUIPPED", Rect2(5, 3, 68, 17), 9, Color("#071827"), false, HORIZONTAL_ALIGNMENT_CENTER)
 		tag.add_theme_font_override("font", GARAGE.BOLD)
-	var max_lbl_w := r.size.x - 16.0
-	var pt := 11 if compact else 12
+	var max_lbl_w := r.size.x - 6.0
+	var pt := 10 if compact else 11
 	while UI.REGULAR.get_string_size(data["name"], HORIZONTAL_ALIGNMENT_LEFT, -1, pt).x > max_lbl_w and pt > 7:
 		pt -= 1
-	var p_lbl := UI.label(b, data["name"], Rect2(6, r.size.y - foot_h - 1, r.size.x - 12.0, foot_h), pt, UI.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
+	var p_lbl := UI.label(b, data["name"], Rect2(3, r.size.y - foot_h - 1, r.size.x - 6.0, foot_h), pt, UI.WHITE, false, HORIZONTAL_ALIGNMENT_CENTER)
 	p_lbl.clip_text = true
 	return b
 
 
 func _make_h_carousel(id_prefix: String, r: Rect2, item_count: int, card_w: float, gap: float, scroll_prop: String, show_dots: bool = true) -> HBoxContainer:
+	var gutter := 26.0
+	var view_r := Rect2(r.position.x + gutter, r.position.y, maxf(40.0, r.size.x - gutter * 2.0), r.size.y)
 	var sc := ScrollContainer.new()
 	sc.name = id_prefix + "Scroll"
-	sc.position = r.position
-	sc.size = r.size
+	sc.position = view_r.position
+	sc.size = view_r.size
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.clip_contents = true
@@ -1550,17 +1561,17 @@ func _make_h_carousel(id_prefix: String, r: Rect2, item_count: int, card_w: floa
 	sc.add_child(hbox)
 
 	var step := card_w + gap
-	var max_scroll := maxf(0.0, float(item_count) * step - gap - r.size.x)
+	var max_scroll := maxf(0.0, float(item_count) * step - gap - view_r.size.x)
 	var start_x := clampf(float(get(scroll_prop)), 0.0, max_scroll)
 	set(scroll_prop, start_x)
 	var hbar := sc.get_h_scroll_bar()
 
 	var dot_row: HBoxContainer = null
 	var dots: Array[Panel] = []
-	var page_count := maxi(1, ceili(float(item_count) * step / maxf(1.0, r.size.x)))
+	var page_count := maxi(1, ceili(float(item_count) * step / maxf(1.0, view_r.size.x)))
 	if show_dots:
 		dot_row = HBoxContainer.new()
-		dot_row.position = Vector2(r.position.x + (r.size.x - float(page_count) * 14.0) * 0.5, r.position.y + r.size.y + 4.0)
+		dot_row.position = Vector2(view_r.position.x + (view_r.size.x - float(page_count) * 14.0) * 0.5, view_r.position.y + view_r.size.y + 4.0)
 		dot_row.size = Vector2(float(page_count) * 14.0, 8.0)
 		dot_row.alignment = BoxContainer.ALIGNMENT_CENTER
 		dot_row.add_theme_constant_override("separation", 5)
@@ -1573,22 +1584,22 @@ func _make_h_carousel(id_prefix: String, r: Rect2, item_count: int, card_w: floa
 			dot_row.add_child(dot)
 			dots.append(dot)
 
-	var btn_h := minf(48.0, r.size.y - 6.0)
-	var btn_w := 34.0
-	var left_b := GARAGE.button(_ui_root, id_prefix + "Left", "‹", Rect2(r.position.x + 3.0, r.position.y + (r.size.y - btn_h) * 0.5, btn_w, btn_h), func():
+	var btn_h := minf(48.0, view_r.size.y - 6.0)
+	var btn_w := 22.0
+	var left_b := GARAGE.button(_ui_root, id_prefix + "Left", "‹", Rect2(r.position.x, r.position.y + (r.size.y - btn_h) * 0.5, btn_w, btn_h), func():
 		var nxt := clampf(float(sc.scroll_horizontal) - step, 0.0, max_scroll)
 		set(scroll_prop, nxt)
 		var tw := sc.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(sc, "scroll_horizontal", int(round(nxt)), 0.20)
-	, false, 20)
-	var right_b := GARAGE.button(_ui_root, id_prefix + "Right", "›", Rect2(r.position.x + r.size.x - btn_w - 3.0, r.position.y + (r.size.y - btn_h) * 0.5, btn_w, btn_h), func():
+	, false, 18)
+	var right_b := GARAGE.button(_ui_root, id_prefix + "Right", "›", Rect2(r.position.x + r.size.x - btn_w, r.position.y + (r.size.y - btn_h) * 0.5, btn_w, btn_h), func():
 		var nxt := clampf(float(sc.scroll_horizontal) + step, 0.0, max_scroll)
 		set(scroll_prop, nxt)
 		var tw := sc.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(sc, "scroll_horizontal", int(round(nxt)), 0.20)
-	, false, 20)
+	, false, 18)
 	for ab in [left_b, right_b]:
-		ab.modulate = Color(1.0, 1.0, 1.0, 0.88)
+		ab.modulate = Color(1.0, 1.0, 1.0, 0.90)
 
 	var sync_chrome := func(sx_val: float) -> void:
 		if not is_instance_valid(sc):
@@ -1715,38 +1726,40 @@ func _build_garage_page() -> void:
 		GARAGE.section(_ui_root, "KART CHASSIS (%d)" % GameConfig.FLEET.size(), Vector2(ix, y + 121), iw - 80.0, 20)
 		UI.label(_ui_root, "←  SCROLL  →", Rect2(ix + iw - 108.0, y + 123, 108.0, 20), 11, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
 		var gap := 10.0
-		var card_w := floorf((iw - 22.0) / 3.2)
-		var fleet_row := _make_h_carousel("Fleet", Rect2(ix, y + 148.0, iw, 178.0), GameConfig.FLEET.size(), card_w, gap, "_fleet_scroll_x", true)
+		var fleet_inner_w := iw - 52.0
+		var card_w := floorf((fleet_inner_w - 2.0 * gap) / 3.0)
+		var fleet_row := _make_h_carousel("Fleet", Rect2(ix, y + 146.0, iw, 174.0), GameConfig.FLEET.size(), card_w, gap, "_fleet_scroll_x", true)
 		for i in GameConfig.FLEET.size():
-			_garage_card(i, Rect2(0.0, 0.0, card_w, 176.0), fleet_row)
-		GARAGE.rule(_ui_root, Rect2(ix, y + 347, iw, 2))
+			_garage_card(i, Rect2(0.0, 0.0, card_w, 172.0), fleet_row)
+		GARAGE.rule(_ui_root, Rect2(ix, y + 338, iw, 2))
 		var colgap := 18.0
 		var colw := (iw - colgap) / 2.0
 		var cx2 := ix + colw + colgap
 		if _tuning:
 			_tuning_panel(ix, y, iw)
 		else:
-			GARAGE.section(_ui_root, "WHEELS (%d)" % GameConfig.WHEELS.size(), Vector2(ix, y + 356), colw, 18)
-			GARAGE.section(_ui_root, "GLOVE SKIN", Vector2(cx2, y + 356), colw, 18)
-			GARAGE.section(_ui_root, "NITRO TRAIL", Vector2(ix, y + 494), colw, 18)
-			UI.rect(_ui_root, Rect2(cx2 - 9, y + 370, 1, 236), Color("#264458"))
-			var ww := floorf((colw - 8.0) / 2.42)
+			GARAGE.section(_ui_root, "WHEELS (%d)" % GameConfig.WHEELS.size(), Vector2(ix, y + 346), colw, 18)
+			GARAGE.section(_ui_root, "GLOVE SKIN", Vector2(cx2, y + 346), colw, 18)
+			GARAGE.section(_ui_root, "NITRO TRAIL", Vector2(ix, y + 486), colw, 18)
+			UI.rect(_ui_root, Rect2(cx2 - 9, y + 362, 1, 240), Color("#264458"))
+			var wheel_inner_w := colw - 52.0
+			var ww := floorf((wheel_inner_w - 8.0) / 2.0)
 			var gw := (colw - 8.0) / 2.0
 			var tw := (colw - 12.0) / 3.0
-			var wheel_row := _make_h_carousel("Wheel", Rect2(ix, y + 386.0, colw, 90.0), GameConfig.WHEELS.size(), ww, 8.0, "_wheel_scroll_x", true)
+			var wheel_row := _make_h_carousel("Wheel", Rect2(ix, y + 374.0, colw, 92.0), GameConfig.WHEELS.size(), ww, 8.0, "_wheel_scroll_x", true)
 			for i in GameConfig.WHEELS.size():
-				_part_card("Wheel", i, Rect2(0.0, 0.0, ww, 88.0), wheel_row)
+				_part_card("Wheel", i, Rect2(0.0, 0.0, ww, 90.0), wheel_row)
 			for i in GameConfig.GLOVES.size():
-				_part_card("Glove", i, Rect2(cx2 + float(i % 2) * (gw + 8.0), y + 386.0 + float(int(i / 2.0)) * 112.0, gw, 102.0))
+				_part_card("Glove", i, Rect2(cx2 + float(i % 2) * (gw + 8.0), y + 374.0 + float(int(i / 2.0)) * 114.0, gw, 108.0))
 			for i in GameConfig.TRAILS.size():
-				_part_card("Trail", i, Rect2(ix + float(i) * (tw + 6.0), y + 524.0, tw, 84.0))
-	UI.panel(_ui_root, Rect2(rx + 1, y + 620, rw - 2, 100), Color("#112537"), Color("#294964"), 3, 1)
-	GARAGE.button(_ui_root, "TuningButton", "PARTS" if _tuning else "TUNING", Rect2(ix, y + 646, 98, 46), func():
+				_part_card("Trail", i, Rect2(ix + float(i) * (tw + 6.0), y + 516.0, tw, 84.0))
+	UI.panel(_ui_root, Rect2(rx + 1, y + 612, rw - 2, 108), Color("#112537"), Color("#294964"), 3, 1)
+	GARAGE.button(_ui_root, "TuningButton", "PARTS" if _tuning else "TUNING", Rect2(ix, y + 634, 98, 46), func():
 		_exit_celebration_preview()
 		_tuning = not _tuning
 		_rebuild_ui()
 	, _tuning, 14)
-	GARAGE.button(_ui_root, "CelebrationButton", "PARTS" if _celebrate else "CELEBRATION", Rect2(ix + 106, y + 646, 174, 46), func():
+	GARAGE.button(_ui_root, "CelebrationButton", "PARTS" if _celebrate else "CELEBRATION", Rect2(ix + 106, y + 634, 174, 46), func():
 		if _celebrate:
 			_exit_celebration_preview()
 		else:
@@ -1758,13 +1771,13 @@ func _build_garage_page() -> void:
 			_preview_kart.rotation.y = _turntable_yaw
 		_rebuild_ui()
 	, _celebrate, 14)
-	var apply := GARAGE.button(_ui_root, "NextButton", "APPLY & EQUIP  »", Rect2(ix + 290, y + 641, iw - 290, 55), func():
+	var apply := GARAGE.button(_ui_root, "NextButton", "APPLY & EQUIP  »", Rect2(ix + 290, y + 628, iw - 290, 54), func():
 		_exit_celebration_preview()
 		_page = 0
 		_rebuild_ui()
 	, false, 20, true)
-	apply.size.y = 55
-	UI.label(_ui_root, "TUNE: %d/%d  •  WIN: %s" % [GameConfig.get_used_upgrade_points(), GameConfig.get_upgrade_pool(), GameConfig.get_celebration_name().to_upper()], Rect2(ix + 290, y + 699, iw - 290, 18), 11, Color("#9bb8ce"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	apply.size.y = 54
+	UI.label(_ui_root, "TUNE: %d/%d  •  WIN: %s" % [GameConfig.get_used_upgrade_points(), GameConfig.get_upgrade_pool(), GameConfig.get_celebration_name().to_upper()], Rect2(ix + 290, y + 686, iw - 290, 20), 11, Color("#9bb8ce"), true, HORIZONTAL_ALIGNMENT_CENTER)
 	for state in ["normal","hover","pressed","hover_pressed"]:
 		var style := StyleBoxTexture.new()
 		style.texture = EQUIP
@@ -2320,7 +2333,7 @@ func _build_profile_page() -> void:
 	# Row 1: Kart Chassis (left-to-right scrollable)
 	UI.label(_ui_root, "/ UNLOCKED KART CHASSIS (%d / %d)" % [int(summary["chassis"]), GameConfig.FLEET.size()], Rect2(ix, py + 79.0, iw - 90.0, 20.0), 12, Color("#f1f5f9"), true)
 	UI.label(_ui_root, "← SCROLL →", Rect2(ix + iw - 90.0, py + 79.0, 90.0, 18.0), 10, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
-	var pf_w := 124.0
+	var pf_w := floorf((iw - 52.0 - 4.0 * 8.0) / 5.0)
 	var prof_fleet_row := _make_h_carousel("ProfFleet", Rect2(ix, py + 101.0, iw, 88.0), GameConfig.FLEET.size(), pf_w, 8.0, "_prof_fleet_scroll_x", false)
 	for i in GameConfig.FLEET.size():
 		var f: Dictionary = GameConfig.FLEET[i]
@@ -2343,7 +2356,7 @@ func _build_profile_page() -> void:
 	UI.label(_ui_root, "/ UNLOCKED WHEELS (%d / %d)" % [int(summary["wheels"]), GameConfig.WHEELS.size()], Rect2(ix, py + 195.0, iw - 90.0, 20.0), 12, Color("#f1f5f9"), true)
 	UI.label(_ui_root, "← SCROLL →", Rect2(ix + iw - 90.0, py + 195.0, 90.0, 18.0), 10, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
 	var cw4 := minf(162.0, (iw - 3.0 * 10.0) / 4.0)
-	var pw_w := 112.0
+	var pw_w := floorf((iw - 52.0 - 5.0 * 8.0) / 6.0)
 	var prof_wheel_row := _make_h_carousel("ProfWheel", Rect2(ix, py + 217.0, iw, 84.0), GameConfig.WHEELS.size(), pw_w, 8.0, "_prof_wheel_scroll_x", false)
 	for i in GameConfig.WHEELS.size():
 		var w_item: Dictionary = GameConfig.WHEELS[i]

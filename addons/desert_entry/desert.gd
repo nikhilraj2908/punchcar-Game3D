@@ -21,7 +21,7 @@ const TEX_CONT_DETAIL := preload("res://assets/desert/container_detail.png")
 const TEX_CONT_NORMAL := preload("res://assets/desert/container_normal.png")
 const TEX_WOOD_CRATE := preload("res://assets/desert/wood_crate.png")
 const TEX_WOOD_NORMAL := preload("res://assets/desert/wood_crate_normal.png")
-const TEX_WOOD_RAMP := preload("res://assets/desert/wood_ramp.png")
+const STUNT_RAMP_MODEL := preload("res://assets/models/industrial_stunt_ramp.glb")
 const TEX_CHAIN_FENCE := preload("res://assets/desert/chain_fence.png")
 const TEX_ASPHALT := preload("res://assets/desert/asphalt_road.png")
 const TEX_CHEVRON := preload("res://assets/desert/hazard_chevron.png")
@@ -33,7 +33,6 @@ const CUT := 30.0
 var _obstacle_boxes: Array[Dictionary] = []
 var _pit_specs: Array[Dictionary] = []
 var _crate_mat: StandardMaterial3D
-var _ramp_mat: StandardMaterial3D
 var _trim_steel_mat: StandardMaterial3D
 var _dark_steel_mat: StandardMaterial3D
 var _red_barrier_mat: StandardMaterial3D
@@ -82,11 +81,6 @@ func _init_shared_materials() -> void:
 	_crate_mat.normal_scale = 0.85
 	_crate_mat.roughness = 0.86
 	_crate_mat.metallic = 0.04
-
-	_ramp_mat = StandardMaterial3D.new()
-	_ramp_mat.albedo_texture = TEX_WOOD_RAMP
-	_ramp_mat.roughness = 0.82
-	_ramp_mat.metallic = 0.04
 
 	_trim_steel_mat = StandardMaterial3D.new()
 	_trim_steel_mat.albedo_color = Color("#b8c2cc")
@@ -404,7 +398,7 @@ func _append_box_to_st(st: SurfaceTool, xf: Transform3D, sz: Vector3) -> void:
 		[1, 0, 3, 2, Vector3(0, 0, -1)],
 		[5, 1, 2, 6, Vector3(1, 0, 0)],
 		[0, 4, 7, 3, Vector3(-1, 0, 0)],
-		[3, 2, 6, 7, Vector3(0, 1, 0)],
+		[7, 6, 2, 3, Vector3(0, 1, 0)],
 		[0, 1, 5, 4, Vector3(0, -1, 0)],
 	]
 	var b_rot := xf.basis.orthonormalized()
@@ -533,9 +527,9 @@ func _build_wooden_crates_and_ramps(col_body: StaticBody3D) -> void:
 	cmesh.size = Vector3.ONE * c_sz
 	_batch(self, "WoodenCrateStacks", cmesh, _crate_mat, crate_xforms, true)
 
-	# Climbable wooden ramps (smooth ConvexPolygonShape3D wedge + slatted wood plank deck)
-	_add_wood_ramp(col_body, Vector3(-42.0, 0.0, -26.0), 0.08, Vector3(9.0, 3.4, 15.0))
-	_add_wood_ramp(col_body, Vector3(22.0, 0.0, -28.0), 0.0, Vector3(9.0, 3.4, 15.0))
+	# Climbable industrial steel stunt ramps (curved profile ConcavePolygonShape3D + textured GLB)
+	_add_stunt_ramp(col_body, Vector3(-42.0, 0.0, -24.0), 0.08, Vector3(9.0, 3.5, 15.0))
+	_add_stunt_ramp(col_body, Vector3(22.0, 0.0, -26.0), 0.0, Vector3(9.0, 3.5, 15.0))
 
 
 func _add_crate_stack(col_body: StaticBody3D, origin: Vector3, offsets: Array, c_sz: float, crate_xforms: Array[Transform3D]) -> void:
@@ -547,80 +541,79 @@ func _add_crate_stack(col_body: StaticBody3D, origin: Vector3, offsets: Array, c
 	_obstacle_boxes.append({"pos": origin, "yaw": 0.0, "hx": c_sz * 2.1, "hz": c_sz * 2.1})
 
 
-func _add_wood_ramp(col_body: StaticBody3D, pos: Vector3, yaw: float, sz: Vector3) -> void:
-	var hw := sz.x * 0.5
-	var h := sz.y
-	var hl := sz.z * 0.5
-	var pts := PackedVector3Array([
-		Vector3(-hw, 0.04, hl), Vector3(hw, 0.04, hl), Vector3(-hw, 0.04, -hl), Vector3(hw, 0.04, -hl),
-		Vector3(-hw, h, -hl * 0.72), Vector3(hw, h, -hl * 0.72),
-	])
+func _add_stunt_ramp(col_body: StaticBody3D, pos: Vector3, yaw: float, sz: Vector3) -> void:
+	# Raw industrial_stunt_ramp.glb bounds: width 6.734 (center X -0.078), max Y 5.161,
+	# length 16.772 (center Z -3.746, entry at +4.640, peak at -12.132, legs down to -0.232).
+	var sx := sz.x / 6.734
+	var sy := sz.y / 5.161
+	var sz_k := sz.z / 16.772
+	var y_shift := -0.14
+	var hw := sz.x * 0.48
+	var y_bot := -0.25
+
+	# Curved upper-deck profile matching the GLB corrugated ramp surface + entry lead bevel
+	var raw_profile: Array[Vector2] = [
+		Vector2(4.640, 0.430),
+		Vector2(1.290, 0.525),
+		Vector2(-0.550, 0.678),
+		Vector2(-2.110, 0.860),
+		Vector2(-3.820, 1.209),
+		Vector2(-5.760, 1.799),
+		Vector2(-7.710, 2.517),
+		Vector2(-9.480, 3.358),
+		Vector2(-10.790, 4.202),
+		Vector2(-12.132, 5.161),
+	]
+	var prof: Array[Vector2] = [] # (z_local, y_local)
+	var first_z: float = (raw_profile[0].x + 3.746) * sz_k
+	prof.append(Vector2(first_z + 0.55, 0.0))
+	for rp: Vector2 in raw_profile:
+		prof.append(Vector2((rp.x + 3.746) * sz_k, maxf(0.02, rp.y * sy + y_shift)))
+
+	var cst := SurfaceTool.new()
+	cst.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(prof.size() - 1):
+		var p0 := prof[i]
+		var p1 := prof[i + 1]
+		var seg_n := Vector3(0.0, p0.x - p1.x, p1.y - p0.y).normalized()
+		# Top driving deck (CW looking down)
+		_quad_uv(cst, Vector3(-hw, p1.y, p1.x), Vector3(hw, p1.y, p1.x), Vector3(hw, p0.y, p0.x), Vector3(-hw, p0.y, p0.x), seg_n, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+		# Solid right (+X) and left (-X) side walls
+		_quad_uv(cst, Vector3(hw, p0.y, p0.x), Vector3(hw, p1.y, p1.x), Vector3(hw, y_bot, p1.x), Vector3(hw, y_bot, p0.x), Vector3.RIGHT, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+		_quad_uv(cst, Vector3(-hw, p1.y, p1.x), Vector3(-hw, p0.y, p0.x), Vector3(-hw, y_bot, p0.x), Vector3(-hw, y_bot, p1.x), Vector3.LEFT, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+
+	var p_front := prof[0]
+	var p_back := prof[prof.size() - 1]
+	# Solid back (-Z) and bottom (-Y) faces closing the ramp prism
+	_quad_uv(cst, Vector3(hw, p_back.y, p_back.x), Vector3(-hw, p_back.y, p_back.x), Vector3(-hw, y_bot, p_back.x), Vector3(hw, y_bot, p_back.x), Vector3.FORWARD, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+	_quad_uv(cst, Vector3(-hw, y_bot, p_back.x), Vector3(hw, y_bot, p_back.x), Vector3(hw, y_bot, p_front.x), Vector3(-hw, y_bot, p_front.x), Vector3.DOWN, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+	_quad_uv(cst, Vector3(-hw, p_front.y, p_front.x), Vector3(hw, p_front.y, p_front.x), Vector3(hw, y_bot, p_front.x), Vector3(-hw, y_bot, p_front.x), Vector3.BACK, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
+
+	var col_mesh := cst.commit()
+	var trimesh: ConcavePolygonShape3D = col_mesh.create_trimesh_shape()
+	trimesh.backface_collision = true
 	var col := CollisionShape3D.new()
-	var hull := ConvexPolygonShape3D.new()
-	hull.points = pts
-	col.shape = hull
+	col.shape = trimesh
 	col.position = pos
 	col.rotation.y = yaw
 	col_body.add_child(col)
 
 	var rnode := Node3D.new()
-	rnode.name = "WoodRamp"
+	rnode.name = "IndustrialStuntRamp"
 	rnode.position = pos
 	rnode.rotation.y = yaw
-	add_child(rnode)
+	add_child(rnode, true)
 
-	# Wedge visual using SurfaceTool with crisp timber planks
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Top slope quad: pts[4], pts[5], pts[1], pts[0]
-	var slope_n := Vector3(0.0, hl * 1.72, h).normalized()
-	_quad_uv(st, pts[4], pts[5], pts[1], pts[0], slope_n, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
-	# Back slope quad: pts[3], pts[2], pts[4], pts[5]
-	var back_n := Vector3(0.0, hl * 0.28, -h).normalized()
-	_quad_uv(st, pts[3], pts[2], pts[4], pts[5], back_n, Vector2(0, 0), Vector2(1, 0), Vector2(1, 0.3), Vector2(0, 0.3))
-	# Left & Right side faces (CW from outside so solid!)
-	st.set_normal(Vector3(-1, 0, 0)); st.set_uv(Vector2(0, 1)); st.add_vertex(pts[0])
-	st.set_normal(Vector3(-1, 0, 0)); st.set_uv(Vector2(1, 1)); st.add_vertex(pts[2])
-	st.set_normal(Vector3(-1, 0, 0)); st.set_uv(Vector2(0.85, 0)); st.add_vertex(pts[4])
-	st.set_normal(Vector3(1, 0, 0)); st.set_uv(Vector2(0, 1)); st.add_vertex(pts[1])
-	st.set_normal(Vector3(1, 0, 0)); st.set_uv(Vector2(0.85, 0)); st.add_vertex(pts[5])
-	st.set_normal(Vector3(1, 0, 0)); st.set_uv(Vector2(1, 1)); st.add_vertex(pts[3])
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	mi.material_override = _ramp_mat
-	rnode.add_child(mi)
+	var ramp_vis := STUNT_RAMP_MODEL.instantiate()
+	ramp_vis.name = "Model"
+	ramp_vis.scale = Vector3(sx, sy, sz_k)
+	ramp_vis.position = Vector3(0.078 * sx, y_shift, 3.746 * sz_k)
+	rnode.add_child(ramp_vis)
+	for child in ramp_vis.find_children("*", "MeshInstance3D", true, false):
+		var mi := child as MeshInstance3D
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 
-	# Clean solid timber side cheeks extruded inside wedge (CW outward faces)
-	var cheek_mat := StandardMaterial3D.new()
-	cheek_mat.albedo_color = Color("#6e4928")
-	cheek_mat.roughness = 0.86
-	for sx: float in [-1.0, 1.0]:
-		var cst := SurfaceTool.new()
-		cst.begin(Mesh.PRIMITIVE_TRIANGLES)
-		var x_in: float = sx * (hw - 0.34)
-		var x_out: float = sx * (hw + 0.08)
-		var t_front := Vector3(x_out, 0.04, hl)
-		var t_top := Vector3(x_out, h + 0.16, -hl * 0.72)
-		var t_back := Vector3(x_out, 0.04, -hl)
-		var i_front := Vector3(x_in, 0.04, hl)
-		var i_top := Vector3(x_in, h + 0.16, -hl * 0.72)
-		var i_back := Vector3(x_in, 0.04, -hl)
-		if sx > 0.0:
-			_quad_uv(cst, i_top, t_top, t_front, i_front, Vector3(0.0, 1.0, 0.25), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
-			_quad_uv(cst, t_top, i_top, i_back, t_back, Vector3(0.0, 0.5, -1.0), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
-			cst.set_normal(Vector3(1, 0, 0)); cst.add_vertex(t_front); cst.add_vertex(t_top); cst.add_vertex(t_back)
-		else:
-			_quad_uv(cst, t_top, i_top, i_front, t_front, Vector3(0.0, 1.0, 0.25), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
-			_quad_uv(cst, i_top, t_top, t_back, i_back, Vector3(0.0, 0.5, -1.0), Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1))
-			cst.set_normal(Vector3(-1, 0, 0)); cst.add_vertex(t_front); cst.add_vertex(t_back); cst.add_vertex(t_top)
-		var cmi := MeshInstance3D.new()
-		cmi.mesh = cst.commit()
-		cmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		cmi.material_override = cheek_mat
-		rnode.add_child(cmi)
-
-	_obstacle_boxes.append({"pos": pos, "yaw": yaw, "hx": hw + 2.0, "hz": hl + 2.0})
+	_obstacle_boxes.append({"pos": pos, "yaw": yaw, "hx": sz.x * 0.5 + 2.0, "hz": sz.z * 0.5 + 2.0})
 
 
 func _build_barrels(col_body: StaticBody3D) -> void:

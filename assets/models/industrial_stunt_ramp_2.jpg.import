@@ -2,18 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cb21juhpot3rj"
-path.s3tc="res://.godot/imported/wood_ramp.png-063c34afce786f2b2534e4fc569756c7.s3tc.ctex"
-path.etc2="res://.godot/imported/wood_ramp.png-063c34afce786f2b2534e4fc569756c7.etc2.ctex"
+uid="uid://c741vu5o30e50"
+path.s3tc="res://.godot/imported/industrial_stunt_ramp_2.jpg-ec88a1e02e123e9b0d136d8224fed35e.s3tc.ctex"
+path.etc2="res://.godot/imported/industrial_stunt_ramp_2.jpg-ec88a1e02e123e9b0d136d8224fed35e.etc2.ctex"
 metadata={
 "imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
+generator_parameters={
+"md5": "1d182821096ec6fb96491f3c18e5ba69"
+}
 
 [deps]
 
-source_file="res://assets/desert/wood_ramp.png"
-dest_files=["res://.godot/imported/wood_ramp.png-063c34afce786f2b2534e4fc569756c7.s3tc.ctex", "res://.godot/imported/wood_ramp.png-063c34afce786f2b2534e4fc569756c7.etc2.ctex"]
+source_file="res://assets/models/industrial_stunt_ramp_2.jpg"
+dest_files=["res://.godot/imported/industrial_stunt_ramp_2.jpg-ec88a1e02e123e9b0d136d8224fed35e.s3tc.ctex", "res://.godot/imported/industrial_stunt_ramp_2.jpg-ec88a1e02e123e9b0d136d8224fed35e.etc2.ctex"]
 
 [params]
 
@@ -23,12 +26,12 @@ compress/lossy_quality=0.7
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1
-compress/normal_map=0
+compress/normal_map=1
 compress/channel_pack=0
 mipmaps/generate=true
 mipmaps/limit=-1
-roughness/mode=0
-roughness/src_normal=""
+roughness/mode=1
+roughness/src_normal="res://assets/models/industrial_stunt_ramp_2.jpg"
 process/channel_remap/red=0
 process/channel_remap/green=1
 process/channel_remap/blue=2

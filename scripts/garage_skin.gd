@@ -12,8 +12,8 @@ static func flat(fill: Color, edge: Color, selected: bool = false, radius: int =
 	var s := UI.style(fill, edge, radius, 2 if selected else 1)
 	s.border_blend = true
 	if selected:
-		s.shadow_color = Color(0.0, 0.9, 1.0, 0.6)
-		s.shadow_size = 7
+		s.shadow_color = Color(0.0, 0.9, 1.0, 0.45)
+		s.shadow_size = 5
 	if angled:
 		s.skew = Vector2(0.22, 0.0)
 	return s
@@ -21,8 +21,8 @@ static func flat(fill: Color, edge: Color, selected: bool = false, radius: int =
 static func button(parent: Control, name: String, text: String, r: Rect2, cb: Callable, selected: bool = false, pt: int = 17, primary: bool = false) -> Button:
 	var b := UI.button(parent, name, text, r, cb, selected, pt, primary)
 	b.add_theme_font_override("font", UI.HEADING if primary else BOLD)
-	var fill := Color("#08e5ef") if primary else (Color("#087b89") if selected else INACTIVE)
-	var edge := NEON if primary or selected else OUTLINE
+	var fill := Color("#08e5ef") if primary else (Color(0.045, 0.125, 0.185, 0.92) if selected else INACTIVE)
+	var edge := Color("#2ff4ff") if (selected and not primary) else (NEON if primary else OUTLINE)
 	b.add_theme_stylebox_override("normal", flat(fill, edge, selected or primary, 9, primary))
 	b.add_theme_stylebox_override("hover", flat(fill.lightened(0.16), NEON, true, 9, primary))
 	b.add_theme_stylebox_override("pressed", flat(fill.darkened(0.18), Color.WHITE, true, 9, primary))

@@ -1703,7 +1703,7 @@ func _detonate_drone_bomb(blast_pos: Vector3, shooter: Kart3D) -> void:
 		if dist <= 16.0:
 			var dir := diff.normalized() if dist > 0.05 else Vector3.FORWARD
 			var k_blocked := k.has_power(GameConfig.PowerType.IRON_SHIELD)
-			k.apply_hit_3d(shooter, dir * 64.0 + Vector3(0.0, 13.0, 0.0), 19.0, true, false)
+			k.apply_hit_3d(shooter, dir * 54.0 + Vector3(0.0, 6.2, 0.0), 19.0, true, false)
 			if LanManager.is_online() and LanManager.is_host() and multiplayer.multiplayer_peer != null:
 				_rpc_hit_landed_fx.rpc(shooter.roster_idx if is_instance_valid(shooter) else -1, k.roster_idx, true, k_blocked)
 			if k_blocked:

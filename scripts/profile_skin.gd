@@ -123,7 +123,7 @@ static func collection_card(parent: Control, node_name: String, title: String, t
 	b.size = r.size
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.clip_contents = true
-	var bg := Color("#0b3a4b") if equipped else (Color("#0d2236") if unlocked else Color("#09131f"))
+	var bg := Color(0.045, 0.125, 0.185, 0.92) if equipped else (Color("#0d2236") if unlocked else Color("#09131f"))
 	var edge := Color("#22f3ff") if equipped else (Color("#346583") if unlocked else Color("#24374a"))
 	var bw := 2 if equipped else 1
 	b.add_theme_stylebox_override("normal", UI.style(bg, edge, 8, bw))
@@ -133,8 +133,8 @@ static func collection_card(parent: Control, node_name: String, title: String, t
 	b.pressed.connect(cb)
 	parent.add_child(b)
 
-	var label_h := 21.0
-	var art_r := Rect2(rim_pad, 4.0, r.size.x - rim_pad * 2.0, r.size.y - label_h - 6.0)
+	var label_h := 20.0
+	var art_r := Rect2(rim_pad, 21.0, r.size.x - rim_pad * 2.0, r.size.y - label_h - 23.0)
 	var art := UI.image_rect(b, tex, art_r, cover_art)
 	if not unlocked:
 		art.modulate = Color(0.45, 0.50, 0.62, 0.55)

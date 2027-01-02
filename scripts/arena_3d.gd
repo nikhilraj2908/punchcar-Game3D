@@ -787,9 +787,13 @@ func _build_l_barriers() -> void:
 
 	for sx in [-1.0, 1.0]:
 		for sz in [-1.0, 1.0]:
+			# Skip the diagonal quadrants where L-barriers overlap the Sky Deck overpass ramps.
+			if GameConfig.arena_index == 4 and sx == sz:
+				continue
 			var bx: float = float(sx) * 38.0
 			var bz: float = float(sz) * 34.0
 			var body := StaticBody3D.new()
+			body.name = "LBarrier_%d_%d" % [int(sx), int(sz)]
 			body.collision_layer = 1
 			body.collision_mask = 2
 			body.position = Vector3(bx, 0.0, bz)

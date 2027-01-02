@@ -406,7 +406,44 @@ func _ready() -> void:
 		sky_bot.hp = 16.0
 	sky_hud._process(0.016)
 	check(sky_hud._prev_marker_sig != bot_sig_before and sky_hud._hp_tier(0.16) == 0, "Rival critical HP updates screen-space badge signature and triggers low-HP danger tier")
+	var sky_ar: Arena3D = m_sky.arena
+	var no_overlap_barriers := sky_ar.geometry_root.find_child("LBarrier_1_1", true, false) == null and sky_ar.geometry_root.find_child("LBarrier_-1_-1", true, false) == null
+	var keep_clear_barriers := sky_ar.geometry_root.find_child("LBarrier_-1_1", true, false) != null and sky_ar.geometry_root.find_child("LBarrier_1_-1", true, false) != null
+	var sky_space := sky_ar.get_world_3d().direct_space_state
+	var clear_pos_hit := sky_space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(44.0, 10.0, 34.0), Vector3(44.0, -2.0, 34.0), 1))
+	var clear_neg_hit := sky_space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(-44.0, 10.0, -34.0), Vector3(-44.0, -2.0, -34.0), 1))
+	check(no_overlap_barriers and keep_clear_barriers and absf(float(clear_pos_hit["position"].y)) < 0.25 and absf(float(clear_neg_hit["position"].y)) < 0.25, "Sky Deck removes L-barriers overlapping diagonal bridge ramps while keeping clear side barriers")
 	m_sky.queue_free()
+	await get_tree().process_frame
+
+	# Desert compressed industrial_stunt_ramp.glb replacement & ramp climb physics checks
+	var ramp_glb := FileAccess.open("res://assets/models/industrial_stunt_ramp.glb", FileAccess.READ)
+	var ramp_bytes := ramp_glb.get_length() if ramp_glb != null else 0
+	check(ramp_bytes > 0 and ramp_bytes < 260000, "Compressed industrial_stunt_ramp.glb is compact (<260 KB)")
+	GameConfig.arena_index = 6
+	var ar_des := (load("res://scenes/Arena3D.tscn") as PackedScene).instantiate() as Arena3D
+	add_child(ar_des)
+	await get_tree().process_frame
+	var des_ramps: Array[Node] = ar_des.desert_entry.find_children("IndustrialStuntRamp*", "Node3D", false, false)
+	var des_wood: Array[Node] = ar_des.desert_entry.find_children("WoodRamp*", "Node3D", false, false)
+	check(des_ramps.size() == 2 and des_wood.is_empty(), "Desert arena uses 2 IndustrialStuntRamp instances instead of WoodRamp")
+	var des_kart: Kart3D = (load("res://scenes/Kart3D.tscn") as PackedScene).instantiate() as Kart3D
+	ar_des.add_child(des_kart)
+	des_kart.setup_kart("RampProbe", false, 0, 0, 0, 0, 0, 0)
+	des_kart.is_human_remote = true
+	des_kart.input_enabled = true
+	des_kart.global_position = Vector3(22.0, 0.35, -12.0)
+	des_kart.rotation = Vector3.ZERO
+	des_kart.speed = 34.0
+	des_kart._drive_vel = Vector3(0.0, 0.0, -34.0)
+	des_kart._drive_vel_ready = true
+	des_kart.apply_remote_input(1.6, 0.0, false, false, Vector2.ZERO, false)
+	var ramp_max_y := 0.0
+	for _rstep in 52:
+		await get_tree().physics_frame
+		ramp_max_y = maxf(ramp_max_y, des_kart.global_position.y)
+	check(ramp_max_y >= 2.8, "Kart smoothly drives up Desert curved industrial stunt ramp")
+	ar_des.queue_free()
 	GameConfig.arena_index = prev_arena
 	await get_tree().process_frame
 
