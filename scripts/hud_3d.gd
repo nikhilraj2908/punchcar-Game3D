@@ -369,13 +369,14 @@ func _process(delta: float) -> void:
 		var has_gun := is_instance_valid(player) and player.has_power(GameConfig.PowerType.MACHINE_GUN)
 		var has_spin := is_instance_valid(player) and player.has_power(GameConfig.PowerType.SPIN_360)
 		var held_p := player.held_power if is_instance_valid(player) else 0
+		var held_pulse := int(Time.get_ticks_msec() / 70) if held_p != 0 else 0
 		var q_charge := int(roundf((player._punch_charge if is_instance_valid(player) else 0.0) * 20.0))
 		var res_vis := is_instance_valid(_results_panel) and _results_panel.visible
 		var jkx := int(roundf(_joy_knob.x * 0.5))
 		var jky := int(roundf(_joy_knob.y * 0.5))
 		var turn_s := int(signf(player.turn_axis)) if is_instance_valid(player) else 0
 		var kb_rev := int(is_instance_valid(player) and player.reverse_held)
-		var sig := "%d|%d|%d,%d|%d|%d|%d|%d|%d|%d|%d|%d|%d" % [int(GameConfig.auto_accelerate), _joy_touch_id, jkx, jky, int(roundf(steer_vector.x * 10.0)), turn_s, int(punch_held), int(reverse_held), kb_rev, held_p, int(has_gun), int(has_spin), q_charge + int(res_vis) * 100]
+		var sig := "%d|%d|%d,%d|%d|%d|%d|%d|%d|%d|%d|%d|%d|%d" % [int(GameConfig.auto_accelerate), _joy_touch_id, jkx, jky, int(roundf(steer_vector.x * 10.0)), turn_s, int(punch_held), int(reverse_held), kb_rev, held_p, held_pulse, int(has_gun), int(has_spin), q_charge + int(res_vis) * 100]
 		if sig != _prev_controls_sig:
 			_prev_controls_sig = sig
 			_controls_layer.queue_redraw()
@@ -1433,17 +1434,18 @@ class LeaderboardView extends Control:
 	func _draw() -> void:
 		var w := size.x
 		var h := size.y
-		# Sleek dark frosted glass panel matching reference card
+		# Solid opaque dark navy panel matching top-right buttons so text always reads crisply
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.19, 0.21, 0.25, 0.72)
-		sb.border_color = Color(0.88, 0.91, 0.96, 0.42)
+		sb.bg_color = Color("#0c1d32")
+		sb.border_color = Color("#4d82b0")
 		sb.set_border_width_all(1)
 		sb.border_width_top = 2
 		sb.set_corner_radius_all(11)
-		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.28)
+		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
 		sb.shadow_size = 4
 		draw_style_box(sb, Rect2(Vector2.ZERO, Vector2(w, h)))
-		draw_line(Vector2(10.0, 2.0), Vector2(w - 10.0, 2.0), Color(1.0, 1.0, 1.0, 0.24), 1.2, true)
+		draw_line(Vector2(10.0, 2.0), Vector2(w - 10.0, 2.0), Color("#7cc2f2"), 1.2, true)
+		draw_line(Vector2(8.0, 43.0), Vector2(w - 8.0, 43.0), Color("#26537a"), 1.0, true)
 
 		# Header: glossy Nano Banana trophy + golden ordinal rank ("3rd / 6")
 		ART.icon(self, ART.TROPHY_GOLD, Vector2(44.0, 23.0), 34.0, Color.WHITE)
@@ -1475,7 +1477,7 @@ class LeaderboardView extends Control:
 			var has_sub := is_you and nm.to_upper() != "YOU"
 			var row_h := 34.0 if has_sub else 25.0
 			if (i % 2) == 1:
-				draw_rect(Rect2(2.0, y_top, w - 4.0, row_h), Color(0.05, 0.07, 0.13, 0.48))
+				draw_rect(Rect2(2.0, y_top, w - 4.0, row_h), Color("#132b47"))
 
 			var cy := y_top + row_h * 0.5
 			var bc := Vector2(19.0, cy)
@@ -1487,13 +1489,13 @@ class LeaderboardView extends Control:
 			draw_string(fnt, bc + Vector2(-rk_w * 0.5, float(rk_pt) * 0.36), rk_str, HORIZONTAL_ALIGNMENT_LEFT, -1, rk_pt, Color("#fffbeb"))
 
 			var disp_nm := ("YOU (%d%%)" % local_hp_pct) if (is_you and nm.to_upper() == "YOU") else nm
-			var nm_col := Color("#fde047") if is_you else Color("#f8fafc")
+			var nm_col := Color("#fde047") if is_you else Color("#ffffff")
 			var y_txt := (y_top + 14.0) if has_sub else (cy + 4.5)
-			draw_string(ART.BODY, Vector2(34.0, y_txt) + Vector2(1, 1), disp_nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0, 0, 0, 0.72))
+			draw_string(ART.BODY, Vector2(34.0, y_txt) + Vector2(1, 1), disp_nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0, 0, 0, 0.82))
 			draw_string(ART.BODY, Vector2(34.0, y_txt), disp_nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, nm_col)
 			var sc_w := fnt.get_string_size(sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
-			draw_string(fnt, Vector2(w - 11.0 - sc_w, y_txt) + Vector2(1, 1), sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0, 0, 0, 0.72))
-			draw_string(fnt, Vector2(w - 11.0 - sc_w, y_txt), sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f8fafc"))
+			draw_string(fnt, Vector2(w - 11.0 - sc_w, y_txt) + Vector2(1, 1), sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0, 0, 0, 0.82))
+			draw_string(fnt, Vector2(w - 11.0 - sc_w, y_txt), sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#ffffff"))
 			if has_sub:
 				var you_sub := "YOU (%d%%)" % local_hp_pct
 				draw_string(ART.BODY, Vector2(34.0, y_top + 28.0) + Vector2(1, 1), you_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0, 0, 0, 0.72))
@@ -1718,11 +1720,12 @@ class TouchOverlay extends Control:
 				_update_joy(ev.position)
 
 	func _on_down(idx: int, pos: Vector2) -> void:
+		var has_held_power: bool = is_instance_valid(hud.player) and hud.player.held_power != GameConfig.PowerType.NONE
 		if pos.distance_to(hud._punch_center) <= 116.0 and _punch_id == -1:
 			_punch_id = idx
 			hud.punch_held = true
-		elif pos.distance_to(hud._power_center) <= 68.0:
-			if is_instance_valid(hud.player) and hud.player.input_enabled:
+		elif has_held_power and pos.distance_to(hud._power_center) <= 68.0:
+			if hud.player.input_enabled:
 				if hud.player.remote_controlled:
 					hud.use_power_requested.emit()
 				else:
@@ -1870,22 +1873,47 @@ class TouchOverlay extends Control:
 			_draw_brake_pedal(revc, rev_active)
 		else:
 			var joy: Vector2 = hud._joy_center
-			draw_set_transform(joy*(1.0-sc),0,Vector2.ONE*sc)
-			_draw_translucent_rim(joy, 105.0, ART.CYAN, false)
+			var joy_active: bool = hud._joy_touch_id != -1
+			draw_set_transform(joy * (1.0 - sc), 0.0, Vector2.ONE * sc)
+			# Frosted pearl-white joystick matching reference image
+			var outer_r := 104.0
+			draw_circle(joy + Vector2(0.0, 2.5), outer_r + 5.0, Color(0.05, 0.08, 0.14, 0.18))
+			draw_circle(joy, outer_r, Color(0.92, 0.95, 0.98, 0.36 if joy_active else 0.28))
+			draw_arc(joy, outer_r, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, 0.86 if joy_active else 0.70), 2.4, true)
+			draw_arc(joy, outer_r - 3.0, -PI * 0.82, -PI * 0.18, 24, Color(1.0, 1.0, 1.0, 0.42), 1.8, true)
+			# 4 directional chevron arrows around outer ring (^, v, <, >)
+			var dir_vec: Vector2 = (hud._joy_knob - joy) / 48.0
 			for i in 4:
-				var direction := Vector2.RIGHT.rotated(i*PI/2)
-				draw_line(joy+direction*83,joy+direction*98,Color(0.38, 0.96, 1.0, 0.78),3,false)
-			draw_circle(joy, 54, Color(0.03, 0.08, 0.13, 0.34))
-			draw_arc(joy,54,0,TAU,32,Color(0.15, 0.41, 0.48, 0.65),1.3,false)
-			draw_line(joy,hud._joy_knob,Color(0.24,0.9,1,0.34),6,false)
-			_draw_translucent_rim(hud._joy_knob, 37.0, ART.CYAN, hud._joy_touch_id != -1)
-			ART.centered(self,"STEER",joy+Vector2(0,130),18, Color(0.94, 0.98, 1.0, 0.85))
+				var ang := float(i) * PI * 0.5
+				var d := Vector2.RIGHT.rotated(ang)
+				var p := Vector2(-d.y, d.x)
+				var ch_active := joy_active and d.dot(dir_vec) > 0.35
+				var ch_col := Color(1.0, 1.0, 1.0, 0.98 if ch_active else 0.76)
+				var ch_sh := Color(0.08, 0.12, 0.18, 0.22)
+				var tip := joy + d * 79.0
+				var a1 := joy + d * 68.0 + p * 11.5
+				var a2 := joy + d * 68.0 - p * 11.5
+				draw_polyline(PackedVector2Array([a1 + Vector2(0, 1.2), tip + Vector2(0, 1.2), a2 + Vector2(0, 1.2)]), ch_sh, 5.2, true)
+				draw_polyline(PackedVector2Array([a1, tip, a2]), ch_col, 4.0, true)
+				for pt_c in [a1, tip, a2]:
+					draw_circle(pt_c, 2.0, ch_col)
+			# Center pearl-white thumb knob
+			var knob: Vector2 = hud._joy_knob
+			var kr := 39.0
+			draw_circle(knob + Vector2(0.0, 2.5), kr + 3.0, Color(0.06, 0.10, 0.16, 0.22))
+			draw_circle(knob, kr, Color(1.0, 1.0, 1.0, 0.90 if joy_active else 0.80))
+			draw_circle(knob, kr - 4.5, Color(0.92, 0.95, 0.98, 0.82 if joy_active else 0.68))
+			draw_arc(knob, kr, 0.0, TAU, 36, Color(1.0, 1.0, 1.0, 0.96), 2.2, true)
+			draw_arc(knob, kr - 5.5, -PI * 0.84, -PI * 0.18, 20, Color(1.0, 1.0, 1.0, 0.68), 1.6, true)
 
 			var rev: Vector2 = hud._rev_center
-			draw_set_transform(rev*(1.0-sc),0,Vector2.ONE*sc)
-			_draw_translucent_rim(rev, 43.0, ART.AMBER, hud.reverse_held)
-			ART.icon(self,ART.REVERSE,rev-Vector2(0,6),46, Color(1.0, 1.0, 1.0, 0.95 if hud.reverse_held else 0.80))
-			ART.centered(self,"REV",rev+Vector2(0,29),13, Color(1.0, 0.98, 0.92, 0.95 if hud.reverse_held else 0.82))
+			draw_set_transform(rev * (1.0 - sc), 0.0, Vector2.ONE * sc)
+			var rev_on: bool = hud.reverse_held or (is_instance_valid(hud.player) and hud.player.reverse_held)
+			draw_circle(rev + Vector2(0.0, 2.0), 45.0, Color(0.06, 0.10, 0.16, 0.20))
+			draw_circle(rev, 43.0, Color(1.0, 0.90, 0.58, 0.46) if rev_on else Color(0.90, 0.95, 1.0, 0.26))
+			draw_arc(rev, 43.0, 0.0, TAU, 32, Color(1.0, 0.94, 0.68, 0.92) if rev_on else Color(1.0, 1.0, 1.0, 0.62), 2.4, true)
+			ART.icon(self, ART.REVERSE, rev - Vector2(0, 5), 42.0, Color(1.0, 1.0, 1.0, 0.96 if rev_on else 0.85))
+			ART.centered(self, "REV", rev + Vector2(0, 28), 12, Color(1.0, 0.98, 0.92, 0.95 if rev_on else 0.85))
 
 		var punch: Vector2 = hud._punch_center
 		draw_set_transform(punch*(1.0-sc),0,Vector2.ONE*sc)
@@ -1915,22 +1943,19 @@ class TouchOverlay extends Control:
 		ART.icon(self, ART.MACHINE_GUN if has_gun else ART.PUNCH, punch, 108 if not hud.punch_held else 98, Color(1.0, 1.0, 1.0, 0.98 if hud.punch_held else 0.92))
 
 		var held: int = hud.player.held_power if is_instance_valid(hud.player) else 0
-		var p_col := GameConfig.get_power_color(held) if held != 0 else Color("#f59e0b")
-		var pc: Vector2 = hud._power_center
-		draw_set_transform(pc*(1.0-sc),0,Vector2.ONE*sc)
-		var pwr_r := 46.0
-		draw_circle(pc, pwr_r + 3.0, Color(p_col.r, p_col.g, p_col.b, 0.28 if held != 0 else 0.16))
-		draw_circle(pc, pwr_r, Color(0.055, 0.14, 0.24, 0.88))
-		draw_arc(pc, pwr_r, 0, TAU, 32, p_col.lightened(0.18) if held != 0 else Color("#eab308"), 3.2, true)
-		draw_arc(pc, pwr_r - 5.5, 0, TAU, 28, Color("#fde68a") if held == 0 else Color(p_col.r, p_col.g, p_col.b, 0.55), 1.6, true)
-		_draw_lightning_bolt(pc, 42.0, Color("#facc15") if held == 0 else p_col.lightened(0.32))
-		if held != 0:
-			var held_name := String(GameConfig.POWERS.get(held, {}).get("name", GameConfig.get_power_name(held))).to_upper()
-			var pill_w := maxf(110.0, ART.HEADING.get_string_size(held_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0)
-			var pill_r := Rect2(pc.x - pill_w * 0.5, pc.y - 76.0, pill_w, 24.0)
-			draw_rect(pill_r, Color(0.035, 0.09, 0.17, 0.84))
-			draw_rect(pill_r, p_col, false, 1.8)
-			ART.centered(self, held_name, pc + Vector2(0.0, -60.0), 12, p_col.lightened(0.25))
+		if held != GameConfig.PowerType.NONE:
+			var p_col := GameConfig.get_power_color(held)
+			var pc: Vector2 = hud._power_center
+			var pulse := 0.5 + 0.5 * sin(float(Time.get_ticks_msec()) * 0.009)
+			draw_set_transform(pc * (1.0 - sc), 0.0, Vector2.ONE * sc)
+			var pwr_r := 48.0
+			# Highlighted glowing halo + double rim so collected gift power stands out clearly with icon only
+			draw_arc(pc, pwr_r + 6.0 + pulse * 2.5, 0.0, TAU, 40, Color(p_col.r, p_col.g, p_col.b, 0.26 + 0.20 * pulse), 5.0, true)
+			draw_arc(pc, pwr_r + 2.5, 0.0, TAU, 36, Color(1.0, 0.92, 0.45, 0.45 + 0.25 * pulse), 3.0, true)
+			draw_circle(pc, pwr_r, Color(0.055, 0.145, 0.265, 0.94))
+			draw_arc(pc, pwr_r, 0.0, TAU, 36, p_col.lightened(0.35), 3.4, true)
+			draw_arc(pc, pwr_r - 5.0, 0.0, TAU, 32, Color("#fde047"), 1.6, true)
+			ART.icon(self, ART.power_icon(held), pc, 68.0, Color.WHITE)
 
 		draw_set_transform(Vector2.ZERO)
 

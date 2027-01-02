@@ -129,6 +129,10 @@ var _rng := RandomNumberGenerator.new()
 var _time := 0.0
 var _skid_emit_timer := 0.0
 var _up_kick_timer := 0.0
+var _steep_stall_t := 0.0
+var _steep_climb_t := 0.0
+var _wall_fall_t := 0.0
+var _prev_phys_y := 0.0
 var _last_skid_pos := Vector3(99999.0, 0.0, 99999.0)
 var _last_skid_rl := Vector3(99999.0, 0.0, 99999.0)
 var _last_skid_rr := Vector3(99999.0, 0.0, 99999.0)
@@ -2424,13 +2428,35 @@ func _update_movement(delta: float) -> void:
 	forward.y = 0.0
 	forward = forward.normalized()
 
-	if throttle_input > 0.1:
+	if _wall_fall_t > 0.0:
+		_wall_fall_t = maxf(0.0, _wall_fall_t - delta)
+	var is_skate := _is_skatepark_arena()
+	var floor_y_now: float = get_floor_normal().y if is_on_floor() else 1.0
+	var real_vy := (global_position.y - _prev_phys_y) / maxf(delta, 0.001)
+	if is_skate:
+		var allow_snap := _wall_fall_t <= 0.0 and (floor_y_now >= 0.56 or real_vy > 4.5)
+		floor_stop_on_slope = floor_y_now >= 0.65 and _wall_fall_t <= 0.0
+		floor_snap_length = ((1.75 if is_player else 1.45) if allow_snap else 0.0)
+	if is_on_floor() and floor_y_now >= 0.78:
+		_steep_climb_t = 0.0
+		if floor_y_now >= 0.94 and _wall_fall_t > 0.0 and _wall_fall_t < 0.45:
+			_wall_fall_t = 0.0
+
+	var on_steep_climb: bool = is_on_floor() and floor_y_now < 0.56
+	if throttle_input > 0.1 and _wall_fall_t <= 0.0 and not on_steep_climb:
 		var tgt_spd := max_spd if is_human else max_spd * clampf(throttle_input, 0.25, 1.0)
 		if speed > tgt_spd:
 			speed = move_toward(speed, tgt_spd, (14.0 if is_human else 28.0) * delta)
 		else:
 			var accel := 58.0 if speed < 0.0 else (52.0 if sprint_active else 46.0)
 			speed = move_toward(speed, tgt_spd, accel * delta)
+	elif on_steep_climb and _wall_fall_t <= 0.0:
+		# Gravity fights uphill climbs on steep (>56 deg) walls just like real physics.
+		var grav_brake := GRAVITY * (0.34 if sprint_active else 0.78) * clampf(1.0 - floor_y_now, 0.35, 1.0)
+		speed = move_toward(speed, 0.0, grav_brake * delta)
+	elif _wall_fall_t > 0.0 and not (is_on_floor() and floor_y_now >= 0.94):
+		# Let gravity brake uphill engine push and roll the kart back down steep walls.
+		speed = move_toward(speed, -7.5, 48.0 * delta)
 	elif throttle_input < -0.1:
 		var decel := (40.0 if on_ice else 58.0) if speed > 0.0 else (28.0 if on_ice else 40.0)
 		speed = move_toward(speed, max_rev, decel * delta)
@@ -2463,12 +2489,51 @@ func _update_movement(delta: float) -> void:
 		var flat_dir := (_drive_vel / drive_spd) if drive_spd > 0.05 else forward
 		var slope_proj := flat_dir - fn * flat_dir.dot(fn)
 		var slope_dir := slope_proj.normalized() if slope_proj.length_squared() > 0.002 else forward
-		if velocity.y > maxf(slope_dir.y * drive_spd, 0.0) + 7.5:
+		var is_steep_wall := fn.y < 0.56
+		var sloped_stuck := fn.y < 0.82 and global_position.y > 1.4 and (real_vy < 2.2 or (is_on_wall() and real_vy < 6.0))
+		if _wall_fall_t > 0.0 and fn.y < 0.94:
+			# Active gravity slide-back off a steep/vertical wall.
+			var peel := Vector3(fn.x, 0.0, fn.z)
+			var peel_dir := peel.normalized() if peel.length_squared() > 0.001 else -forward
+			velocity.x = lerpf(velocity.x, peel_dir.x * 11.5, minf(delta * 8.0, 1.0))
+			velocity.z = lerpf(velocity.z, peel_dir.z * 11.5, minf(delta * 8.0, 1.0))
+			velocity.y = minf(velocity.y, -3.5) - GRAVITY * 1.15 * delta
+			_drive_vel = _drive_vel.lerp(peel_dir * 8.5, minf(delta * 8.0, 1.0))
+		elif is_steep_wall or sloped_stuck:
+			_steep_climb_t += delta
+			var climb_limit := 0.72 if (sprint_active or speed >= 25.0) else 0.36
+			var fast_entry := is_steep_wall and real_vy >= 4.0 and speed > 8.0 and _steep_climb_t < climb_limit
+			if fast_entry:
+				# Coast upward on real incoming ramp speed while gravity steadily bleeds speed.
+				_steep_stall_t = maxf(0.0, _steep_stall_t - delta)
+				velocity = slope_dir * maxf(speed, 0.0) - fn * (minf(speed * 0.22, 4.5) * clampf(fn.y * 1.4, 0.25, 1.0))
+				if slope_dir.y > 0.45 and speed > 14.0:
+					velocity += forward * minf(speed * 0.28, 6.2)
+			else:
+				_steep_stall_t += delta
+				if _steep_stall_t < 0.16 and not is_on_wall() and fn.y >= 0.56:
+					velocity.x = horiz.x
+					velocity.z = horiz.z
+					velocity.y -= GRAVITY * delta
+				else:
+					# Stalled on steep slope or tall wall: release grip and let gravity pull the car back down.
+					_wall_fall_t = 0.62
+					_steep_stall_t = 0.0
+					floor_stop_on_slope = false
+					floor_snap_length = 0.0
+					var peel := Vector3(fn.x, 0.0, fn.z)
+					var peel_dir := peel.normalized() if peel.length_squared() > 0.001 else -forward
+					speed = -7.5
+					_drive_vel = peel_dir * 8.5
+					velocity = peel_dir * 11.5 + Vector3(0.0, -5.0, 0.0)
+		elif velocity.y > maxf(slope_dir.y * drive_spd, 0.0) + 7.5:
+			_steep_stall_t = maxf(0.0, _steep_stall_t - delta * 3.0)
 			velocity.x = horiz.x
 			velocity.z = horiz.z
 			velocity.y -= GRAVITY * delta
-		elif fn.y < 0.992 and drive_spd > 0.2:
-			# Align thrust along steep/curved skate ramps and gently keep tires hugging transitions.
+		elif fn.y < 0.992 and drive_spd > 0.2 and not is_on_wall():
+			_steep_stall_t = maxf(0.0, _steep_stall_t - delta * 3.0)
+			# Align thrust along driveable slopes/curved skate ramps and gently keep tires hugging transitions.
 			var climb_vel := slope_dir * drive_spd
 			var kb_flat := Vector3(knockback_vel.x, 0.0, knockback_vel.z)
 			velocity = climb_vel + kb_flat - fn * (minf(drive_spd * 0.26, 5.5) * clampf(fn.y * 1.4, 0.2, 1.0))
@@ -2476,13 +2541,16 @@ func _update_movement(delta: float) -> void:
 				# Forward lip carry helps crest onto the upper concrete deck instead of launching backwards.
 				velocity += forward * minf(drive_spd * 0.36, 7.8)
 		else:
+			_steep_stall_t = maxf(0.0, _steep_stall_t - delta * 3.0)
 			velocity.x = horiz.x
 			velocity.z = horiz.z
 			velocity.y -= GRAVITY * delta
 	else:
+		_steep_stall_t = maxf(0.0, _steep_stall_t - delta * 2.0)
 		velocity.x = horiz.x
 		velocity.z = horiz.z
 		velocity.y -= GRAVITY * delta
+	_prev_phys_y = global_position.y
 	var pre_horiz := Vector3(velocity.x, 0.0, velocity.z)
 	move_and_slide()
 	Arena3D.enforce_outer_bounds(self)
@@ -2496,7 +2564,19 @@ func _update_movement(delta: float) -> void:
 			if is_player and _crash_fx_cooldown <= 0.0 and (-wn_norm).dot(pre_horiz) > 20.5:
 				_crash_fx_cooldown = 0.75
 				crash_impact_3d.emit(global_position - wn_norm * 1.1, true)
-			if speed > 0.0 and (-wn_norm).dot(forward) > 0.45:
+			if global_position.y > 2.2 and (not is_on_floor() or get_floor_normal().y < 0.78) and (-wn_norm).dot(forward) > 0.35:
+				_steep_stall_t += delta
+				if _steep_stall_t >= 0.18 or real_vy < 2.5:
+					# Tall vertical wall stopped upward progress: push out cleanly and let gravity drop the car down.
+					_wall_fall_t = maxf(_wall_fall_t, 0.62)
+					_steep_stall_t = 0.0
+					floor_snap_length = 0.0
+					speed = minf(speed, -6.5)
+					_drive_vel = wn_norm * 8.5
+					velocity.x = wn_norm.x * 10.5
+					velocity.z = wn_norm.z * 10.5
+					velocity.y = minf(velocity.y, -4.0)
+			elif speed > 0.0 and (-wn_norm).dot(forward) > 0.45:
 				var slide_fwd := maxf(0.0, Vector2(post_drive.x, post_drive.z).dot(Vector2(forward.x, forward.z)))
 				speed = lerpf(speed, maxf(slide_fwd, 4.5), minf(delta * 10.0, 1.0))
 	_check_and_emit_skid(delta, forward, prev_speed, prev_yaw, (reverse_held or throttle_input < -0.1))
@@ -2803,12 +2883,13 @@ func _update_wheels_and_visuals(delta: float) -> void:
 			_body_root.position.y = lerpf(_body_root.position.y, 0.0, delta * 10.0)
 		var pitch := 0.0
 		var roll := 0.0
-		if is_on_floor():
+		if is_on_floor() and _wall_fall_t <= 0.0:
 			var fn := get_floor_normal()
 			if fn.y <= 0.999:
 				var normal := transform.basis.inverse() * fn
-				pitch = atan2(normal.z, normal.y)
-				roll = -atan2(normal.x, normal.y)
+				var max_tilt := 0.92 if _is_skatepark_arena() else 0.75
+				pitch = clampf(atan2(normal.z, maxf(normal.y, 0.25)), -max_tilt, max_tilt)
+				roll = clampf(-atan2(normal.x, maxf(normal.y, 0.25)), -0.75, 0.75)
 		if body_idx == 1 or CYBER_PILOT.presentation_enabled():
 			var accel_visual := clampf((speed-_previous_visual_speed)/maxf(delta,0.006),-18,18)
 			_previous_visual_speed = speed

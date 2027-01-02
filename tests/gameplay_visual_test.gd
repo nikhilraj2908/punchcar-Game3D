@@ -119,6 +119,13 @@ func _ready() -> void:
 	player.input_enabled=true
 	match_node.playing = true
 	match_node.countdown_timer = 0.0
+	player.held_power = GameConfig.PowerType.NONE
+	hud._controls_layer._on_down(6, hud._power_center)
+	var icons_distinct := HUD_ART.power_icon(GameConfig.PowerType.SPIN_360) != HUD_ART.power_icon(GameConfig.PowerType.DRONE_PUNCH) and HUD_ART.power_icon(GameConfig.PowerType.MACHINE_GUN) == HUD_ART.MACHINE_GUN
+	for pt_chk in GameConfig.POWER_ORDER:
+		if HUD_ART.power_icon(int(pt_chk)) == null:
+			icons_distinct = false
+	check(player.active_power == GameConfig.PowerType.NONE and icons_distinct, "power button ignores empty clicks and provides distinct icon per gift power")
 	match_node.arena.mystery_collected.emit(player, GameConfig.PowerType.BULLDOZER)
 	await get_tree().process_frame
 	check(player.held_power == GameConfig.PowerType.BULLDOZER and hud._power_toast.visible and hud._power_toast_name.text == "BULLDOZER BLADE", "power pickup toast displays collected power name")
@@ -281,6 +288,29 @@ func _ready() -> void:
 	var sp_space := sp_arena.get_world_3d().direct_space_state
 	var sp_up := sp_space.intersect_ray(PhysicsRayQueryParameters3D.create(sp_kart.global_position + Vector3(0, 0.8, 0), sp_kart.global_position + Vector3(0, 25.0, 0), 1))
 	check(sp_kart.global_position.y > 14.5 and sp_up.is_empty() and absf(sp_kart.global_position.x) <= 150.5 and absf(sp_kart.global_position.z) <= 126.5, "Skate Park kart climbs graffiti wall without entering underneath or outside")
+	var tall_wall_kart: Kart3D = (load("res://scenes/Kart3D.tscn") as PackedScene).instantiate() as Kart3D
+	sp_arena.add_child(tall_wall_kart)
+	tall_wall_kart.setup_kart("WallGravity", false, 0, 0, 0, 0, 0, 0)
+	tall_wall_kart.is_human_remote = true
+	tall_wall_kart.input_enabled = true
+	tall_wall_kart.global_position = Vector3(70.0, 0.5, -45.0)
+	tall_wall_kart.rotation = Vector3(0.0, -PI * 0.5, 0.0)
+	tall_wall_kart.speed = 23.5
+	tall_wall_kart._drive_vel = Vector3(23.5, 0.0, 0.0)
+	tall_wall_kart._drive_vel_ready = true
+	tall_wall_kart.apply_remote_input(1.0, 0.0, false, false, Vector2.ZERO, false)
+	var wall_peak_y := 0.0
+	var wall_min_after := 999.0
+	var wall_stuck := 0
+	for ws in 200:
+		await get_tree().physics_frame
+		wall_peak_y = maxf(wall_peak_y, tall_wall_kart.global_position.y)
+		if ws > 90:
+			wall_min_after = minf(wall_min_after, tall_wall_kart.global_position.y)
+			if tall_wall_kart.global_position.y > 3.5 and absf(tall_wall_kart.velocity.y) < 1.5 and tall_wall_kart.is_on_floor() and tall_wall_kart.get_floor_normal().y < 0.7:
+				wall_stuck += 1
+	check(wall_peak_y > 3.5 and wall_min_after < 1.2 and wall_stuck <= 3, "Skate Park tall vertical wall pulls stalled normal-speed kart back down via gravity")
+	tall_wall_kart.queue_free()
 	var has_punch_car_tag := false
 	var has_alogic_tag := false
 	for g_n in sp_arena.skate_entry.find_children("*", "MeshInstance3D", true, false):
