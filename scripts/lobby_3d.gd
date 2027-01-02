@@ -67,6 +67,9 @@ var _fleet_scroll_x := 0.0
 var _wheel_scroll_x := 0.0
 var _prof_fleet_scroll_x := 0.0
 var _prof_wheel_scroll_x := 0.0
+var _prof_cat := 0
+var _prof_dropdown_open := false
+var _prof_card_scroll_x := 0.0
 var _arena_scroll_x := 0.0
 var _match_dropdown := ""
 var _powers_modal_open := false
@@ -111,6 +114,9 @@ func _ready() -> void:
 	_room_name_draft = "%s's Arena" % GameConfig.player_name
 	_build_3d_stage()
 	_rebuild_ui()
+	AdManager.hide_banner()
+	AdManager.preload_native_ad()
+	AdManager.preload_rewarded()
 	get_viewport().size_changed.connect(_on_resized)
 	LanManager.rooms_changed.connect(_on_lan_rooms_changed)
 	LanManager.room_state_changed.connect(_on_lan_state_changed)
@@ -182,6 +188,8 @@ func _sync_garage_stage_rect() -> void:
 	var w: float = m["w"]
 	var left: float = m["left"]
 	var y: float = m["y"]
+	if _page != 3:
+		_prof_dropdown_open = false
 	if _page == 0:
 		var stage_w := minf(w * 0.72, 940.0)
 		_garage_svc.position = Vector2((w - stage_w) * 0.5 + 32.0, y + 108.0)
@@ -370,6 +378,8 @@ func _sync_stage_camera() -> void:
 		return
 	var chassis: Dictionary = GameConfig.CHASSIS[clampi(GameConfig.body_index, 0, GameConfig.CHASSIS.size() - 1)]
 	var is_muscle := int(chassis.get("model_idx", -1)) == 9
+	if _page != 3:
+		_prof_dropdown_open = false
 	if _page == 0:
 		_stage_camera.fov = 35.5
 		_stage_camera.look_at_from_position(Vector3(0.0, 4.6, 12.4), Vector3(0.0, 1.15, 0.0), Vector3.UP)
@@ -501,6 +511,8 @@ func _rebuild_ui() -> void:
 	_garage_backdrop.visible = (_page == 0 or _page == 1 or _page == 3 or _page == 4)
 	_dragging = false
 	_touch_index = -1
+	if _page != 3:
+		_prof_dropdown_open = false
 	if _page == 0:
 		_turntable_yaw = 2.32
 		_preview_kart.rotation.y = _turntable_yaw
@@ -882,6 +894,15 @@ func _build_home_modal() -> void:
 			_home_modal = ""
 			_rebuild_ui()
 		, 17)
+	elif _home_modal == "daily" and GameConfig.daily_claimed:
+		BUTTONS.slate_button(_ui_root, "WatchAdCoinsButton", "+50 COINS (AD)", Rect2(mx + 40.0, my + mh - 74.0, 220.0, 48.0), func():
+			AdManager.show_rewarded(func(_amt: int, _tp: String):
+				GameConfig.coins += 50
+				GameConfig.save_progress()
+				Sound3D.play_pickup()
+				_rebuild_ui()
+			)
+		, 15)
 	elif _home_modal == "settings":
 		UI.label(_ui_root, "PLAYER NAME", Rect2(mx + 26.0, my + 98.0, 180.0, 22), 13, Color("#93c5fd"), true)
 		var pname := _styled_line_edit(Rect2(mx + 26.0, my + 122.0, mw - 180.0, 38.0), _name_draft, "Enter driver name")
@@ -2221,24 +2242,23 @@ func _build_profile_header() -> void:
 	var y: float = m["y"]
 	UI.rect(_ui_root, Rect2(0.0, y, w, 52.0), Color("#071320"))
 	GARAGE.rule(_ui_root, Rect2(0.0, y + 50.0, w, 2.0), Color("#1b8eb0"))
-	BUTTONS.slate_button(_ui_root, "BackToLobbyButton", "«  BACK TO LOBBY", Rect2(18.0, y + 8.0, 176.0, 36.0), func():
+	BUTTONS.slate_button(_ui_root, "BackToLobbyButton", "◀  BACK TO LOBBY", Rect2(18.0, y + 8.0, 174.0, 34.0), func():
+		_prof_dropdown_open = false
 		_page = 0
 		_rebuild_ui()
-	, 14)
+	, 13)
 	var cx := w * 0.5
-	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 295.0, y), Vector2(cx + 295.0, y), Vector2(cx + 265.0, y + 50.0), Vector2(cx - 265.0, y + 50.0)]), Color("#0f2334"))
-	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx - 295.0, y), Vector2(cx - 289.0, y), Vector2(cx - 260.0, y + 50.0), Vector2(cx - 266.0, y + 50.0)]), GARAGE.AMBER)
-	GARAGE.polygon(_ui_root, PackedVector2Array([Vector2(cx + 289.0, y), Vector2(cx + 295.0, y), Vector2(cx + 266.0, y + 50.0), Vector2(cx + 260.0, y + 50.0)]), GARAGE.AMBER)
-	UI.label(_ui_root, "PUNCH CAR /", Rect2(cx - 268.0, y + 4.0, 212.0, 42.0), 20, GARAGE.WHITE, true, HORIZONTAL_ALIGNMENT_RIGHT)
-	UI.label(_ui_root, "PLAYER PROFILE", Rect2(cx - 46.0, y + 4.0, 306.0, 42.0), 20, GARAGE.AMBER, true, HORIZONTAL_ALIGNMENT_LEFT)
-	var coin_p := HOME.panel(_ui_root, Rect2(w - 208.0, y + 8.0, 190.0, 36.0), 8)
-	HOME.coin_icon(coin_p, Rect2(8.0, 4.0, 28.0, 28.0))
-	UI.label(coin_p, "%s COINS" % PROFILE.fmt_num(GameConfig.coins), Rect2(42.0, 4.0, 142.0, 28.0), 16, Color("#fbbf24"), true)
-	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(w - 146.0, y + 56.0, 128.0, 26.0), func():
+	UI.label(_ui_root, "PUNCH CAR", Rect2(cx - 280.0, y + 4.0, 214.0, 42.0), 21, Color("#f59e0b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
+	UI.label(_ui_root, "/", Rect2(cx - 64.0, y + 4.0, 22.0, 42.0), 21, Color("#94a3b8"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	UI.label(_ui_root, "PLAYER PROFILE", Rect2(cx - 40.0, y + 4.0, 310.0, 42.0), 21, Color("#67e8f9"), true, HORIZONTAL_ALIGNMENT_LEFT)
+	var coin_p := UI.panel(_ui_root, Rect2(w - 208.0, y + 8.0, 188.0, 34.0), Color(0.24, 0.18, 0.06, 0.85), Color("#c6942c"), 9, 1)
+	HOME.coin_icon(coin_p, Rect2(8.0, 3.0, 28.0, 28.0))
+	UI.label(coin_p, "%s COINS" % PROFILE.fmt_num(GameConfig.coins), Rect2(42.0, 3.0, 140.0, 28.0), 15, Color("#fbbf24"), true)
+	BUTTONS.slate_button(_ui_root, "SoundButton", "SOUND: " + ("OFF" if GameConfig.muted else "ON"), Rect2(w - 148.0, y + 56.0, 124.0, 26.0), func():
 		GameConfig.muted = not GameConfig.muted
 		GameConfig.save_progress()
 		_rebuild_ui()
-	, 12)
+	, 11)
 
 
 func _build_profile_page() -> void:
@@ -2246,82 +2266,83 @@ func _build_profile_page() -> void:
 	var w: float = m["w"]
 	var h: float = m["h"]
 	var y: float = m["y"]
-	# Atmospheric dark navy glaze over the garage art so glass cards stay legible.
-	UI.rect(_ui_root, Rect2(0.0, y + 52.0, w, maxf(668.0, h - y - 52.0)), Color(0.016, 0.048, 0.092, 0.72))
+	UI.rect(_ui_root, Rect2(0.0, y + 52.0, w, maxf(668.0, h - y - 52.0)), Color(0.015, 0.044, 0.086, 0.80))
 
 	var lx := 24.0
 	var gap := 18.0
-	var lw := clampf(w * 0.305, 386.0, 440.0)
+	var lw := clampf(w * 0.308, 390.0, 416.0)
 	var rx := lx + lw + gap
 	var rw := w - rx - 24.0
 	var py := y + 88.0
-	var ph := 612.0
+	var ph := 606.0
 
-	# Left Panel: Driver Identity, XP Progress, Coin Wallet, 6 Career Stats, Actions.
-	UI.panel(_ui_root, Rect2(lx, py, lw, ph), Color(0.024, 0.066, 0.122, 0.92), Color("#2e6d92"), 12, 2)
-	GARAGE.rule(_ui_root, Rect2(lx + 40.0, py, lw - 80.0, 2.0), Color("#22e6f5"))
-	GARAGE.rule(_ui_root, Rect2(lx + 40.0, py + ph - 2.0, lw - 80.0, 2.0), Color("#22e6f5"))
+	# Left Panel: Driver Identity, XP Progress, Total Wallet, 6 Career Stats, Summary, Actions.
+	UI.panel(_ui_root, Rect2(lx, py, lw, ph), Color(0.024, 0.064, 0.118, 0.94), Color("#2d6386"), 12, 1)
+	GARAGE.rule(_ui_root, Rect2(lx + 42.0, py, lw - 84.0, 2.0), Color("#22e6f5"))
+	GARAGE.rule(_ui_root, Rect2(lx + 42.0, py + ph - 2.0, lw - 84.0, 2.0), Color("#22e6f5"))
 
 	PROFILE.hex_avatar(_ui_root, Rect2(lx + 16.0, py + 12.0, 82.0, 82.0), GameConfig.avatar_index)
-	UI.label(_ui_root, GameConfig.player_name, Rect2(lx + 108.0, py + 14.0, lw - 124.0, 28.0), 22, Color("#ffffff"), true)
-	UI.label(_ui_root, GameConfig.get_rank_title(), Rect2(lx + 108.0, py + 44.0, lw - 124.0, 18.0), 12, Color("#7dd3fc"), true)
+	UI.label(_ui_root, GameConfig.player_name, Rect2(lx + 108.0, py + 14.0, lw - 124.0, 28.0), 23, Color("#ffffff"), true)
+	UI.label(_ui_root, GameConfig.get_rank_title(), Rect2(lx + 108.0, py + 44.0, lw - 124.0, 18.0), 12, Color("#38bdf8"), true)
 	var arena_tag := String(GameConfig.ARENAS[clampi(GameConfig.arena_index, 0, GameConfig.ARENAS.size() - 1)]["id"]).to_upper()
-	UI.label(_ui_root, "[%s]" % arena_tag, Rect2(lx + 108.0, py + 64.0, lw - 124.0, 18.0), 11, Color("#93c5fd"))
-	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 102.0, lw - 28.0, 1.0), Color("#2a5774"))
+	UI.label(_ui_root, "[%s]" % arena_tag, Rect2(lx + 108.0, py + 64.0, lw - 124.0, 18.0), 11, Color("#94a3b8"))
+	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 102.0, lw - 28.0, 1.0), Color("#234e6b"))
 
 	HOME.shield_badge(_ui_root, Rect2(lx + 18.0, py + 110.0, 56.0, 62.0), GameConfig.player_level)
 	UI.label(_ui_root, "%s / %s XP" % [PROFILE.fmt_num(GameConfig.player_xp), PROFILE.fmt_num(GameConfig.player_xp_max)], Rect2(lx + 84.0, py + 109.0, lw - 100.0, 24.0), 18, Color("#ffffff"), true)
-	var xp_track := UI.panel(_ui_root, Rect2(lx + 84.0, py + 137.0, lw - 102.0, 13.0), Color(0.03, 0.08, 0.14, 0.95), Color("#366b8e"), 6, 1)
+	var xp_track := UI.panel(_ui_root, Rect2(lx + 84.0, py + 137.0, lw - 102.0, 12.0), Color(0.03, 0.08, 0.14, 0.95), Color("#326688"), 6, 1)
 	var xp_frac := clampf(float(GameConfig.player_xp) / maxf(1.0, float(GameConfig.player_xp_max)), 0.0, 1.0)
-	UI.rect(xp_track, Rect2(2.0, 2.0, maxf(6.0, (lw - 106.0) * xp_frac), 9.0), Color("#22e6f5"))
-	var next_txt := "NEXT LEVEL: %s" % GameConfig.get_next_level_unlock_text()
+	UI.rect(xp_track, Rect2(2.0, 2.0, maxf(6.0, (lw - 106.0) * xp_frac), 8.0), Color("#22e6f5"))
+	var next_txt := GameConfig.get_next_level_unlock_text()
 	var next_w := lw - 100.0
 	var next_pt := 10
-	while UI.HEADING.get_string_size(next_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, next_pt).x > next_w and next_pt > 7:
+	var next_line := "%s  NEXT LEVEL" % next_txt
+	while UI.HEADING.get_string_size(next_line, HORIZONTAL_ALIGNMENT_LEFT, -1, next_pt).x > next_w and next_pt > 7:
 		next_pt -= 1
-	var next_lbl := UI.label(_ui_root, next_txt, Rect2(lx + 84.0, py + 154.0, next_w, 18.0), next_pt, Color("#fbbf24"), true)
+	var next_lbl := UI.label(_ui_root, next_line, Rect2(lx + 84.0, py + 153.0, next_w, 18.0), next_pt, Color("#fbbf24"), true)
 	next_lbl.clip_text = true
-	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 180.0, lw - 28.0, 1.0), Color("#2a5774"))
 
-	HOME.coin_icon(_ui_root, Rect2(lx + 20.0, py + 188.0, 40.0, 40.0))
-	UI.label(_ui_root, "TOTAL WALLET:", Rect2(lx + 72.0, py + 185.0, lw - 88.0, 16.0), 10, Color("#9bb8ce"), true)
-	UI.label(_ui_root, "%s COINS" % PROFILE.fmt_num(GameConfig.coins), Rect2(lx + 72.0, py + 202.0, lw - 88.0, 26.0), 21, Color("#ffca50"), true)
-	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 236.0, lw - 28.0, 1.0), Color("#2a5774"))
+	# Highlighted Total Wallet Gold Card
+	UI.panel(_ui_root, Rect2(lx + 16.0, py + 186.0, lw - 32.0, 60.0), Color(0.24, 0.18, 0.06, 0.72), Color("#b98d2e"), 10, 1)
+	HOME.coin_icon(_ui_root, Rect2(lx + 28.0, py + 196.0, 40.0, 40.0))
+	UI.label(_ui_root, "TOTAL WALLET:", Rect2(lx + 78.0, py + 192.0, lw - 108.0, 16.0), 10, Color("#cbd5e1"), true)
+	UI.label(_ui_root, "%s COINS" % PROFILE.fmt_num(GameConfig.coins), Rect2(lx + 78.0, py + 209.0, lw - 108.0, 28.0), 22, Color("#facc15"), true)
 
 	var summary := GameConfig.get_collection_summary()
 	var sw := (lw - 32.0 - 10.0) * 0.5
-	var sh := 70.0
+	var sh := 68.0
 	var s_gap := 9.0
-	var sy0 := py + 246.0
+	var sy0 := py + 258.0
 	var win_rate := GameConfig.get_win_rate_pct()
 	var streak_val := "%d WIN%s" % [GameConfig.best_win_streak, "" if GameConfig.best_win_streak == 1 else "S"]
 	var stats := [
-		["matches", "TOTAL MATCHES", PROFILE.fmt_num(GameConfig.total_matches), ""],
-		["wins", "WINS", PROFILE.fmt_num(GameConfig.total_wins), "(%d%%)" % win_rate],
-		["kos", "TOTAL KOs", PROFILE.fmt_num(GameConfig.total_kos), ""],
-		["damage", "DAMAGE DEALT", PROFILE.fmt_num(GameConfig.total_damage_dealt), ""],
-		["streak", "BEST STREAK", streak_val, ""],
-		["car", "FAVORITE CAR", GameConfig.get_favorite_car_name().to_upper(), ""],
+		["matches", "TOTAL MATCHES", PROFILE.fmt_num(GameConfig.total_matches), "", "#7dd3fc"],
+		["wins", "WINS", PROFILE.fmt_num(GameConfig.total_wins), "(%d%%)" % win_rate, "#fbbf24"],
+		["kos", "TOTAL KOs", PROFILE.fmt_num(GameConfig.total_kos), "", "#e2e8f0"],
+		["damage", "DAMAGE DEALT", PROFILE.fmt_num(GameConfig.total_damage_dealt), "", "#fb923c"],
+		["streak", "BEST STREAK", streak_val, "", "#fb923c"],
+		["car", "FAVORITE CAR", GameConfig.get_favorite_car_name().to_upper(), "", "#fdba74"],
 	]
 	for i in stats.size():
 		var col_i := i % 2
 		var row_i := int(i / 2.0)
 		var st_arr: Array = stats[i]
 		var tr := Rect2(lx + 16.0 + float(col_i) * (sw + 10.0), sy0 + float(row_i) * (sh + s_gap), sw, sh)
-		PROFILE.stat_tile(_ui_root, tr, String(st_arr[0]), String(st_arr[1]), String(st_arr[2]), String(st_arr[3]))
+		PROFILE.stat_tile(_ui_root, tr, String(st_arr[0]), String(st_arr[1]), String(st_arr[2]), String(st_arr[3]), String(st_arr[4]))
 
 	var perk_pts := GameConfig.perk_armor + GameConfig.perk_power + GameConfig.perk_nitro + GameConfig.shop_tuning_bonus + GameConfig.perk_bounty
-	UI.panel(_ui_root, Rect2(lx + 16.0, py + 492.0, lw - 32.0, 34.0), Color("#081626"), Color("#264d6a"), 7, 1)
-	UI.label(_ui_root, "PAINTS: %d/%d  •  PERKS: %d/12  •  STREAK NOW: %d" % [int(summary["paints"]), GameConfig.PAINTS.size(), perk_pts, GameConfig.current_win_streak], Rect2(lx + 22.0, py + 495.0, lw - 44.0, 28.0), 11, Color("#93c5fd"), true, HORIZONTAL_ALIGNMENT_CENTER)
-	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 536.0, lw - 28.0, 1.0), Color("#2a5774"))
+	UI.panel(_ui_root, Rect2(lx + 16.0, py + 490.0, lw - 32.0, 34.0), Color("#081726"), Color("#244c6b"), 8, 1)
+	UI.label(_ui_root, "PAINTS: %d/%d  •  PERKS: %d/12  •  STREAK NOW: %d" % [int(summary["paints"]), GameConfig.PAINTS.size(), perk_pts, GameConfig.current_win_streak], Rect2(lx + 22.0, py + 493.0, lw - 44.0, 28.0), 11, Color("#cbd5e1"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	GARAGE.rule(_ui_root, Rect2(lx + 14.0, py + 534.0, lw - 28.0, 1.0), Color("#234e6b"))
 
 	var bw := (lw - 32.0 - 10.0) * 0.5
-	var edit_btn := BUTTONS.slate_button(_ui_root, "EditProfileButton", "    EDIT PROFILE", Rect2(lx + 16.0, py + 550.0, bw, 46.0), func():
+	var edit_btn := BUTTONS.slate_button(_ui_root, "EditProfileButton", "    EDIT PROFILE", Rect2(lx + 16.0, py + 544.0, bw, 46.0), func():
+		_prof_dropdown_open = false
 		_name_draft = GameConfig.player_name
 		_avatar_draft = GameConfig.avatar_index
 		_home_modal = "edit_profile"
 		_rebuild_ui()
-	, 13)
+	, 12)
 	var edit_ic := TextureRect.new()
 	edit_ic.position = Vector2(12.0, 15.0)
 	edit_ic.size = Vector2(16.0, 16.0)
@@ -2330,18 +2351,29 @@ func _build_profile_page() -> void:
 	edit_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	edit_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	edit_btn.add_child(edit_ic)
-	BUTTONS.slate_button(_ui_root, "ProfileLeaderboardButton", "VIEW LEADERBOARD", Rect2(lx + 26.0 + bw, py + 550.0, bw, 46.0), func():
+	var lb_btn := BUTTONS.slate_button(_ui_root, "ProfileLeaderboardButton", "    VIEW LEADERBOARD", Rect2(lx + 26.0 + bw, py + 544.0, bw, 46.0), func():
+		_prof_dropdown_open = false
 		_home_modal = "leaderboard"
 		_rebuild_ui()
-	, 13)
+	, 12)
+	var lb_ic := TextureRect.new()
+	lb_ic.position = Vector2(10.0, 15.0)
+	lb_ic.size = Vector2(16.0, 16.0)
+	lb_ic.texture = PROFILE.svg_icon("wins", "#fbbf24")
+	lb_ic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	lb_ic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	lb_ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lb_btn.add_child(lb_ic)
 
-	# Right Panel: Interactive Item Collection (17 Gear Items + Paint Collection)
-	UI.panel(_ui_root, Rect2(rx, py, rw, ph), Color(0.022, 0.062, 0.118, 0.92), Color("#2e6d92"), 12, 2)
-	var tab_w := minf(480.0, rw * 0.65)
-	UI.panel(_ui_root, Rect2(rx, py, tab_w, 34.0), Color("#0d253b"), Color("#38bdf8"), 8, 1)
-	UI.rect(_ui_root, Rect2(rx + 12.0, py + 9.0, 3.0, 16.0), Color("#22e6f5"))
-	UI.label(_ui_root, "MY COLLECTION — %d/%d ITEMS UNLOCKED" % [int(summary["unlocked"]), int(summary["total"])], Rect2(rx + 22.0, py + 3.0, tab_w - 30.0, 28.0), 14, Color("#ffffff"), true)
-	BUTTONS.slate_button(_ui_root, "ProfileOpenGarageButton", "GARAGE »", Rect2(rx + rw - 118.0, py + 5.0, 102.0, 26.0), func():
+	# Right Panel: My Collection (Category Bar, Featured Showcase Cards, Current Equipped Loadout)
+	_prof_cat = clampi(_prof_cat, 0, 4)
+	UI.panel(_ui_root, Rect2(rx, py, rw, ph), Color(0.022, 0.060, 0.114, 0.94), Color("#2d6386"), 12, 1)
+	var ix := rx + 18.0
+	var iw := rw - 36.0
+
+	UI.label(_ui_root, "MY COLLECTION", Rect2(ix, py + 10.0, iw - 120.0, 30.0), 19, Color("#ffffff"), true)
+	BUTTONS.slate_button(_ui_root, "ProfileOpenGarageButton", "GARAGE  ▶", Rect2(rx + rw - 116.0, py + 12.0, 98.0, 28.0), func():
+		_prof_dropdown_open = false
 		_page = 1
 		_tuning = false
 		_turntable_goal = -2.32
@@ -2350,120 +2382,246 @@ func _build_profile_page() -> void:
 		_rebuild_ui()
 	, 11)
 
-	UI.label(_ui_root, "COLLECTION COMPLETION: %d%% (%d / %d ITEMS)" % [int(summary["percent"]), int(summary["unlocked"]), int(summary["total"])], Rect2(rx + 16.0, py + 41.0, rw - 32.0, 18.0), 11, Color("#e2f4ff"), true)
-	var col_bar := UI.panel(_ui_root, Rect2(rx + 16.0, py + 61.0, rw - 32.0, 10.0), Color(0.03, 0.08, 0.14, 0.95), Color("#2c5b7c"), 5, 1)
+	var pct_txt := "%d%% COMPLETED" % int(summary["percent"])
+	var pct_w := GARAGE.BOLD.get_string_size(pct_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var pct_lbl := UI.label(_ui_root, pct_txt, Rect2(ix, py + 44.0, pct_w + 8.0, 18.0), 12, Color("#fbbf24"), true)
+	pct_lbl.add_theme_font_override("font", GARAGE.BOLD)
+	UI.label(_ui_root, "(%d / %d ITEMS UNLOCKED)" % [int(summary["unlocked"]), int(summary["total"])], Rect2(ix + pct_w + 8.0, py + 44.0, iw - pct_w - 8.0, 18.0), 12, Color("#cbd5e1"), true)
+	var col_bar := UI.panel(_ui_root, Rect2(ix, py + 66.0, iw, 10.0), Color(0.03, 0.08, 0.14, 0.95), Color("#2c5b7c"), 5, 1)
 	var col_frac := clampf(float(summary["unlocked"]) / maxf(1.0, float(summary["total"])), 0.0, 1.0)
-	UI.rect(col_bar, Rect2(2.0, 2.0, maxf(6.0, (rw - 36.0) * col_frac), 6.0), Color("#22e6f5"))
+	UI.rect(col_bar, Rect2(2.0, 2.0, maxf(6.0, (iw - 4.0) * col_frac), 6.0), Color("#22e6f5"))
 
-	var ix := rx + 16.0
-	var iw := rw - 32.0
+	var cats: Array[Dictionary] = [
+		{"key": "KARTS", "full": "KART CHASSIS", "u": int(summary["chassis"]), "tot": GameConfig.FLEET.size(), "icon": "car"},
+		{"key": "WHEELS", "full": "WHEELS", "u": int(summary["wheels"]), "tot": GameConfig.WHEELS.size(), "icon": "wheel"},
+		{"key": "GLOVES", "full": "GLOVES", "u": int(summary["gloves"]), "tot": GameConfig.GLOVES.size(), "icon": "glove"},
+		{"key": "TRAILS", "full": "TRAILS", "u": int(summary["trails"]), "tot": GameConfig.TRAILS.size(), "icon": "trail"},
+		{"key": "PAINTS", "full": "PAINTS", "u": int(summary["paints"]), "tot": GameConfig.PAINTS.size(), "icon": "paint"},
+	]
 
-	# Row 1: Kart Chassis (left-to-right scrollable)
-	UI.label(_ui_root, "/ UNLOCKED KART CHASSIS (%d / %d)" % [int(summary["chassis"]), GameConfig.FLEET.size()], Rect2(ix, py + 79.0, iw - 90.0, 20.0), 12, Color("#f1f5f9"), true)
-	UI.label(_ui_root, "← SCROLL →", Rect2(ix + iw - 90.0, py + 79.0, 90.0, 18.0), 10, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
-	var pf_w := floorf((iw - 52.0 - 4.0 * 8.0) / 5.0)
-	var prof_fleet_row := _make_h_carousel("ProfFleet", Rect2(ix, py + 101.0, iw, 88.0), GameConfig.FLEET.size(), pf_w, 8.0, "_prof_fleet_scroll_x", false)
-	for i in GameConfig.FLEET.size():
-		var f: Dictionary = GameConfig.FLEET[i]
-		var pf_ref: Array = []
-		var card_b := PROFILE.collection_card(prof_fleet_row, "ProfFleet%d" % i, String(f["name"]), GARAGE_CARD_IMAGES[i], Rect2(0.0, 0.0, pf_w, 86.0), true, GameConfig.fleet_index == i, func():
-			var cb_btn: Button = pf_ref[0]
-			if cb_btn.get_meta("swiped", false):
-				cb_btn.set_meta("swiped", false)
-				return
-			GameConfig.select_fleet(i)
-			_refresh_preview_kart()
+	# Category Toolbar Bar
+	UI.panel(_ui_root, Rect2(ix, py + 86.0, iw, 54.0), Color("#081828"), Color("#204c6b"), 10, 1)
+	var cur_cat: Dictionary = cats[_prof_cat]
+	var dd_w := 204.0
+	var dd_b := Button.new()
+	dd_b.name = "ProfileCategoryDropdown"
+	dd_b.position = Vector2(ix + 6.0, py + 92.0)
+	dd_b.size = Vector2(dd_w, 42.0)
+	dd_b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	dd_b.add_theme_stylebox_override("normal", UI.style(Color("#0d2236"), Color("#38bdf8") if _prof_dropdown_open else Color("#2f6184"), 8, 2 if _prof_dropdown_open else 1))
+	dd_b.add_theme_stylebox_override("hover", UI.style(Color("#12304c"), Color("#67e8f9"), 8, 2))
+	dd_b.add_theme_stylebox_override("pressed", UI.style(Color("#0a1a2a"), Color.WHITE, 8, 2))
+	dd_b.add_theme_stylebox_override("focus", UI.style(Color.TRANSPARENT, Color("#67e8f9"), 8, 2))
+	dd_b.pressed.connect(func():
+		_prof_dropdown_open = not _prof_dropdown_open
+		_rebuild_ui()
+	)
+	_ui_root.add_child(dd_b)
+	UI.label(dd_b, "CATEGORY:", Rect2(10.0, 4.0, dd_w - 30.0, 14.0), 9, Color("#94a3b8"), true)
+	var dd_val := "%s (%d/%d)" % [String(cur_cat["full"]), int(cur_cat["u"]), int(cur_cat["tot"])]
+	var dd_pt := 11
+	while GARAGE.BOLD.get_string_size(dd_val, HORIZONTAL_ALIGNMENT_LEFT, -1, dd_pt).x > dd_w - 34.0 and dd_pt > 8:
+		dd_pt -= 1
+	var dd_lbl := UI.label(dd_b, dd_val, Rect2(10.0, 18.0, dd_w - 32.0, 19.0), dd_pt, Color("#ffffff"), false)
+	dd_lbl.add_theme_font_override("font", GARAGE.BOLD)
+	UI.label(dd_b, "▲" if _prof_dropdown_open else "▼", Rect2(dd_w - 24.0, 11.0, 18.0, 20.0), 10, Color("#cbd5e1"), true, HORIZONTAL_ALIGNMENT_CENTER)
+
+	var tabs_x := ix + dd_w + 14.0
+	var tabs_w := iw - dd_w - 20.0
+	var t_gap := 7.0
+	var tab_w := floorf((tabs_w - 4.0 * t_gap) / 5.0)
+	for ci in cats.size():
+		var c_item: Dictionary = cats[ci]
+		var on: bool = ci == _prof_cat
+		var tb := Button.new()
+		tb.name = "ProfTab%d" % ci
+		tb.position = Vector2(tabs_x + float(ci) * (tab_w + t_gap), py + 92.0)
+		tb.size = Vector2(tab_w, 42.0)
+		tb.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var t_bg := Color("#0e304c") if on else Color("#0b1d30")
+		var t_edge := Color("#f59e0b") if on else Color("#275272")
+		tb.add_theme_stylebox_override("normal", UI.style(t_bg, t_edge, 8, 2 if on else 1))
+		tb.add_theme_stylebox_override("hover", UI.style(t_bg.lightened(0.14), Color("#fbbf24") if on else Color("#5fd3ff"), 8, 2))
+		tb.add_theme_stylebox_override("pressed", UI.style(t_bg.darkened(0.15), Color.WHITE, 8, 2))
+		tb.add_theme_stylebox_override("focus", UI.style(Color.TRANSPARENT, Color("#67e8f9"), 8, 2))
+		var cap_ci := ci
+		tb.pressed.connect(func():
+			_prof_cat = cap_ci
+			_prof_dropdown_open = false
+			_prof_card_scroll_x = 0.0
 			_rebuild_ui()
 		)
-		pf_ref.append(card_b)
-		card_b.custom_minimum_size = Vector2(pf_w, 86.0)
-		card_b.mouse_filter = Control.MOUSE_FILTER_PASS
-		_bind_card_swipe(card_b, prof_fleet_row.get_parent() as ScrollContainer)
+		_ui_root.add_child(tb)
+		var tic := TextureRect.new()
+		tic.position = Vector2(8.0, 11.0)
+		tic.size = Vector2(20.0, 20.0)
+		tic.texture = PROFILE.svg_icon(String(c_item["icon"]), "#38bdf8" if on else "#86a7c2")
+		tic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tb.add_child(tic)
+		var ttl := UI.label(tb, String(c_item["key"]), Rect2(31.0, 4.0, tab_w - 36.0, 18.0), 11, Color("#ffffff") if on else Color("#cbd5e1"), false)
+		ttl.add_theme_font_override("font", GARAGE.BOLD)
+		UI.label(tb, "(%d/%d)" % [int(c_item["u"]), int(c_item["tot"])], Rect2(31.0, 21.0, tab_w - 36.0, 16.0), 10, Color("#7dd3fc") if on else Color("#94a3b8"), false)
 
-	# Row 2: Wheels (8 - left-to-right scrollable)
-	UI.label(_ui_root, "/ UNLOCKED WHEELS (%d / %d)" % [int(summary["wheels"]), GameConfig.WHEELS.size()], Rect2(ix, py + 195.0, iw - 90.0, 20.0), 12, Color("#f1f5f9"), true)
-	UI.label(_ui_root, "← SCROLL →", Rect2(ix + iw - 90.0, py + 195.0, 90.0, 18.0), 10, Color("#64748b"), true, HORIZONTAL_ALIGNMENT_RIGHT)
-	var cw4 := minf(162.0, (iw - 3.0 * 10.0) / 4.0)
-	var pw_w := floorf((iw - 52.0 - 5.0 * 8.0) / 6.0)
-	var prof_wheel_row := _make_h_carousel("ProfWheel", Rect2(ix, py + 217.0, iw, 84.0), GameConfig.WHEELS.size(), pw_w, 8.0, "_prof_wheel_scroll_x", false)
-	for i in GameConfig.WHEELS.size():
-		var w_item: Dictionary = GameConfig.WHEELS[i]
-		var pw_ref: Array = []
-		var wcard_b := PROFILE.collection_card(prof_wheel_row, "ProfWheel%d" % i, String(w_item["name"]), _wheel_tex(i), Rect2(0.0, 0.0, pw_w, 82.0), true, GameConfig.wheel_index == i, func():
-			var cb_btn: Button = pw_ref[0]
-			if cb_btn.get_meta("swiped", false):
-				cb_btn.set_meta("swiped", false)
-				return
-			GameConfig.wheel_index = i
-			GameConfig.save_progress()
-			_refresh_preview_kart()
-			_rebuild_ui()
-		)
-		pw_ref.append(wcard_b)
-		wcard_b.custom_minimum_size = Vector2(pw_w, 82.0)
-		wcard_b.mouse_filter = Control.MOUSE_FILTER_PASS
-		_bind_card_swipe(wcard_b, prof_wheel_row.get_parent() as ScrollContainer)
-
-	# Row 3: Punches & Glove Skins (4)
-	UI.label(_ui_root, "/ UNLOCKED PUNCHES & GLOVE SKINS (%d / %d)" % [int(summary["gloves"]), GameConfig.GLOVES.size()], Rect2(ix, py + 307.0, iw, 20.0), 12, Color("#f1f5f9"), true)
-	for i in GameConfig.GLOVES.size():
-		var g_item: Dictionary = GameConfig.GLOVES[i]
-		var g_unlocked := GameConfig.is_glove_unlocked(i)
-		var g_info := GameConfig.get_glove_unlock_info(i)
-		var lock_txt := "Lv %d • %dc" % [int(g_info.get("req_level", 13)), int(g_info.get("cost", 140))]
-		PROFILE.collection_card(_ui_root, "ProfGlove%d" % i, String(g_item["name"]), _part(4 + i), Rect2(ix + float(i) * (cw4 + 10.0), py + 329.0, cw4, 82.0), g_unlocked, g_unlocked and GameConfig.glove_index == i, func():
-			if not GameConfig.is_glove_unlocked(i):
-				_unlock_kind = "glove"
-				_unlock_index = i
-				_shop_feedback = ""
-				_home_modal = "unlock_part"
+	# Active Category Showcase Cards (Large portrait cards with clean horizontal scrolling)
+	var active_count: int = int(cur_cat["tot"])
+	var card_gap := 10.0
+	var view_w := iw - 52.0
+	var card_w := floorf((view_w - 4.0 * card_gap) / 5.0)
+	var card_h := 244.0
+	var cards_row := _make_h_carousel("ProfCards", Rect2(ix, py + 154.0, iw, card_h + 4.0), active_count, card_w, card_gap, "_prof_card_scroll_x", false)
+	if active_count <= 5:
+		cards_row.custom_minimum_size.x = view_w
+		cards_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	var cards_sc := cards_row.get_parent() as ScrollContainer
+	for i in active_count:
+		var c_ref: Array = []
+		var card_btn: Button = null
+		if _prof_cat == 0:
+			var f: Dictionary = GameConfig.FLEET[i]
+			card_btn = PROFILE.showcase_card(cards_row, "ProfFleet%d" % i, String(f["name"]), GARAGE_CARD_IMAGES[i], Rect2(0.0, 0.0, card_w, card_h), true, GameConfig.fleet_index == i, func():
+				var cb_btn: Button = c_ref[0]
+				if cb_btn.get_meta("swiped", false):
+					cb_btn.set_meta("swiped", false)
+					return
+				_prof_dropdown_open = false
+				GameConfig.select_fleet(i)
+				_refresh_preview_kart()
 				_rebuild_ui()
-				return
-			GameConfig.glove_index = i
-			GameConfig.save_progress()
-			_refresh_preview_kart()
-			_rebuild_ui()
-		, lock_txt)
-
-	# Row 4: Nitro Trails (3)
-	UI.label(_ui_root, "/ UNLOCKED NITRO TRAILS (%d / %d)" % [int(summary["trails"]), GameConfig.TRAILS.size()], Rect2(ix, py + 419.0, iw, 20.0), 12, Color("#f1f5f9"), true)
-	var cw3 := minf(205.0, (iw - 2.0 * 12.0) / 3.0)
-	for i in GameConfig.TRAILS.size():
-		var t_item: Dictionary = GameConfig.TRAILS[i]
-		PROFILE.collection_card(_ui_root, "ProfTrail%d" % i, String(t_item["name"]), _part(8 + i), Rect2(ix + float(i) * (cw3 + 12.0), py + 441.0, cw3, 82.0), true, GameConfig.trail_index == i, func():
-			GameConfig.trail_index = i
-			GameConfig.save_progress()
-			_refresh_preview_kart()
-			_rebuild_ui()
-		, "", true, 8.0)
-
-	# Row 5: Paint Swatches Footer Strip (10 paints)
-	UI.label(_ui_root, "/ UNLOCKED PAINTS (%d / %d)" % [int(summary["paints"]), GameConfig.PAINTS.size()], Rect2(ix, py + 533.0, iw, 20.0), 12, Color("#f1f5f9"), true)
-	var sw_d := 34.0
-	var sw_gap := 10.0
-	for i in GameConfig.PAINTS.size():
-		var p_item: Dictionary = GameConfig.PAINTS[i]
-		var p_unlocked := GameConfig.is_paint_unlocked(i)
-		var p_info := GameConfig.get_paint_unlock_info(i)
-		var pr := Rect2(ix + float(i) * (sw_d + sw_gap), py + 557.0, sw_d, sw_d)
-		var pb := GARAGE.button(_ui_root, "ProfPaint%d" % i, "", pr, func():
-			if not GameConfig.is_paint_unlocked(i):
-				_unlock_kind = "paint"
-				_unlock_index = i
-				_shop_feedback = ""
-				_home_modal = "unlock_part"
+			)
+		elif _prof_cat == 1:
+			var w_item: Dictionary = GameConfig.WHEELS[i]
+			card_btn = PROFILE.showcase_card(cards_row, "ProfWheel%d" % i, String(w_item["name"]), _wheel_tex(i), Rect2(0.0, 0.0, card_w, card_h), true, GameConfig.wheel_index == i, func():
+				var cb_btn: Button = c_ref[0]
+				if cb_btn.get_meta("swiped", false):
+					cb_btn.set_meta("swiped", false)
+					return
+				_prof_dropdown_open = false
+				GameConfig.wheel_index = i
+				GameConfig.save_progress()
+				_refresh_preview_kart()
 				_rebuild_ui()
-				return
-			GameConfig.paint_index = i
-			GameConfig.save_progress()
-			_refresh_preview_kart()
-			_rebuild_ui()
-		, p_unlocked and GameConfig.paint_index == i)
-		GARAGE.swatch(pb, p_item["primary"], p_unlocked and GameConfig.paint_index == i)
-		pb.tooltip_text = String(p_item["name"]) if p_unlocked else ("%s (Lv %d or %dc)" % [String(p_item["name"]), int(p_info.get("req_level", 13)), int(p_info.get("cost", 100))])
-		if not p_unlocked:
-			UI.panel(pb, Rect2(sw_d - 16.0, sw_d - 11.0, 18.0, 13.0), Color("#091522"), Color("#fbbf24"), 3, 1)
-			UI.label(pb, "%d" % int(p_info.get("req_level", 13)), Rect2(sw_d - 16.0, sw_d - 12.0, 18.0, 14.0), 9, Color("#fbbf24"), true, HORIZONTAL_ALIGNMENT_CENTER)
-	UI.label(_ui_root, "Click any item to equip or unlock", Rect2(ix + float(GameConfig.PAINTS.size()) * (sw_d + sw_gap) + 8.0, py + 563.0, iw - float(GameConfig.PAINTS.size()) * (sw_d + sw_gap) - 8.0, 22.0), 11, Color("#94a3b8"), false, HORIZONTAL_ALIGNMENT_RIGHT)
+			)
+		elif _prof_cat == 2:
+			var g_item: Dictionary = GameConfig.GLOVES[i]
+			var g_unlocked := GameConfig.is_glove_unlocked(i)
+			var g_info := GameConfig.get_glove_unlock_info(i)
+			var g_lock := "Lv %d • %dc" % [int(g_info.get("req_level", 13)), int(g_info.get("cost", 140))]
+			card_btn = PROFILE.showcase_card(cards_row, "ProfGlove%d" % i, String(g_item["name"]), _part(4 + i), Rect2(0.0, 0.0, card_w, card_h), g_unlocked, g_unlocked and GameConfig.glove_index == i, func():
+				var cb_btn: Button = c_ref[0]
+				if cb_btn.get_meta("swiped", false):
+					cb_btn.set_meta("swiped", false)
+					return
+				_prof_dropdown_open = false
+				if not GameConfig.is_glove_unlocked(i):
+					_unlock_kind = "glove"
+					_unlock_index = i
+					_shop_feedback = ""
+					_home_modal = "unlock_part"
+					_rebuild_ui()
+					return
+				GameConfig.glove_index = i
+				GameConfig.save_progress()
+				_refresh_preview_kart()
+				_rebuild_ui()
+			, g_lock)
+		elif _prof_cat == 3:
+			var t_item: Dictionary = GameConfig.TRAILS[i]
+			card_btn = PROFILE.showcase_card(cards_row, "ProfTrail%d" % i, String(t_item["name"]), _part(8 + i), Rect2(0.0, 0.0, card_w, card_h), true, GameConfig.trail_index == i, func():
+				var cb_btn: Button = c_ref[0]
+				if cb_btn.get_meta("swiped", false):
+					cb_btn.set_meta("swiped", false)
+					return
+				_prof_dropdown_open = false
+				GameConfig.trail_index = i
+				GameConfig.save_progress()
+				_refresh_preview_kart()
+				_rebuild_ui()
+			, "", false, 10.0)
+		else:
+			var p_item: Dictionary = GameConfig.PAINTS[i]
+			var p_unlocked := GameConfig.is_paint_unlocked(i)
+			var p_info := GameConfig.get_paint_unlock_info(i)
+			var p_lock := "Lv %d • %dc" % [int(p_info.get("req_level", 13)), int(p_info.get("cost", 100))]
+			card_btn = PROFILE.showcase_card(cards_row, "ProfPaint%d" % i, String(p_item["name"]), null, Rect2(0.0, 0.0, card_w, card_h), p_unlocked, p_unlocked and GameConfig.paint_index == i, func():
+				var cb_btn: Button = c_ref[0]
+				if cb_btn.get_meta("swiped", false):
+					cb_btn.set_meta("swiped", false)
+					return
+				_prof_dropdown_open = false
+				if not GameConfig.is_paint_unlocked(i):
+					_unlock_kind = "paint"
+					_unlock_index = i
+					_shop_feedback = ""
+					_home_modal = "unlock_part"
+					_rebuild_ui()
+					return
+				GameConfig.paint_index = i
+				GameConfig.save_progress()
+				_refresh_preview_kart()
+				_rebuild_ui()
+			, p_lock, false, 10.0, p_item)
+		c_ref.append(card_btn)
+		card_btn.custom_minimum_size = Vector2(card_w, card_h)
+		card_btn.mouse_filter = Control.MOUSE_FILTER_PASS
+		_bind_card_swipe(card_btn, cards_sc)
+
+	# Bottom Panel: Current Equipped Loadout (Wheels, Punch, Trail quick slots)
+	UI.panel(_ui_root, Rect2(ix, py + 416.0, iw, 132.0), Color(0.032, 0.080, 0.145, 0.94), Color("#2a5c80"), 12, 1)
+	UI.label(_ui_root, "CURRENT EQUIPPED LOADOUT", Rect2(ix, py + 424.0, iw, 20.0), 12, Color("#e2f4ff"), true, HORIZONTAL_ALIGNMENT_CENTER)
+	var slot_gap := 12.0
+	var slot_w := floorf((iw - 24.0 - slot_gap * 2.0) / 3.0)
+	var slot_y := py + 450.0
+	var slot_h := 84.0
+	var eq_w := clampi(GameConfig.wheel_index, 0, GameConfig.WHEELS.size() - 1)
+	var eq_g := clampi(GameConfig.glove_index, 0, GameConfig.GLOVES.size() - 1)
+	var eq_t := clampi(GameConfig.trail_index, 0, GameConfig.TRAILS.size() - 1)
+	PROFILE.loadout_slot(_ui_root, "LoadoutWheelsCard", "WHEELS:", String(GameConfig.WHEELS[eq_w]["name"]), _wheel_tex(eq_w), Rect2(ix + 12.0, slot_y, slot_w, slot_h), func():
+		_prof_cat = 1
+		_prof_dropdown_open = false
+		_prof_card_scroll_x = 0.0
+		_rebuild_ui()
+	)
+	PROFILE.loadout_slot(_ui_root, "LoadoutGloveCard", "PUNCH:", String(GameConfig.GLOVES[eq_g]["name"]), _part(4 + eq_g), Rect2(ix + 12.0 + slot_w + slot_gap, slot_y, slot_w, slot_h), func():
+		_prof_cat = 2
+		_prof_dropdown_open = false
+		_prof_card_scroll_x = 0.0
+		_rebuild_ui()
+	)
+	PROFILE.loadout_slot(_ui_root, "LoadoutTrailCard", "TRAIL:", String(GameConfig.TRAILS[eq_t]["name"]), _part(8 + eq_t), Rect2(ix + 12.0 + (slot_w + slot_gap) * 2.0, slot_y, slot_w, slot_h), func():
+		_prof_cat = 3
+		_prof_dropdown_open = false
+		_prof_card_scroll_x = 0.0
+		_rebuild_ui()
+	)
+
+	UI.label(_ui_root, "Select any category tab to view and manage items  •  Click an item to equip or unlock", Rect2(ix, py + 558.0, iw, 24.0), 11, Color("#94a3b8"), false, HORIZONTAL_ALIGNMENT_CENTER)
+
+	# Category Dropdown Menu Overlay
+	if _prof_dropdown_open:
+		var menu_h := float(cats.size()) * 36.0 + 10.0
+		UI.panel(_ui_root, Rect2(ix + 6.0, py + 138.0, 224.0, menu_h), Color(0.03, 0.08, 0.14, 0.98), Color("#38bdf8"), 8, 2)
+		for ci in cats.size():
+			var c_opt: Dictionary = cats[ci]
+			var opt_on: bool = ci == _prof_cat
+			var ob := Button.new()
+			ob.name = "ProfileCatOpt%d" % ci
+			ob.position = Vector2(ix + 11.0, py + 143.0 + float(ci) * 36.0)
+			ob.size = Vector2(214.0, 32.0)
+			ob.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			ob.add_theme_stylebox_override("normal", UI.style(Color("#123959") if opt_on else Color("#09192a"), Color("#38bdf8") if opt_on else Color.TRANSPARENT, 6, 1))
+			ob.add_theme_stylebox_override("hover", UI.style(Color("#18486e"), Color("#67e8f9"), 6, 1))
+			ob.add_theme_stylebox_override("pressed", UI.style(Color("#0c243a"), Color.WHITE, 6, 1))
+			var cap_o := ci
+			ob.pressed.connect(func():
+				_prof_cat = cap_o
+				_prof_dropdown_open = false
+				_prof_card_scroll_x = 0.0
+				_rebuild_ui()
+			)
+			_ui_root.add_child(ob)
+			var ol := UI.label(ob, "%s (%d/%d)" % [String(c_opt["full"]), int(c_opt["u"]), int(c_opt["tot"])], Rect2(10.0, 4.0, 194.0, 24.0), 11, Color("#ffffff") if opt_on else Color("#cbd5e1"), false)
+			ol.add_theme_font_override("font", GARAGE.BOLD)
 
 # Skate Park integration

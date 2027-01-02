@@ -163,6 +163,8 @@ func _handle_back_press() -> void:
 
 
 func _on_exit_to_lobby() -> void:
+	AdManager.hide_banner()
+	AdManager.maybe_show_match_interstitial()
 	if is_instance_valid(_victory_celebration):
 		_victory_celebration.cleanup()
 	if LanManager.is_online():
@@ -171,6 +173,8 @@ func _on_exit_to_lobby() -> void:
 
 
 func _on_replay_requested() -> void:
+	AdManager.hide_banner()
+	AdManager.maybe_show_match_interstitial()
 	if LanManager.is_online():
 		if LanManager.is_host():
 			_host_start_online_round()
@@ -211,6 +215,9 @@ func start_match() -> void:
 	_rewards_awarded_this_round = false
 	_round_rewards.clear()
 	match_state = MatchState.PLAYING
+	AdManager.show_banner()
+	AdManager.preload_interstitial()
+	AdManager.preload_rewarded()
 	if is_instance_valid(_victory_celebration):
 		_victory_celebration.cleanup()
 	if is_instance_valid(hud):

@@ -69,8 +69,8 @@ func _ready() -> void:
 	await get_tree().process_frame
 	var hud = match_node.hud
 	var player: Kart3D = match_node.player_kart
-	check(hud.has_node("MatchScoreboard") and hud.has_node("CombatRadar") and hud.has_node("LeaderboardPanel"), "native new scoreboard, radar and leaderboard")
-	check(HUD_ART.PUNCH.get_width()>0 and HUD_ART.POWER.get_width()>0 and HUD_ART.REVERSE.get_width()>0, "three original combat PNG icons loaded")
+	check(hud.has_node("MatchScoreboard") and hud.has_node("CombatRadar") and hud.has_node("LeaderboardPanel") and hud._lb_view != null and hud._lb_view.needed_height() <= 160.0, "native new scoreboard, radar and compact leaderboard")
+	check(HUD_ART.PUNCH.get_width()>0 and HUD_ART.POWER.get_width()>0 and HUD_ART.REVERSE.get_width()>0 and HUD_ART.TROPHY_GOLD.get_width()>0 and HUD_ART.RANK_COIN.get_width()>0 and HUD_ART.HUD_SOUND.get_width()>0 and HUD_ART.HUD_EXIT.get_width()>0, "combat and golden top-right HUD PNG icons loaded")
 	check(hud._health_bar is ProgressBar, "live player HP bar exists")
 	player.hp=22
 	hud._process(0.016)
@@ -95,6 +95,8 @@ func _ready() -> void:
 	check(hud.steer_vector.x > 0.5, "auto-drive slide to right button steering")
 	hud._controls_layer._on_up(7)
 	check(hud.steer_vector == Vector2.ZERO, "auto-drive steer release resets")
+	var ad_cfg := AdManager.get_ad_config()
+	check(String(ad_cfg.get("app_id", "")) == "ca-app-pub-5683099395557674~7519608657" and String(ad_cfg.get("banner", "")) == "ca-app-pub-5683099395557674/2814222670" and String(ad_cfg.get("interstitial", "")) == "ca-app-pub-5683099395557674/5479914465" and String(ad_cfg.get("rewarded", "")) == "ca-app-pub-5683099395557674/1209496961" and String(ad_cfg.get("rewarded_interstitial", "")) == "ca-app-pub-5683099395557674/1129605916" and String(ad_cfg.get("native_advanced", "")) == "ca-app-pub-5683099395557674/1306176218", "AdManager holds all 6 AdMob IDs and clears bottom-center banner strip")
 	GameConfig.auto_accelerate = false
 	hud._process(0.016)
 	hud._controls_layer._on_down(7,hud._joy_center+Vector2(60,0))

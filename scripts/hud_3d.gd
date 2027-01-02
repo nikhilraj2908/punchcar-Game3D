@@ -24,11 +24,11 @@ var _joy_touch_id := -1
 var _joy_rest_center := Vector2(145.0, 565.0)
 var _joy_center := Vector2(145.0, 565.0)
 var _joy_knob := Vector2(145.0, 565.0)
-var _left_center := Vector2(96.0, 592.0)
-var _right_center := Vector2(228.0, 592.0)
-var _rev_center := Vector2(162.0, 482.0)
-var _punch_center := Vector2(1135.0, 560.0)
-var _power_center := Vector2(965.0, 600.0)
+var _left_center := Vector2(96.0, 530.0)
+var _right_center := Vector2(236.0, 530.0)
+var _rev_center := Vector2(96.0, 654.0)
+var _punch_center := Vector2(1166.0, 564.0)
+var _power_center := Vector2(1056.0, 642.0)
 
 var _controls_layer: TouchOverlay
 var _radar: RadarView
@@ -44,6 +44,8 @@ var _health_lbl: Label
 var _bridge_lbl: Label
 var _feed_vbox: VBoxContainer
 var _lb_vbox: VBoxContainer
+var _lb_view: LeaderboardView
+var _timer_sec_prev := -1
 var _callout_lbl: Label
 var _callout_ttl := 0.0
 var _power_toast: Panel
@@ -162,15 +164,15 @@ func _reposition_controls() -> void:
 		_joy_center = _joy_rest_center
 		_joy_knob = _joy_center
 	if GameConfig.auto_accelerate:
-		_left_center = Vector2(96.0, vp.y - 128.0)
-		_right_center = Vector2(228.0, vp.y - 128.0)
-		_rev_center = Vector2(162.0, vp.y - 238.0)
+		_left_center = Vector2(96.0, vp.y - 190.0)
+		_right_center = Vector2(236.0, vp.y - 190.0)
+		_rev_center = Vector2(96.0, vp.y - 66.0)
 	else:
-		_left_center = Vector2(96.0, vp.y - 128.0)
-		_right_center = Vector2(228.0, vp.y - 128.0)
+		_left_center = Vector2(96.0, vp.y - 190.0)
+		_right_center = Vector2(236.0, vp.y - 190.0)
 		_rev_center = Vector2(342.0, vp.y - 92.0)
-	_punch_center = Vector2(vp.x - 165.0, vp.y - 160.0)
-	_power_center = Vector2(vp.x - 365.0, vp.y - 112.0)
+	_punch_center = Vector2(vp.x - 114.0, vp.y - 156.0)
+	_power_center = Vector2(vp.x - 224.0, vp.y - 78.0)
 	_controls_layer.queue_redraw()
 
 
@@ -183,7 +185,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			GameConfig.muted = not GameConfig.muted
 			GameConfig.save_progress()
 			if is_instance_valid(_snd_btn):
-				_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
+				_snd_btn.queue_redraw()
 		elif kc == KEY_T:
 			_test_next_power()
 		elif _is_spectating and not (is_instance_valid(_results_panel) and _results_panel.visible):
@@ -233,7 +235,7 @@ func _process(delta: float) -> void:
 			_power_toast.visible = false
 
 	_radar_timer += delta
-	if _radar_timer >= 0.085:
+	if _radar_timer >= 0.045:
 		_radar_timer = 0.0
 		if is_instance_valid(_radar):
 			_radar.queue_redraw()
@@ -263,6 +265,9 @@ func _process(delta: float) -> void:
 			_health_lbl.text = "%d%%" % hp_int
 			var hp_fill := _health_bar.get_theme_stylebox("fill") as StyleBoxFlat
 			hp_fill.bg_color = _hp_tier_color(hp_ratio)
+			if is_instance_valid(_lb_view):
+				_lb_view.local_hp_pct = hp_int
+				_lb_view.queue_redraw()
 		var zone := 2 if player.has_power(GameConfig.PowerType.PIT_HOVER) else (1 if player.global_position.y > 2.2 else 0)
 		if zone != _prev_zone:
 			_prev_zone = zone
@@ -403,29 +408,64 @@ func _process(delta: float) -> void:
 			_player_marker.queue_redraw()
 	if is_instance_valid(_cam_btn) and GameConfig.camera_style != _prev_cam:
 		_prev_cam = GameConfig.camera_style
-		_cam_btn.text = ["SMASH", "ACTION", "ISO"][GameConfig.camera_style]
+		_cam_btn.queue_redraw()
 
 
 func update_match_hud(time_val: float, alive: int, kos: int, frenzy: bool = false, total_karts: int = -1) -> void:
-	var mins := int(floorf(time_val / 60.0))
-	var secs := int(time_val) % 60
+	var sec_total := maxi(0, int(ceili(time_val)))
 	var tot: int = total_karts if total_karts > 0 else (GameConfig.bot_count + 1)
-	var key := "%02d:%02d|%d|%d|%d|%d" % [mins, secs, int(frenzy), alive, tot, kos]
+	var mode_title := String(GameConfig.MODES[GameConfig.mode_index]["title"]).to_upper()
+	var key := "%d|%d|%d|%d|%d|%s" % [sec_total, int(frenzy), alive, tot, kos, mode_title]
 	if key == _prev_hud_key:
 		return
 	_prev_hud_key = key
-	_timer_lbl.text = "%02d:%02d" % [mins, secs]
-	_timer_lbl.add_theme_color_override("font_color", Color("#fb923c") if frenzy else Color("#facc15"))
-	_stats_lbl.text = "%s   •   ALIVE %d/%d   •   %d KOs" % [GameConfig.MODES[GameConfig.mode_index]["title"].to_upper(), alive, tot, kos]
+	_timer_lbl.text = "%d" % sec_total
+	_timer_lbl.add_theme_color_override("font_color", Color("#fb923c") if frenzy else Color.WHITE)
+	_stats_lbl.text = ("%s  •  FRENZY!" % mode_title) if frenzy else mode_title
 
 
 func update_leaderboard(names: Array[String], kills: Array[int], paints: Array[int], local_idx: int = 0) -> void:
-	if not is_instance_valid(_lb_vbox):
-		return
 	var indices: Array[int] = []
 	for i in names.size():
 		indices.append(i)
-	indices.sort_custom(func(a: int, b: int) -> bool: return kills[a] > kills[b])
+	indices.sort_custom(func(a: int, b: int) -> bool:
+		if kills[a] != kills[b]:
+			return kills[a] > kills[b]
+		return a < b
+	)
+	var my_rank := 1
+	for r in indices.size():
+		if indices[r] == local_idx:
+			my_rank = r + 1
+			break
+	if is_instance_valid(_lb_view):
+		var rows: Array[Dictionary] = []
+		var picked := {}
+		for r in mini(2, indices.size()):
+			var idx: int = indices[r]
+			picked[idx] = true
+			rows.append({"rank": r + 1, "name": names[idx], "score": kills[idx], "is_you": idx == local_idx})
+		if indices.size() >= 3:
+			if picked.has(local_idx):
+				var idx3: int = indices[2]
+				rows.append({"rank": 3, "name": names[idx3], "score": kills[idx3], "is_you": idx3 == local_idx})
+			elif local_idx >= 0 and local_idx < names.size():
+				rows.append({"rank": my_rank, "name": names[local_idx], "score": kills[local_idx], "is_you": true})
+		_lb_view.total_players = indices.size()
+		_lb_view.local_rank = my_rank
+		_lb_view.rows = rows
+		if is_instance_valid(player):
+			_lb_view.local_hp_pct = int(clampf(player.hp / maxf(1.0, player.max_hp), 0.0, 1.0) * 100.0)
+		var lb_h: float = _lb_view.needed_height()
+		var lb_panel := _lb_view.get_parent() as Control
+		if is_instance_valid(lb_panel):
+			lb_panel.offset_bottom = lb_panel.offset_top + lb_h
+		if is_instance_valid(_feed_vbox) and is_instance_valid(lb_panel):
+			_feed_vbox.offset_top = lb_panel.offset_bottom + 8.0
+			_feed_vbox.offset_bottom = _feed_vbox.offset_top + 96.0
+		_lb_view.queue_redraw()
+	if not is_instance_valid(_lb_vbox):
+		return
 	var shown := mini(4, indices.size())
 	while _lb_vbox.get_child_count() < shown:
 		var nl := Label.new()
@@ -791,36 +831,66 @@ func _build_ui() -> void:
 	var top_panel := Panel.new()
 	top_panel.anchor_left = 0.5
 	top_panel.anchor_right = 0.5
-	top_panel.offset_left = -220
-	top_panel.offset_right = 220
-	top_panel.offset_top = 14
-	top_panel.offset_bottom = 92
+	top_panel.offset_left = -96
+	top_panel.offset_right = 96
+	top_panel.offset_top = 8
+	top_panel.offset_bottom = 58
 	top_panel.name = "MatchScoreboard"
-	top_panel.add_theme_stylebox_override("panel", SKIN.panel(true))
+	top_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	top_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(top_panel)
 
+	var timer_bg := Control.new()
+	timer_bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	timer_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	timer_bg.draw.connect(func():
+		var rib_outer := PackedVector2Array([
+			Vector2(28.0, 6.0), Vector2(168.0, 6.0), Vector2(184.0, 25.0),
+			Vector2(168.0, 44.0), Vector2(28.0, 44.0),
+		])
+		var rib_gold := PackedVector2Array([
+			Vector2(28.0, 8.0), Vector2(167.0, 8.0), Vector2(181.5, 25.0),
+			Vector2(167.0, 42.0), Vector2(28.0, 42.0),
+		])
+		var rib_inner := PackedVector2Array([
+			Vector2(28.0, 11.0), Vector2(165.0, 11.0), Vector2(177.5, 25.0),
+			Vector2(165.0, 39.0), Vector2(28.0, 39.0),
+		])
+		timer_bg.draw_colored_polygon(rib_outer, Color(0.03, 0.06, 0.11, 0.92))
+		timer_bg.draw_colored_polygon(rib_gold, Color("#d4962a"))
+		timer_bg.draw_colored_polygon(rib_inner, Color("#11263d"))
+		var cc := Vector2(26.0, 25.0)
+		timer_bg.draw_circle(cc, 22.5, Color(0.03, 0.06, 0.11, 0.94))
+		timer_bg.draw_circle(cc, 20.5, Color("#e2a634"))
+		timer_bg.draw_arc(cc, 19.5, -PI * 0.85, -PI * 0.15, 14, Color("#fef08a"), 2.0, true)
+		timer_bg.draw_circle(cc, 15.5, Color("#0b1a2b"))
+		timer_bg.draw_line(cc, cc + Vector2(0.0, -9.5), Color("#facc15"), 3.0, true)
+		timer_bg.draw_line(cc, cc + Vector2(6.5, 4.5), Color("#facc15"), 3.0, true)
+		timer_bg.draw_circle(cc, 2.2, Color("#fef08a"))
+	)
+	top_panel.add_child(timer_bg)
+
 	_timer_lbl = Label.new()
-	_timer_lbl.text = "03:00"
+	_timer_lbl.text = "180"
 	_timer_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_timer_lbl.position = Vector2(0, 0)
-	_timer_lbl.size = Vector2(440, 44)
+	_timer_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_timer_lbl.position = Vector2(46, 8)
+	_timer_lbl.size = Vector2(124, 34)
 	SKIN.label_style(_timer_lbl)
-	_timer_lbl.add_theme_font_size_override("font_size", 36)
-	_timer_lbl.add_theme_color_override("font_color", Color("#facc15"))
+	_timer_lbl.add_theme_font_size_override("font_size", 24)
+	_timer_lbl.add_theme_color_override("font_color", Color.WHITE)
 	top_panel.add_child(_timer_lbl)
 
 	_stats_lbl = Label.new()
-	_stats_lbl.text = "ALIVE: 12   |   KOs: 0"
+	_stats_lbl.text = "3-MIN BLITZ"
 	_stats_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_stats_lbl.position = Vector2(0, 46)
-	_stats_lbl.size = Vector2(440, 26)
+	_stats_lbl.position = Vector2(-124, 48)
+	_stats_lbl.size = Vector2(440, 22)
 	SKIN.label_style(_stats_lbl)
-	_stats_lbl.add_theme_font_size_override("font_size", 15)
-	_stats_lbl.add_theme_color_override("font_color", SKIN.WHITE)
+	_stats_lbl.add_theme_constant_override("outline_size", 4)
+	_stats_lbl.add_theme_font_size_override("font_size", 12)
+	_stats_lbl.add_theme_color_override("font_color", Color("#f8fafc"))
 	top_panel.add_child(_stats_lbl)
-	SKIN.caption(top_panel, "///", Rect2(14,8,68,34), SKIN.AMBER, 25)
-	SKIN.caption(top_panel, "///", Rect2(358,8,68,34), SKIN.CYAN, 25)
 
 	_power_bar = ProgressBar.new()
 	_power_bar.anchor_left = 0.5
@@ -863,42 +933,67 @@ func _build_ui() -> void:
 	_debuff_lbl.visible = false
 	add_child(_debuff_lbl)
 
-	# Top right buttons + leaderboard + kill feed
+	# Top right compact octagonal utility buttons + frosted Leaderboard + kill feed
 	var cam_btn := Button.new()
 	_cam_btn = cam_btn
-	cam_btn.text = "SMASH"
+	cam_btn.text = ""
+	cam_btn.tooltip_text = "Switch Camera"
 	cam_btn.anchor_left = 1.0
 	cam_btn.anchor_right = 1.0
-	cam_btn.offset_left = -270
-	cam_btn.offset_right = -194
-	cam_btn.offset_top = 16
-	cam_btn.offset_bottom = 54
+	cam_btn.offset_left = -202
+	cam_btn.offset_right = -148
+	cam_btn.offset_top = 12
+	cam_btn.offset_bottom = 52
+	_make_oct_icon_button(cam_btn)
+	cam_btn.draw.connect(func():
+		SKIN.oct_tile(cam_btn, cam_btn.size, cam_btn.is_hovered() or cam_btn.button_pressed)
+		var mode_labels: Array[String] = ["1x", "2x", "ISO"]
+		var mode_lbl: String = mode_labels[clampi(GameConfig.camera_style, 0, 2)]
+		var pt := 16 if mode_lbl.length() <= 2 else 13
+		var cpos := cam_btn.size * 0.5 + Vector2(0.0, float(pt) * 0.36)
+		SKIN.centered(cam_btn, mode_lbl, cpos + Vector2(1.2, 1.4), pt, Color(0.06, 0.03, 0.0, 0.85))
+		SKIN.centered(cam_btn, mode_lbl, cpos, pt, Color("#ff9f24"))
+	)
 	cam_btn.pressed.connect(func(): camera_cycle_requested.emit())
 	add_child(cam_btn)
 
 	_snd_btn = Button.new()
-	_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
+	_snd_btn.text = ""
+	_snd_btn.tooltip_text = "Toggle Sound"
 	_snd_btn.anchor_left = 1.0
 	_snd_btn.anchor_right = 1.0
-	_snd_btn.offset_left = -186
-	_snd_btn.offset_right = -110
-	_snd_btn.offset_top = 16
-	_snd_btn.offset_bottom = 54
+	_snd_btn.offset_left = -138
+	_snd_btn.offset_right = -84
+	_snd_btn.offset_top = 12
+	_snd_btn.offset_bottom = 52
+	_make_oct_icon_button(_snd_btn)
+	_snd_btn.draw.connect(func():
+		SKIN.oct_tile(_snd_btn, _snd_btn.size, _snd_btn.is_hovered() or _snd_btn.button_pressed)
+		SKIN.icon(_snd_btn, SKIN.HUD_SOUND, _snd_btn.size * 0.5, 28.0, Color(0.75, 0.75, 0.75, 0.55) if GameConfig.muted else Color.WHITE)
+		if GameConfig.muted:
+			_snd_btn.draw_line(Vector2(13, 10), _snd_btn.size - Vector2(13, 10), Color("#ef4444"), 3.2, true)
+	)
 	_snd_btn.pressed.connect(func():
 		GameConfig.muted = not GameConfig.muted
 		GameConfig.save_progress()
-		_snd_btn.text = "MUTE" if GameConfig.muted else "SND"
+		_snd_btn.queue_redraw()
 	)
 	add_child(_snd_btn)
 
 	var exit_btn := Button.new()
-	exit_btn.text = "EXIT"
+	exit_btn.text = ""
+	exit_btn.tooltip_text = "Exit Match"
 	exit_btn.anchor_left = 1.0
 	exit_btn.anchor_right = 1.0
-	exit_btn.offset_left = -102
-	exit_btn.offset_right = -18
-	exit_btn.offset_top = 16
-	exit_btn.offset_bottom = 54
+	exit_btn.offset_left = -74
+	exit_btn.offset_right = -20
+	exit_btn.offset_top = 12
+	exit_btn.offset_bottom = 52
+	_make_oct_icon_button(exit_btn)
+	exit_btn.draw.connect(func():
+		SKIN.oct_tile(exit_btn, exit_btn.size, exit_btn.is_hovered() or exit_btn.button_pressed)
+		SKIN.icon(exit_btn, SKIN.HUD_EXIT, exit_btn.size * 0.5, 28.0, Color.WHITE)
+	)
 	exit_btn.pressed.connect(func(): exit_requested.emit())
 	add_child(exit_btn)
 
@@ -906,30 +1001,30 @@ func _build_ui() -> void:
 	standing_panel.name = "LeaderboardPanel"
 	standing_panel.anchor_left = 1.0
 	standing_panel.anchor_right = 1.0
-	standing_panel.offset_left = -270
+	standing_panel.offset_left = -212
 	standing_panel.offset_right = -18
-	standing_panel.offset_top = 62
+	standing_panel.offset_top = 60
 	standing_panel.offset_bottom = 194
 	standing_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	standing_panel.add_theme_stylebox_override("panel", SKIN.panel())
+	standing_panel.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	add_child(standing_panel)
-	SKIN.caption(standing_panel, "///   LEADERBOARD", Rect2(0, 3, 252, 26), SKIN.AMBER, 15)
+
+	_lb_view = LeaderboardView.new()
+	_lb_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_lb_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	standing_panel.add_child(_lb_view)
+
 	_lb_vbox = VBoxContainer.new()
-	_lb_vbox.anchor_left = 1.0
-	_lb_vbox.anchor_right = 1.0
-	_lb_vbox.offset_left = -258
-	_lb_vbox.offset_right = -30
-	_lb_vbox.offset_top = 94
-	_lb_vbox.offset_bottom = 184
+	_lb_vbox.visible = false
 	_lb_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_lb_vbox)
+	standing_panel.add_child(_lb_vbox)
 
 	_feed_vbox = VBoxContainer.new()
 	_feed_vbox.anchor_left = 1.0
 	_feed_vbox.anchor_right = 1.0
 	_feed_vbox.offset_left = -310
 	_feed_vbox.offset_right = -18
-	_feed_vbox.offset_top = 202
+	_feed_vbox.offset_top = 204
 	_feed_vbox.offset_bottom = 298
 	_feed_vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_feed_vbox)
@@ -1122,9 +1217,6 @@ func _build_ui() -> void:
 	_hit_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_hit_overlay)
 
-	for b in [cam_btn, _snd_btn, exit_btn]:
-		_style_button(b)
-
 	# Spectator Controls Bar (shown only when eliminated while match continues)
 	_spectator_bar = Panel.new()
 	_spectator_bar.name = "SpectatorBar"
@@ -1303,8 +1395,110 @@ static func _hp_tier_color(ratio: float) -> Color:
 			return Color("#ef4444")
 
 
+func _make_oct_icon_button(btn: Button) -> void:
+	for st in ["normal", "hover", "pressed", "focus"]:
+		btn.add_theme_stylebox_override(st, StyleBoxEmpty.new())
+
+
 func _style_button(btn: Button) -> void:
 	SKIN.button(btn)
+
+
+class LeaderboardView extends Control:
+	const ART := preload("res://scripts/gameplay_hud_skin.gd")
+	var total_players := 1
+	var local_rank := 1
+	var local_hp_pct := 100
+	var rows: Array[Dictionary] = []
+
+	static func _ordinal(n: int) -> String:
+		if (n % 100) >= 11 and (n % 100) <= 13:
+			return "th"
+		match n % 10:
+			1: return "st"
+			2: return "nd"
+			3: return "rd"
+			_: return "th"
+
+	func needed_height() -> float:
+		var h := 46.0
+		var n := mini(3, rows.size())
+		for i in n:
+			var entry: Dictionary = rows[i]
+			var is_you := bool(entry.get("is_you", false))
+			var nm := String(entry.get("name", ""))
+			h += 34.0 if (is_you and nm.to_upper() != "YOU") else 25.0
+		return maxf(84.0, h + 8.0)
+
+	func _draw() -> void:
+		var w := size.x
+		var h := size.y
+		# Sleek dark frosted glass panel matching reference card
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.19, 0.21, 0.25, 0.72)
+		sb.border_color = Color(0.88, 0.91, 0.96, 0.42)
+		sb.set_border_width_all(1)
+		sb.border_width_top = 2
+		sb.set_corner_radius_all(11)
+		sb.shadow_color = Color(0.0, 0.0, 0.0, 0.28)
+		sb.shadow_size = 4
+		draw_style_box(sb, Rect2(Vector2.ZERO, Vector2(w, h)))
+		draw_line(Vector2(10.0, 2.0), Vector2(w - 10.0, 2.0), Color(1.0, 1.0, 1.0, 0.24), 1.2, true)
+
+		# Header: glossy Nano Banana trophy + golden ordinal rank ("3rd / 6")
+		ART.icon(self, ART.TROPHY_GOLD, Vector2(44.0, 23.0), 34.0, Color.WHITE)
+		var r_num := "%d" % maxi(1, local_rank)
+		var r_ord := _ordinal(maxi(1, local_rank))
+		var r_tot := " / %d" % maxi(1, total_players)
+		var fnt := ART.HEADING
+		var x_cur := 82.0
+		var y_base := 29.0
+		var gold_hdr := Color("#fde047")
+		draw_string(fnt, Vector2(x_cur, y_base) + Vector2(1.0, 1.2), r_num, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, Color(0, 0, 0, 0.72))
+		draw_string(fnt, Vector2(x_cur, y_base), r_num, HORIZONTAL_ALIGNMENT_LEFT, -1, 19, gold_hdr)
+		x_cur += fnt.get_string_size(r_num, HORIZONTAL_ALIGNMENT_LEFT, -1, 19).x + 0.5
+		draw_string(fnt, Vector2(x_cur, y_base - 6.0) + Vector2(1, 1), r_ord, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0, 0, 0, 0.72))
+		draw_string(fnt, Vector2(x_cur, y_base - 6.0), r_ord, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, gold_hdr)
+		x_cur += fnt.get_string_size(r_ord, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x + 1.0
+		draw_string(fnt, Vector2(x_cur, y_base) + Vector2(1, 1), r_tot, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0, 0, 0, 0.72))
+		draw_string(fnt, Vector2(x_cur, y_base), r_tot, HORIZONTAL_ALIGNMENT_LEFT, -1, 18, gold_hdr)
+
+		var y_top := 45.0
+		for i in mini(3, rows.size()):
+			var entry: Dictionary = rows[i]
+			var rk := int(entry.get("rank", i + 1))
+			var nm := String(entry.get("name", ""))
+			if nm.length() > 13:
+				nm = nm.substr(0, 12)
+			var sc_str := "%d" % int(entry.get("score", 0))
+			var is_you := bool(entry.get("is_you", false))
+			var has_sub := is_you and nm.to_upper() != "YOU"
+			var row_h := 34.0 if has_sub else 25.0
+			if (i % 2) == 1:
+				draw_rect(Rect2(2.0, y_top, w - 4.0, row_h), Color(0.05, 0.07, 0.13, 0.48))
+
+			var cy := y_top + row_h * 0.5
+			var bc := Vector2(19.0, cy)
+			ART.icon(self, ART.RANK_COIN, bc, 20.0, Color.WHITE)
+			var rk_str := "%d" % rk
+			var rk_pt := 11 if rk < 10 else 9
+			var rk_w := fnt.get_string_size(rk_str, HORIZONTAL_ALIGNMENT_LEFT, -1, rk_pt).x
+			draw_string(fnt, bc + Vector2(-rk_w * 0.5 + 0.8, float(rk_pt) * 0.36 + 0.8), rk_str, HORIZONTAL_ALIGNMENT_LEFT, -1, rk_pt, Color(0.16, 0.07, 0.0, 0.82))
+			draw_string(fnt, bc + Vector2(-rk_w * 0.5, float(rk_pt) * 0.36), rk_str, HORIZONTAL_ALIGNMENT_LEFT, -1, rk_pt, Color("#fffbeb"))
+
+			var disp_nm := ("YOU (%d%%)" % local_hp_pct) if (is_you and nm.to_upper() == "YOU") else nm
+			var nm_col := Color("#fde047") if is_you else Color("#f8fafc")
+			var y_txt := (y_top + 14.0) if has_sub else (cy + 4.5)
+			draw_string(ART.BODY, Vector2(34.0, y_txt) + Vector2(1, 1), disp_nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0, 0, 0, 0.72))
+			draw_string(ART.BODY, Vector2(34.0, y_txt), disp_nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, nm_col)
+			var sc_w := fnt.get_string_size(sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
+			draw_string(fnt, Vector2(w - 11.0 - sc_w, y_txt) + Vector2(1, 1), sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color(0, 0, 0, 0.72))
+			draw_string(fnt, Vector2(w - 11.0 - sc_w, y_txt), sc_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, Color("#f8fafc"))
+			if has_sub:
+				var you_sub := "YOU (%d%%)" % local_hp_pct
+				draw_string(ART.BODY, Vector2(34.0, y_top + 28.0) + Vector2(1, 1), you_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0, 0, 0, 0.72))
+				draw_string(ART.BODY, Vector2(34.0, y_top + 28.0), you_sub, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("#fde68a"))
+			y_top += row_h
 
 
 class PlayerMarker extends Control:
@@ -1488,15 +1682,15 @@ class TouchOverlay extends Control:
 
 	func _in_rev_hit(pos: Vector2) -> bool:
 		if GameConfig.auto_accelerate:
-			return absf(pos.x - hud._rev_center.x) <= 62.0 and absf(pos.y - hud._rev_center.y) <= 38.0
+			return absf(pos.x - hud._rev_center.x) <= 66.0 and absf(pos.y - hud._rev_center.y) <= 44.0
 		return pos.distance_to(hud._rev_center) <= 58.0
 
 	func _in_auto_steer_hit(pos: Vector2) -> bool:
 		if pos.x >= size.x * 0.48:
 			return false
-		var in_left: bool = absf(pos.x - hud._left_center.x) <= 62.0 and absf(pos.y - hud._left_center.y) <= 64.0
-		var in_right: bool = absf(pos.x - hud._right_center.x) <= 62.0 and absf(pos.y - hud._right_center.y) <= 64.0
-		var in_bridge: bool = pos.x >= hud._left_center.x - 62.0 and pos.x <= hud._right_center.x + 62.0 and absf(pos.y - hud._left_center.y) <= 64.0
+		var in_left: bool = absf(pos.x - hud._left_center.x) <= 72.0 and absf(pos.y - hud._left_center.y) <= 60.0
+		var in_right: bool = absf(pos.x - hud._right_center.x) <= 72.0 and absf(pos.y - hud._right_center.y) <= 60.0
+		var in_bridge: bool = pos.x >= hud._left_center.x - 72.0 and pos.x <= hud._right_center.x + 72.0 and absf(pos.y - hud._left_center.y) <= 60.0
 		return in_left or in_right or in_bridge
 
 	func _input(event: InputEvent) -> void:
@@ -1524,10 +1718,10 @@ class TouchOverlay extends Control:
 				_update_joy(ev.position)
 
 	func _on_down(idx: int, pos: Vector2) -> void:
-		if pos.distance_to(hud._punch_center) <= 144.0 and _punch_id == -1:
+		if pos.distance_to(hud._punch_center) <= 116.0 and _punch_id == -1:
 			_punch_id = idx
 			hud.punch_held = true
-		elif pos.distance_to(hud._power_center) <= 74.0:
+		elif pos.distance_to(hud._power_center) <= 68.0:
 			if is_instance_valid(hud.player) and hud.player.input_enabled:
 				if hud.player.remote_controlled:
 					hud.use_power_requested.emit()
@@ -1583,22 +1777,74 @@ class TouchOverlay extends Control:
 		var mag := (clamped_dist - DEADZONE) / (MAX_RAD - DEADZONE)
 		hud.steer_vector = dir * mag
 
-	func _draw_glass_button(rect: Rect2, radius: int, tone: Color, active: bool) -> void:
+	func _draw_translucent_rim(c: Vector2, r: float, tone: Color, active: bool) -> void:
+		draw_circle(c, r + 4.0, Color(0.0, 0.02, 0.045, 0.28))
+		draw_circle(c, r, Color(0.09, 0.20, 0.27, 0.56) if active else Color(0.02, 0.065, 0.10, 0.34))
+		draw_arc(c, r, 0, TAU, 24, Color(tone.r, tone.g, tone.b, 0.88 if active else 0.68), 2.5, false)
+		draw_arc(c, r - 7.0, 0, TAU, 20, Color(tone.r, tone.g, tone.b, 0.32 if active else 0.22), 1.3, false)
+		draw_arc(c, r - 4.0, -PI * 0.82, -PI * 0.18, 12, Color(0.9, 1.0, 1.0, 0.68), 1.8, false)
+		draw_arc(c, r - 4.0, PI * 0.18, PI * 0.82, 12, Color(tone.r, tone.g, tone.b, 0.56), 1.8, false)
+
+	func _draw_frosted_steer_box(rect: Rect2, is_left: bool, active: bool) -> void:
 		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.09, 0.25, 0.36, 0.86) if active else Color(0.035, 0.085, 0.145, 0.78)
-		sb.border_color = tone.lightened(0.28) if active else Color(tone.r, tone.g, tone.b, 0.88)
+		sb.bg_color = Color(0.95, 0.98, 1.0, 0.40) if active else Color(0.88, 0.93, 0.98, 0.24)
+		sb.border_color = Color(1.0, 1.0, 1.0, 0.86) if active else Color(0.92, 0.96, 1.0, 0.46)
 		sb.set_border_width_all(3 if active else 2)
-		sb.set_corner_radius_all(radius)
-		sb.shadow_color = Color(tone.r, tone.g, tone.b, 0.42 if active else 0.22)
-		sb.shadow_size = 10 if active else 6
+		sb.corner_radius_top_left = 28 if is_left else 14
+		sb.corner_radius_bottom_left = 28 if is_left else 14
+		sb.corner_radius_top_right = 14 if is_left else 28
+		sb.corner_radius_bottom_right = 14 if is_left else 28
+		sb.shadow_color = Color(0.06, 0.10, 0.16, 0.22 if active else 0.14)
+		sb.shadow_size = 6 if active else 4
 		draw_style_box(sb, rect)
-		var inner := rect.grow(-5.0)
-		var sb_in := StyleBoxFlat.new()
-		sb_in.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-		sb_in.border_color = Color(tone.r, tone.g, tone.b, 0.32 if active else 0.20)
-		sb_in.set_border_width_all(1)
-		sb_in.set_corner_radius_all(maxi(4, radius - 4))
-		draw_style_box(sb_in, inner)
+
+	func _draw_brake_pedal(c: Vector2, active: bool) -> void:
+		var top_hw := 56.0
+		var bot_hw := 47.0
+		var hh := 36.0
+		var pts := PackedVector2Array([
+			c + Vector2(-top_hw, -hh),
+			c + Vector2(top_hw, -hh),
+			c + Vector2(bot_hw, hh),
+			c + Vector2(-bot_hw, hh),
+		])
+		var shadow_pts := PackedVector2Array([
+			pts[0] + Vector2(-2, 2), pts[1] + Vector2(2, 2),
+			pts[2] + Vector2(2, 4), pts[3] + Vector2(-2, 4),
+		])
+		draw_colored_polygon(shadow_pts, Color(0.06, 0.10, 0.16, 0.18))
+		var fill_col := Color(1.0, 0.90, 0.58, 0.46) if active else Color(0.90, 0.95, 1.0, 0.26)
+		var rim_col := Color(1.0, 0.94, 0.68, 0.92) if active else Color(1.0, 1.0, 1.0, 0.50)
+		draw_colored_polygon(pts, fill_col)
+		draw_polyline(pts + PackedVector2Array([pts[0]]), rim_col, 2.5, true)
+		var dot_col := Color(0.75, 0.84, 0.92, 0.72) if not active else Color(1.0, 0.96, 0.84, 0.88)
+		for row_y in [-12.0, 12.0]:
+			var hw := 35.0 if row_y < 0.0 else 31.0
+			for col_i in 4:
+				var px := lerpf(-hw, hw, float(col_i) / 3.0)
+				draw_circle(c + Vector2(px, row_y), 6.2, dot_col)
+
+	func _draw_lightning_bolt(c: Vector2, sz: float, col: Color) -> void:
+		var pts := PackedVector2Array([
+			c + Vector2(0.14, -0.52) * sz,
+			c + Vector2(-0.34, 0.06) * sz,
+			c + Vector2(-0.02, 0.06) * sz,
+			c + Vector2(-0.18, 0.52) * sz,
+			c + Vector2(0.36, -0.08) * sz,
+			c + Vector2(0.04, -0.08) * sz,
+		])
+		draw_colored_polygon(pts, col)
+
+	func _draw_chevron(c: Vector2, dir: float, active: bool) -> void:
+		var sh := Color(0.08, 0.12, 0.18, 0.24)
+		var col := Color(1.0, 1.0, 1.0, 0.96 if active else 0.76)
+		var tip := c + Vector2(dir * 16.0, 0.0)
+		var top := c + Vector2(-dir * 14.0, -24.0)
+		var bot := c + Vector2(-dir * 14.0, 24.0)
+		draw_polyline(PackedVector2Array([top + Vector2(0, 1.5), tip + Vector2(0, 1.5), bot + Vector2(0, 1.5)]), sh, 10.5, true)
+		draw_polyline(PackedVector2Array([top, tip, bot]), col, 9.0, true)
+		for p in [top, tip, bot]:
+			draw_circle(p, 4.5, col)
 
 	func _draw() -> void:
 		if not hud._controls_layer.visible:
@@ -1615,97 +1861,76 @@ class TouchOverlay extends Control:
 			var rev_active: bool = hud.reverse_held or (is_instance_valid(hud.player) and hud.player.reverse_held)
 
 			draw_set_transform(Vector2.ZERO)
-			var l_rect := Rect2(lc - Vector2(52.0, 52.0), Vector2(104.0, 104.0))
-			var r_rect := Rect2(rc - Vector2(52.0, 52.0), Vector2(104.0, 104.0))
-			_draw_glass_button(l_rect, 16, ART.CYAN, left_active)
-			_draw_glass_button(r_rect, 16, ART.CYAN, right_active)
-
-			var tri_col_l := Color.WHITE if left_active else Color("#9cf5ff")
-			var tri_col_r := Color.WHITE if right_active else Color("#9cf5ff")
-			var tri_l := PackedVector2Array([lc + Vector2(-24.0, 0.0), lc + Vector2(16.0, -24.0), lc + Vector2(16.0, 24.0)])
-			var tri_r := PackedVector2Array([rc + Vector2(24.0, 0.0), rc + Vector2(-16.0, -24.0), rc + Vector2(-16.0, 24.0)])
-			draw_colored_polygon(tri_l, tri_col_l)
-			draw_colored_polygon(tri_r, tri_col_r)
-			var mid_x: float = (lc.x + rc.x) * 0.5
-			var steer_lbl_pos := Vector2(mid_x, lc.y + 74.0)
-			for off in [Vector2(-1.5, 0.0), Vector2(1.5, 0.0), Vector2(0.0, -1.5), Vector2(0.0, 1.5)]:
-				ART.centered(self, "STEER", steer_lbl_pos + off, 17, Color(0.02, 0.06, 0.11, 0.92))
-			ART.centered(self, "STEER", steer_lbl_pos, 17, Color("#e2f8ff"))
-
-			var rev_rect := Rect2(revc - Vector2(48.0, 26.0), Vector2(96.0, 52.0))
-			var rev_tone := ART.AMBER if rev_active else Color("#7dd3fc")
-			_draw_glass_button(rev_rect, 13, rev_tone, rev_active)
-			ART.centered(self, "REV", revc + Vector2(0.0, 7.0), 19, Color("#fff3d6") if rev_active else Color("#e2f8ff"))
+			var l_rect := Rect2(lc - Vector2(64.0, 57.0), Vector2(128.0, 114.0))
+			var r_rect := Rect2(rc - Vector2(64.0, 57.0), Vector2(128.0, 114.0))
+			_draw_frosted_steer_box(l_rect, true, left_active)
+			_draw_frosted_steer_box(r_rect, false, right_active)
+			_draw_chevron(lc, -1.0, left_active)
+			_draw_chevron(rc, 1.0, right_active)
+			_draw_brake_pedal(revc, rev_active)
 		else:
 			var joy: Vector2 = hud._joy_center
 			draw_set_transform(joy*(1.0-sc),0,Vector2.ONE*sc)
-			ART.action_rim(self, joy, 105, ART.CYAN)
+			_draw_translucent_rim(joy, 105.0, ART.CYAN, false)
 			for i in 4:
 				var direction := Vector2.RIGHT.rotated(i*PI/2)
-				draw_line(joy+direction*83,joy+direction*98,ART.CYAN,3,false)
-			draw_circle(joy, 54, Color("#071521"))
-			draw_arc(joy,54,0,TAU,32,Color("#27687b"),1.3,false)
+				draw_line(joy+direction*83,joy+direction*98,Color(0.38, 0.96, 1.0, 0.78),3,false)
+			draw_circle(joy, 54, Color(0.03, 0.08, 0.13, 0.34))
+			draw_arc(joy,54,0,TAU,32,Color(0.15, 0.41, 0.48, 0.65),1.3,false)
 			draw_line(joy,hud._joy_knob,Color(0.24,0.9,1,0.34),6,false)
-			ART.action_rim(self,hud._joy_knob,37,ART.CYAN,hud._joy_touch_id!=-1)
-			ART.centered(self,"STEER",joy+Vector2(0,130),18)
+			_draw_translucent_rim(hud._joy_knob, 37.0, ART.CYAN, hud._joy_touch_id != -1)
+			ART.centered(self,"STEER",joy+Vector2(0,130),18, Color(0.94, 0.98, 1.0, 0.85))
 
 			var rev: Vector2 = hud._rev_center
 			draw_set_transform(rev*(1.0-sc),0,Vector2.ONE*sc)
-			ART.action_rim(self,rev,43,ART.AMBER,hud.reverse_held)
-			ART.icon(self,ART.REVERSE,rev-Vector2(0,6),46)
-			ART.centered(self,"REV",rev+Vector2(0,29),13)
+			_draw_translucent_rim(rev, 43.0, ART.AMBER, hud.reverse_held)
+			ART.icon(self,ART.REVERSE,rev-Vector2(0,6),46, Color(1.0, 1.0, 1.0, 0.95 if hud.reverse_held else 0.80))
+			ART.centered(self,"REV",rev+Vector2(0,29),13, Color(1.0, 0.98, 0.92, 0.95 if hud.reverse_held else 0.82))
 
 		var punch: Vector2 = hud._punch_center
 		draw_set_transform(punch*(1.0-sc),0,Vector2.ONE*sc)
 		var has_gun: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.MACHINE_GUN)
 		var has_spin: bool = is_instance_valid(hud.player) and hud.player.has_power(GameConfig.PowerType.SPIN_360)
 		var charge: float = hud.player._punch_charge if is_instance_valid(hud.player) else 0.0
-		var tone := Color("#34d399") if has_gun else (Color("#fde047") if has_spin else (Color("#ff6b55") if hud.punch_held else Color("#ff4858")))
+		var pr := 72.0
+		var p_rim := Color("#34d399") if has_gun else (Color("#fde047") if has_spin else (Color(1.0, 1.0, 1.0, 0.92) if hud.punch_held else Color(1.0, 1.0, 1.0, 0.54)))
+		var p_fill := Color(0.06, 0.36, 0.24, 0.34) if has_gun else (Color(0.36, 0.24, 0.03, 0.38) if has_spin else Color(1.0, 1.0, 1.0, 0.34 if hud.punch_held else 0.16))
+		draw_circle(punch, pr + 4.0, Color(1.0, 1.0, 1.0, 0.14 if hud.punch_held else 0.08))
+		draw_circle(punch, pr, p_fill)
+		draw_arc(punch, pr, 0, TAU, 36, p_rim, 3.0 if hud.punch_held else 2.2, true)
 		if has_spin and not has_gun:
-			draw_arc(punch, 116.0, 0.0, TAU, 36, Color(0.99, 0.88, 0.28, 0.35), 9.0, false)
-		ART.action_rim(self,punch,108,tone,hud.punch_held)
-		draw_circle(punch,96,Color(0.03,0.22,0.16,0.75) if has_gun else (Color(0.28,0.19,0.02,0.86) if has_spin else Color(0.28,0.035,0.055,0.8)))
-		if has_spin and not has_gun:
-			draw_arc(punch, 97.0, 0.0, TAU, 36, Color("#fef08a"), 2.6, false)
 			for i in 4:
 				var d4 := Vector2.RIGHT.rotated(float(i) * PI * 0.5)
 				var p4 := Vector2(-d4.y, d4.x)
-				var s_base := punch + d4 * 102.0
-				var s_mid := punch + d4 * 119.0
-				var tip4 := punch + d4 * 136.0
+				var s_base := punch + d4 * (pr + 4.0)
+				var s_mid := punch + d4 * (pr + 15.0)
+				var tip4 := punch + d4 * (pr + 26.0)
 				var arrow_pts := PackedVector2Array([
-					s_base + p4 * 6.0,
-					s_mid + p4 * 6.0,
-					s_mid + p4 * 14.0,
-					tip4,
-					s_mid - p4 * 14.0,
-					s_mid - p4 * 6.0,
-					s_base - p4 * 6.0,
+					s_base + p4 * 4.0, s_mid + p4 * 4.0, s_mid + p4 * 9.5,
+					tip4, s_mid - p4 * 9.5, s_mid - p4 * 4.0, s_base - p4 * 4.0,
 				])
 				draw_colored_polygon(arrow_pts, Color("#fde047"))
-				draw_polyline(arrow_pts + PackedVector2Array([arrow_pts[0]]), Color("#fffbeb"), 1.8, false)
 		if charge > 0.02 and not has_gun:
-			draw_arc(punch, 102.0, -PI * 0.5, -PI * 0.5 + TAU * charge, 32, Color("#facc15"), 5.0, false)
-		ART.icon(self,ART.MACHINE_GUN if has_gun else ART.PUNCH,punch-Vector2(0,18),144 if not hud.punch_held else 132)
-		var p_label := "FIRE GUN" if has_gun else ("CHARGING..." if charge > 0.15 else ("360° PUNCH" if has_spin else "PUNCH"))
-		var p_sub := "HOLD TO FIRE" if has_gun else ("RELEASE TO HIT" if charge > 0.15 else ("4-WAY HIT!" if has_spin else "SPACE"))
-		ART.centered(self,p_label,punch+Vector2(0,65),21 if (charge > 0.15 or has_gun or has_spin) else 25, Color("#6ee7b7") if has_gun else (Color("#facc15") if (charge > 0.55 or has_spin) else ART.WHITE))
-		ART.centered(self,p_sub,punch+Vector2(0,85),12,Color("#a7f3d0") if has_gun else (Color("#fef08a") if has_spin else Color("#ffbec4")))
+			draw_arc(punch, pr - 5.0, -PI * 0.5, -PI * 0.5 + TAU * charge, 32, Color("#facc15"), 4.2, true)
+		ART.icon(self, ART.MACHINE_GUN if has_gun else ART.PUNCH, punch, 108 if not hud.punch_held else 98, Color(1.0, 1.0, 1.0, 0.98 if hud.punch_held else 0.92))
 
 		var held: int = hud.player.held_power if is_instance_valid(hud.player) else 0
-		var p_col := GameConfig.get_power_color(held) if held != 0 else Color("#427080")
+		var p_col := GameConfig.get_power_color(held) if held != 0 else Color("#f59e0b")
 		var pc: Vector2 = hud._power_center
 		draw_set_transform(pc*(1.0-sc),0,Vector2.ONE*sc)
-		ART.action_rim(self,pc,57,p_col,held!=0)
-		ART.icon(self,ART.POWER,pc-Vector2(0,12),53,Color.WHITE if held!=0 else Color(0.65,0.78,0.82,0.55))
-		ART.centered(self,"POWER" if held!=0 else "POWER [E]",pc+Vector2(0,36),13)
+		var pwr_r := 46.0
+		draw_circle(pc, pwr_r + 3.0, Color(p_col.r, p_col.g, p_col.b, 0.28 if held != 0 else 0.16))
+		draw_circle(pc, pwr_r, Color(0.055, 0.14, 0.24, 0.88))
+		draw_arc(pc, pwr_r, 0, TAU, 32, p_col.lightened(0.18) if held != 0 else Color("#eab308"), 3.2, true)
+		draw_arc(pc, pwr_r - 5.5, 0, TAU, 28, Color("#fde68a") if held == 0 else Color(p_col.r, p_col.g, p_col.b, 0.55), 1.6, true)
+		_draw_lightning_bolt(pc, 42.0, Color("#facc15") if held == 0 else p_col.lightened(0.32))
 		if held != 0:
 			var held_name := String(GameConfig.POWERS.get(held, {}).get("name", GameConfig.get_power_name(held))).to_upper()
-			var pill_w := maxf(118.0, ART.HEADING.get_string_size(held_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 22.0)
-			var pill_r := Rect2(pc.x - pill_w * 0.5, pc.y - 90.0, pill_w, 26.0)
-			draw_rect(pill_r, Color(0.028, 0.082, 0.16, 0.92))
+			var pill_w := maxf(110.0, ART.HEADING.get_string_size(held_name, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 20.0)
+			var pill_r := Rect2(pc.x - pill_w * 0.5, pc.y - 76.0, pill_w, 24.0)
+			draw_rect(pill_r, Color(0.035, 0.09, 0.17, 0.84))
 			draw_rect(pill_r, p_col, false, 1.8)
-			ART.centered(self, held_name, pc + Vector2(0.0, -72.0), 13, p_col.lightened(0.25))
+			ART.centered(self, held_name, pc + Vector2(0.0, -60.0), 12, p_col.lightened(0.25))
 
 		draw_set_transform(Vector2.ZERO)
 
@@ -1717,16 +1942,21 @@ class RadarView extends Control:
 
 	func _draw() -> void:
 		var c := size * 0.5
-		var r := size.x * 0.48
-		draw_circle(c, r, Color(0.04, 0.08, 0.14, 0.88))
-		draw_arc(c, r, 0, TAU, 28, Color("#61f4ff"), 2.2, false)
-		draw_arc(c, r-5, 0, TAU, 28, Color("#28536b"), 1.3, false)
-		for i in 4:
-			var d := Vector2.RIGHT.rotated(i*PI/2)
-			draw_line(c+d*(r-13),c+d*(r-3),Color("#61f4ff"),2,false)
-		draw_arc(c,r*0.50,0,TAU,24,Color(0.2,0.55,0.7,0.34),1,false)
-		draw_line(c-Vector2(r*0.69,0),c+Vector2(r*0.69,0),Color(0.2,0.55,0.7,0.3),1,false)
-		draw_line(c-Vector2(0,r*0.69),c+Vector2(0,r*0.69),Color(0.2,0.55,0.7,0.3),1,false)
+		var r := size.x * 0.47
+		draw_circle(c, r + 3.0, Color(0.04, 0.05, 0.08, 0.72))
+		draw_circle(c, r, Color(0.06, 0.11, 0.17, 0.74))
+		var sweep_ang := fmod(float(Time.get_ticks_msec()) * 0.0018, TAU)
+		var fan := PackedVector2Array([c])
+		for si in 14:
+			var a := sweep_ang + float(si) * (0.85 / 13.0)
+			fan.append(c + Vector2(cos(a), sin(a)) * (r - 4.0))
+		draw_colored_polygon(fan, Color(0.95, 0.75, 0.28, 0.22))
+		draw_line(c, c + Vector2(cos(sweep_ang + 0.85), sin(sweep_ang + 0.85)) * (r - 4.0), Color(0.98, 0.82, 0.35, 0.65), 2.0, true)
+		draw_arc(c, r, 0, TAU, 36, Color("#caa049"), 3.2, true)
+		draw_arc(c, r - 4.0, 0, TAU, 36, Color("#fde68a"), 1.3, true)
+		draw_arc(c, r * 0.56, 0, TAU, 28, Color(0.85, 0.75, 0.45, 0.28), 1.0, false)
+		draw_line(c - Vector2(r * 0.78, 0), c + Vector2(r * 0.78, 0), Color(0.85, 0.75, 0.45, 0.24), 1.0, false)
+		draw_line(c - Vector2(0, r * 0.78), c + Vector2(0, r * 0.78), Color(0.85, 0.75, 0.45, 0.24), 1.0, false)
 		if arena == null:
 			return
 		var sx := r * 0.69 / Arena3D.PILOT.half_w()

@@ -17,3 +17,5 @@ res://scripts/match_dropdown_skin.gd
 res://tests/_check_antarctica_ice.gd
 res://scripts/victory_celebration.gd
 res://scripts/victory_effects.gd
+res://scripts/ad_manager.gd
+res://scripts/gameplay_hud_skin.gd

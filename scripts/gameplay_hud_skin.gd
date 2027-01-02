@@ -7,6 +7,35 @@ const PUNCH := preload("res://assets/gameplay/hud/icon_punch.png")
 const MACHINE_GUN := preload("res://assets/gameplay/hud/icon_machine_gun.png")
 const POWER := preload("res://assets/gameplay/hud/icon_power.png")
 const REVERSE := preload("res://assets/gameplay/hud/icon_reverse.png")
+const TROPHY_GOLD := preload("res://assets/gameplay/hud/icon_trophy_gold.png")
+const RANK_COIN := preload("res://assets/gameplay/hud/icon_rank_coin.png")
+const HUD_SOUND := preload("res://assets/gameplay/hud/icon_hud_sound.png")
+const HUD_EXIT := preload("res://assets/gameplay/hud/icon_hud_exit.png")
+
+static func oct_tile(canvas: Control, sz: Vector2, active: bool = false) -> void:
+	var c := 7.0
+	var pts := PackedVector2Array([
+		Vector2(c, 0), Vector2(sz.x - c, 0),
+		Vector2(sz.x, c), Vector2(sz.x, sz.y - c),
+		Vector2(sz.x - c, sz.y), Vector2(c, sz.y),
+		Vector2(0, sz.y - c), Vector2(0, c),
+	])
+	var rim_pts := PackedVector2Array([
+		Vector2(c + 1.0, 2.0), Vector2(sz.x - c - 1.0, 2.0),
+		Vector2(sz.x - 2.0, c + 1.0), Vector2(sz.x - 2.0, sz.y - c - 1.0),
+		Vector2(sz.x - c - 1.0, sz.y - 2.0), Vector2(c + 1.0, sz.y - 2.0),
+		Vector2(2.0, sz.y - c - 1.0), Vector2(2.0, c + 1.0),
+	])
+	var core_pts := PackedVector2Array([
+		Vector2(c + 2.5, 4.0), Vector2(sz.x - c - 2.5, 4.0),
+		Vector2(sz.x - 4.0, c + 2.5), Vector2(sz.x - 4.0, sz.y - c - 2.5),
+		Vector2(sz.x - c - 2.5, sz.y - 4.0), Vector2(c + 2.5, sz.y - 4.0),
+		Vector2(4.0, sz.y - c - 2.5), Vector2(4.0, c + 2.5),
+	])
+	canvas.draw_colored_polygon(pts, Color(0.02, 0.06, 0.12, 0.94))
+	canvas.draw_colored_polygon(rim_pts, Color("#88c4f4") if active else Color("#5c98cb"))
+	canvas.draw_colored_polygon(core_pts, Color("#1b4570") if active else Color("#102c4b"))
+	canvas.draw_line(core_pts[0], core_pts[1], Color(0.75, 0.92, 1.0, 0.45), 1.4, true)
 const CYAN := Color("#61f4ff")
 const AMBER := Color("#ffb24a")
 const WHITE := Color("#effbff")
